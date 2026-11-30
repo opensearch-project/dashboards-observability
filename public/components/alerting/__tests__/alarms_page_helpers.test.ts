@@ -18,8 +18,11 @@ import {
   persistSelection,
   persistTimeRange,
   resolveDatasourceTokens,
+  hasPersistedTimeRange,
+  rangeCoveringActiveAlerts,
 } from '../alarms_page_helpers';
-import type { Datasource } from '../../../../common/types/alerting';
+import type { CloudWatchTargets, Datasource } from '../../../../common/types/alerting';
+import { cloudWatchDatasourcesFor } from '../../../../common/services/alerting/cloudwatch_datasource_id';
 import type { MonitorFormState } from '../create_monitor';
 
 describe('alarms_page_helpers', () => {
@@ -110,6 +113,23 @@ describe('alarms_page_helpers', () => {
       expect(resolveDatasourceTokens(['ds-1', 5, null] as unknown as string[], ds)).toEqual([
         'ds-1',
       ]);
+    });
+
+    it('resolves a persisted `CloudWatch` selection to the per-scope rows default datasource', () => {
+      const targets: CloudWatchTargets = {
+        regions: [
+          { id: 'us-east-1', name: 'us-east-1' },
+          { id: 'eu-west-1', name: 'eu-west-1' },
+        ],
+        defaultRegion: 'us-east-1',
+        scopes: [
+          { label: 'My account', relation: 'own' },
+          { id: 'scope-b', label: 'Shared', relation: 'other' },
+        ],
+      };
+      const rows = cloudWatchDatasourcesFor(targets, ['us-east-1', 'eu-west-1']);
+      expect(rows.find((d) => d.id === 'cloudwatch')?.name).not.toBe('CloudWatch');
+      expect(resolveDatasourceTokens(['CloudWatch'], [...ds, ...rows])).toEqual(['cloudwatch']);
     });
   });
 
@@ -268,5 +288,42 @@ describe('alarms_page_helpers', () => {
     it('returns null for empty input', () => {
       expect(extractPplValidationError('')).toBeNull();
     });
+  });
+});
+
+describe('rangeCoveringActiveAlerts', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const now = Date.UTC(2026, 9, 22, 12);
+  const at = (msAgo: number) => new Date(now - msAgo).toISOString();
+
+  it('widens to cover the oldest active alert, with a day of padding', () => {
+    expect(
+      rangeCoveringActiveAlerts(
+        [
+          { state: 'active', startTime: at(63 * DAY + 7 * 60 * 60 * 1000) },
+          { state: 'active', startTime: at(2 * DAY) },
+        ],
+        now
+      )
+    ).toBe('now-65d');
+  });
+
+  it('keeps the default when active alerts are recent, and ignores inactive ones', () => {
+    expect(rangeCoveringActiveAlerts([{ state: 'active', startTime: at(DAY / 2) }], now)).toBe(
+      undefined
+    );
+    expect(
+      rangeCoveringActiveAlerts([{ state: 'resolved', startTime: at(90 * DAY) }], now)
+    ).toBeUndefined();
+    expect(rangeCoveringActiveAlerts([{ state: 'active', startTime: 'bad' }], now)).toBeUndefined();
+  });
+});
+
+describe('hasPersistedTimeRange', () => {
+  beforeEach(() => window.sessionStorage.clear());
+  it('is true only once a range is persisted', () => {
+    expect(hasPersistedTimeRange()).toBe(false);
+    persistTimeRange('now-7d', 'now');
+    expect(hasPersistedTimeRange()).toBe(true);
   });
 });

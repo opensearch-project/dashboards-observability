@@ -23,10 +23,27 @@
 import type { SavedObject, SavedObjectsClientContract } from '../../../../../src/core/server';
 import type {
   AlertingOSClient,
+  CloudWatchTargets,
   Datasource,
+  DatasourceListOptions,
   DatasourceService,
   Logger,
 } from '../../../common/types/alerting';
+import {
+  CLOUDWATCH_DATASOURCE_ID,
+  buildCloudWatchDatasource,
+  cloudWatchDatasourcesFor,
+  decodeCloudWatchDatasourceId,
+  resolveCloudWatchTarget,
+} from '../../../common/services/alerting/cloudwatch_datasource_id';
+import { describeSourceError } from './cloudwatch/cloudwatch_backend';
+import { TimeoutError } from './timeout_error';
+import { CloudWatchTargetsUnavailableError } from './cloudwatch_targets_unavailable_error';
+
+export { CloudWatchTargetsUnavailableError };
+
+/** Default upper bound on the CloudWatch targets read. */
+const DEFAULT_CLOUDWATCH_TARGETS_TIMEOUT_MS = 10_000;
 
 interface DataSourceSOAttributes {
   title?: string;
@@ -38,13 +55,121 @@ interface DataConnectionSOAttributes {
   type?: string;
 }
 
+/**
+ * The virtual CloudWatch datasource id. There is no saved object for it — the
+ * CloudWatch integration is a zero-setup virtual datasource for the account the
+ * caller's AWS credentials reach (through the deployment's source). Defined in
+ * `common/services/alerting/cloudwatch_datasource_id.ts` with the ids of the other
+ * (scope, region) pairs; re-exported here for server callers.
+ */
+export { CLOUDWATCH_DATASOURCE_ID };
+
+export interface CloudWatchDatasourceConfig {
+  /**
+   * Whether the virtual datasource exists. A function is asked lazily, only when the listing or
+   * a `get('cloudwatch')` needs it (per request: the flag and the deployment's source).
+   */
+  enabled: boolean | (() => Promise<boolean>);
+  /** The region the source queries; undefined lets the source use its own default. */
+  region?: string;
+  /**
+   * The account scopes and regions the source offers, or undefined when it doesn't report them
+   * (then there is one datasource, `cloudwatch`). Asked at most once per service instance.
+   * `signal` fires when the read times out.
+   */
+  targets?: (signal: AbortSignal) => Promise<CloudWatchTargets | undefined>;
+  /**
+   * Upper bound on the targets read (default 10 s). A read that takes longer is aborted and
+   * treated like a failed one: the single `cloudwatch` datasource.
+   */
+  targetsTimeoutMs?: number;
+}
+
 export class SavedObjectDatasourceService implements DatasourceService {
   constructor(
     private readonly savedObjects: SavedObjectsClientContract,
-    private readonly logger?: Logger
+    private readonly logger?: Logger,
+    /**
+     * When present and `enabled`, the virtual CloudWatch datasource is appended
+     * to `list()` and resolvable via `get('cloudwatch')`. Injected from the
+     * `observability.cloudwatch` config so the whole integration ships dark.
+     */
+    private readonly cloudWatch?: CloudWatchDatasourceConfig
   ) {}
 
-  async list(): Promise<Datasource[]> {
+  private cloudWatchTargetsPromise?: Promise<CloudWatchTargets | undefined>;
+  /** Set when the targets read failed or timed out (not when the source reports none). */
+  private cloudWatchTargetsFailure?: { error: unknown };
+
+  /**
+   * The source's targets, once per instance. A failure or timeout falls back to the single
+   * datasource, so listings and lookups never wait on the source longer than the bound.
+   */
+  private cloudWatchTargets(): Promise<CloudWatchTargets | undefined> {
+    const targets = this.cloudWatch?.targets;
+    if (!targets) return Promise.resolve(undefined);
+    if (!this.cloudWatchTargetsPromise) {
+      const ms = this.cloudWatch?.targetsTimeoutMs ?? DEFAULT_CLOUDWATCH_TARGETS_TIMEOUT_MS;
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          const err = new TimeoutError(`CloudWatch targets timed out after ${ms}ms`, ms);
+          controller.abort(err);
+          reject(err);
+        }, ms);
+      });
+      this.cloudWatchTargetsPromise = Promise.race([
+        Promise.resolve().then(() => targets(controller.signal)),
+        timeout,
+      ])
+        .finally(() => clearTimeout(timer))
+        .catch((e) => {
+          this.cloudWatchTargetsFailure = { error: e };
+          this.logger?.debug(
+            `SavedObjectDatasourceService: CloudWatch targets failed: ${describeSourceError(e)}`
+          );
+          return undefined;
+        });
+    }
+    return this.cloudWatchTargetsPromise;
+  }
+
+  private async isCloudWatchEnabled(): Promise<boolean> {
+    const enabled = this.cloudWatch?.enabled;
+    if (typeof enabled === 'function') {
+      try {
+        return await enabled();
+      } catch (e) {
+        this.logger?.debug(
+          `SavedObjectDatasourceService: CloudWatch gate failed: ${(e as Error)?.name}`
+        );
+        return false;
+      }
+    }
+    return !!enabled;
+  }
+
+  private cloudWatchDatasource(): Datasource {
+    return {
+      id: CLOUDWATCH_DATASOURCE_ID,
+      name: 'CloudWatch',
+      type: 'cloudwatch',
+      url: 'cloudwatch',
+      enabled: true,
+      region: this.cloudWatch?.region,
+    };
+  }
+
+  /** The datasource for a CloudWatch id the source offers, else null. */
+  private resolveCloudWatchId(targets: CloudWatchTargets, id: string): Datasource | null {
+    const resolved = resolveCloudWatchTarget(targets, id);
+    return (
+      (resolved && buildCloudWatchDatasource(targets, resolved.scope, resolved.region)) || null
+    );
+  }
+
+  async list(options?: DatasourceListOptions): Promise<Datasource[]> {
     const all: Datasource[] = [];
     let osCount = 0;
     try {
@@ -103,10 +228,44 @@ export class SavedObjectDatasourceService implements DatasourceService {
         enabled: true,
       });
     }
+    // Virtual CloudWatch datasource — no saved object; appears automatically
+    // when the feature is enabled and a CloudWatch source is available.
+    // With targets, one per account scope at the shared default region (the browser's rule
+    // when no region is stored), so both sides list the same ids.
+    if (options?.includeCloudWatch !== false && (await this.isCloudWatchEnabled())) {
+      const targets = await this.cloudWatchTargets();
+      if (targets) {
+        all.push(
+          ...cloudWatchDatasourcesFor(targets, targets.defaultRegion ? [targets.defaultRegion] : [])
+        );
+      } else {
+        all.push(this.cloudWatchDatasource());
+      }
+    }
     return all;
   }
 
   async get(id: string): Promise<Datasource | null> {
+    // `cloudwatch` is always the virtual datasource.
+    if (id === CLOUDWATCH_DATASOURCE_ID) {
+      if (!(await this.isCloudWatchEnabled())) return null;
+      const targets = await this.cloudWatchTargets();
+      return targets ? this.resolveCloudWatchId(targets, id) : this.cloudWatchDatasource();
+    }
+    // Other CloudWatch ids exist only while the source reports targets. An offered pair resolves
+    // without a saved-object lookup. When the targets read failed, the id can't be checked, so it
+    // isn't looked up as a saved object either: `CloudWatchTargetsUnavailableError`. Otherwise
+    // (not offered, no targets reported, or the id doesn't decode) it may name a saved object,
+    // e.g. a data connection called `cloudwatch_…`, so fall through.
+    if (decodeCloudWatchDatasourceId(id) && (await this.isCloudWatchEnabled())) {
+      const targets = await this.cloudWatchTargets();
+      if (targets) {
+        const ds = this.resolveCloudWatchId(targets, id);
+        if (ds) return ds;
+      } else if (this.cloudWatchTargetsFailure) {
+        throw new CloudWatchTargetsUnavailableError(this.cloudWatchTargetsFailure.error);
+      }
+    }
     if (!id || id === 'local-cluster') {
       return {
         id: 'local-cluster',

@@ -4,7 +4,15 @@
  */
 
 import { i18n } from '@osd/i18n';
-import type { Datasource, MonitorStatus, UnifiedRuleSummary } from '../../../common/types/alerting';
+import type {
+  CloudWatchAlarmState,
+  Datasource,
+  MonitorHealthStatus,
+  MonitorStatus,
+  UnifiedAlertSummary,
+  UnifiedRuleSummary,
+} from '../../../common/types/alerting';
+import { SEVERITY_HEX } from './alert_colors';
 
 /**
  * Shared color maps, formatting utilities, and style constants
@@ -19,16 +27,28 @@ import type { Datasource, MonitorStatus, UnifiedRuleSummary } from '../../../com
 // ============================================================================
 
 /**
- * Maps UnifiedAlertSeverity values to OUI semantic badge color names.
+ * Maps UnifiedAlertSeverity values to the one severity palette (`SEVERITY_HEX`),
+ * so badges, filter swatches and the timeline share a color per severity.
+ * `EuiBadge` takes the hex and picks a readable text color itself.
  * Usage: <EuiBadge color={SEVERITY_COLORS[severity]}>{severity}</EuiBadge>
  */
-export const SEVERITY_COLORS: Record<string, string> = {
-  critical: 'danger',
-  high: 'warning',
-  medium: 'primary',
-  low: 'subdued',
-  info: 'default',
+export const SEVERITY_COLORS: Record<string, string> = { ...SEVERITY_HEX };
+
+/** Severity rank, most severe first. Unknown values sort after `info`. */
+export const SEVERITY_SORT_ORDER: Record<string, number> = {
+  critical: 0,
+  high: 1,
+  medium: 2,
+  low: 3,
+  info: 4,
 };
+
+/** Severities most severe first, so facets list Critical → Info rather than A → Z. */
+export function sortBySeverity(values: string[]): string[] {
+  return [...values].sort(
+    (a, b) => (SEVERITY_SORT_ORDER[a] ?? 5) - (SEVERITY_SORT_ORDER[b] ?? 5) || a.localeCompare(b)
+  );
+}
 
 // ============================================================================
 // Alert state
@@ -41,22 +61,52 @@ export const SEVERITY_COLORS: Record<string, string> = {
 export const STATE_COLORS: Record<string, string> = {
   active: 'danger',
   pending: 'warning',
+  // Absence of data is neutral, never warning yellow.
+  insufficient_data: 'subdued',
   acknowledged: 'primary',
   silenced: 'default',
   resolved: 'success',
   error: 'danger',
+  deleted: 'subdued',
 };
+
+/**
+ * CloudWatch alarm states take the same palette slot as the unified alert
+ * state they map to (ALARM → active, OK → resolved, INSUFFICIENT_DATA →
+ * insufficient_data), so a CloudWatch row never introduces its own colors.
+ * Labels stay CloudWatch's own ("In alarm", "OK", "Insufficient data").
+ */
+export const CLOUDWATCH_STATE_TO_UNIFIED: Record<CloudWatchAlarmState, string> = {
+  ALARM: 'active',
+  OK: 'resolved',
+  INSUFFICIENT_DATA: 'insufficient_data',
+};
+
+/** `EuiHealth` color for a CloudWatch alarm state. */
+export function getCloudWatchStateHealthColor(state?: CloudWatchAlarmState | null): string {
+  return (state && STATE_COLORS[CLOUDWATCH_STATE_TO_UNIFIED[state]]) || 'subdued';
+}
+
+/** `EuiBadge` color for a CloudWatch alarm state (`subdued` is not a badge color). */
+export function getCloudWatchStateBadgeColor(state?: CloudWatchAlarmState | null): string {
+  const color = getCloudWatchStateHealthColor(state);
+  return color === 'subdued' ? 'default' : color;
+}
 
 // ============================================================================
 // Monitor status
 // ============================================================================
 
 /**
- * Maps MonitorStatus values to OUI semantic badge color names.
+ * Maps MonitorStatus values to the status palette (OUI semantic Health names).
+ * Red is for failures only, never for a rule that is merely active, and yellow
+ * never means "no data": absence of data is neutral.
  */
 export const STATUS_COLORS: Record<string, string> = {
-  active: 'danger',
+  active: 'primary',
   pending: 'warning',
+  insufficient_data: 'subdued',
+  ok: 'success',
   muted: 'default',
   disabled: 'subdued',
   Running: 'success',
@@ -69,8 +119,8 @@ export const STATUS_COLORS: Record<string, string> = {
   Failed: 'danger',
   'Inactive stopped': 'subdued',
   'Inactive not started': 'subdued',
-  'Awaiting data to init': 'warning',
-  'Awaiting data to restart': 'warning',
+  'Awaiting data to init': 'subdued',
+  'Awaiting data to restart': 'subdued',
   'Initializing test': 'primary',
   'Initializing forecast': 'primary',
   'Test complete': 'success',
@@ -78,6 +128,29 @@ export const STATUS_COLORS: Record<string, string> = {
   'Forecast failure': 'danger',
   'Init test failure': 'danger',
 };
+
+/**
+ * Rule status color. Red never means healthy or enabled, but it does mean an
+ * alarm condition. `active` is both: an enabled OpenSearch monitor (healthy,
+ * so primary), or a firing Prometheus rule / CloudWatch alarm in ALARM (an
+ * alarm, so danger, as CloudWatch shows it). Every other status uses
+ * `STATUS_COLORS`. For `EuiHealth`.
+ */
+export function getRuleStatusColor(status?: string | null, datasourceType?: string): string {
+  if (status === 'active' && datasourceType && datasourceType !== 'opensearch') {
+    return 'danger';
+  }
+  return (status && STATUS_COLORS[status]) || 'subdued';
+}
+
+/**
+ * `getRuleStatusColor` for an `EuiBadge`. `subdued` is an `EuiHealth` color
+ * but not a badge color, so badges use `default` for those statuses instead.
+ */
+export function getStatusBadgeColor(status?: string | null, datasourceType?: string): string {
+  const color = getRuleStatusColor(status, datasourceType);
+  return color === 'subdued' ? 'default' : color;
+}
 
 // ============================================================================
 // Monitor health
@@ -125,6 +198,41 @@ export const isStandardOpenSearchDatasource = (datasource: Datasource): boolean 
 // ============================================================================
 // Anomaly detection / forecasting lifecycle helpers
 // ============================================================================
+
+/** The default CloudWatch datasource id (shared with the server). */
+export { CLOUDWATCH_DATASOURCE_ID } from '../../../common/services/alerting/cloudwatch_datasource_id';
+
+export const isCloudWatchRule = (rule: UnifiedRuleSummary): boolean =>
+  rule.definitionType === 'cloudwatch_alarm' ||
+  rule.datasourceType === 'cloudwatch' ||
+  !!rule.cloudWatch;
+
+/**
+ * Rule status and health for a CloudWatch alarm state, as the server maps them
+ * (`cloudWatchStateToMonitorStatus` / `cloudWatchHealthStatus`). Used to show a CloudWatch row
+ * as it was at the end of the Rules tab's window.
+ */
+export function cloudWatchStateToStatus(state: CloudWatchAlarmState): MonitorStatus {
+  if (state === 'ALARM') return 'active';
+  if (state === 'INSUFFICIENT_DATA') return 'insufficient_data';
+  return 'ok';
+}
+export function cloudWatchStateToHealth(state: CloudWatchAlarmState): MonitorHealthStatus {
+  return state === 'INSUFFICIENT_DATA' ? 'no_data' : 'healthy';
+}
+
+/**
+ * Whether an alert can be acknowledged here. Only OpenSearch alerting monitors have an
+ * acknowledge API: Prometheus alerts are silenced in Alertmanager instead, and CloudWatch alarms
+ * have no acknowledgement (an alarm stays in ALARM until its metric recovers). Anomaly and
+ * forecast results aren't alerts.
+ */
+export const canAcknowledgeAlert = (alert: UnifiedAlertSummary): boolean =>
+  alert.state === 'active' &&
+  (alert.alertKind ?? 'alert') === 'alert' &&
+  !alert.cloudWatch &&
+  alert.datasourceType !== 'prometheus' &&
+  alert.datasourceType !== 'cloudwatch';
 
 export const isDetectorRule = (rule: UnifiedRuleSummary): boolean =>
   rule.definitionType === 'detector' || rule.monitorType === 'detector';
@@ -212,6 +320,8 @@ export function formatDatasourceType(type: string): string {
       return 'OpenSearch';
     case 'prometheus':
       return 'Prometheus';
+    case 'cloudwatch':
+      return 'CloudWatch';
     default:
       return type.charAt(0).toUpperCase() + type.slice(1);
   }

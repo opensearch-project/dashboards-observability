@@ -4,7 +4,8 @@
  */
 
 import React from 'react';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, within } from '@testing-library/react';
+import { I18nProvider } from '@osd/i18n/react';
 
 jest.mock('../../../framework/core_refs', () => ({
   coreRefs: {
@@ -59,9 +60,20 @@ jest.mock('../monitors_table', () => ({
     return <div data-test-subj="monitorsTable" />;
   },
 }));
-jest.mock('../notification_routing_panel', () => ({
-  NotificationRoutingPanel: () => <div data-test-subj="routingPanel" />,
-}));
+// The routing stub puts a control in the tab row, like the real panel's
+// source selector, so the tab-row slot can be asserted.
+jest.mock('../notification_routing_panel', () => {
+  const { TabRowActions } = jest.requireActual('../tab_row_actions');
+  return {
+    NotificationRoutingPanel: () => (
+      <div data-test-subj="routingPanel">
+        <TabRowActions>
+          <button data-test-subj="routingSourceStub">Source</button>
+        </TabRowActions>
+      </div>
+    ),
+  };
+});
 jest.mock('../create_monitor', () => ({ CreateMonitor: () => null }));
 // The Alert Manager "Create metrics rule" path renders CreateMetricsMonitor;
 // capture its props so we can assert the group-scoped duplicate-name checker.
@@ -73,7 +85,13 @@ jest.mock('../create_metrics_monitor', () => ({
   },
 }));
 jest.mock('../create_monitor/edit_monitor', () => ({ EditMonitor: () => null }));
-jest.mock('../alert_detail_flyout', () => ({ AlertDetailFlyout: () => null }));
+const mockAlertFlyout = jest.fn();
+jest.mock('../alert_detail_flyout', () => ({
+  AlertDetailFlyout: (props: unknown) => {
+    mockAlertFlyout(props);
+    return null;
+  },
+}));
 
 const mockGetRuleDetail = jest.fn();
 jest.mock('../query_services/alerting_opensearch_service', () => ({
@@ -101,7 +119,10 @@ jest.mock('../hooks/use_monitor_mutations', () => ({
 }));
 
 import { AlarmsPage, parseAlarmsHashRoute } from '../alarms_page';
-import type { Datasource } from '../../../../common/types/alerting';
+import type { CloudWatchTargets, Datasource } from '../../../../common/types/alerting';
+import { cloudWatchDatasourcesFor } from '../../../../common/services/alerting/cloudwatch_datasource_id';
+import { coreRefs } from '../../../framework/core_refs';
+import { ALERT_MANAGER_SELECTED_DS_STORAGE_KEY } from '../../../../common/constants/alerting_settings';
 
 const defaultProps = {
   datasources: [] as Datasource[],
@@ -123,6 +144,7 @@ const emptyRulesHookResult = {
   isLoading: false,
   error: null,
   warnings: [],
+  truncatedDatasourceNames: [],
   setRules: jest.fn(),
   setRulesTotal: jest.fn(),
   refetch: jest.fn(),
@@ -178,6 +200,112 @@ describe('AlarmsPage', () => {
     });
     fireEvent.click(screen.getByTestId('alertManagerTabs-rules'));
     expect(screen.getByTestId('monitorsTable')).toBeInTheDocument();
+  });
+
+  it("shows the active tab's controls in the tab row without header controls", async () => {
+    await act(async () => {
+      render(<AlarmsPage {...defaultProps} />);
+    });
+    const slot = screen.getByTestId('alertManagerTabActions');
+    expect(slot).toBeEmptyDOMElement();
+
+    fireEvent.click(screen.getByTestId('alertManagerTabs-routing'));
+    expect(within(slot).getByTestId('routingSourceStub')).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('routingPanel')).queryByTestId('routingSourceStub')
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('alertManagerTabs-alerts'));
+    expect(slot).toBeEmptyDOMElement();
+  });
+
+  it("puts the active tab's controls on the page title row when the header supports it", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { coreRefs: headerRefs } = require('../../../framework/core_refs');
+    // A HeaderControl stand-in that renders the right-side controls in place.
+    headerRefs.chrome = { navGroup: { getNavGroupEnabled: () => true } };
+    headerRefs.application = { setAppRightControls: jest.fn() };
+    headerRefs.navigation = {
+      ui: {
+        HeaderControl: ({
+          controls,
+        }: {
+          controls: Array<{ renderComponent?: React.ReactNode }>;
+        }) => (
+          <div data-test-subj="headerRightControls">
+            {controls.map((c, i) => (
+              <React.Fragment key={i}>{c.renderComponent}</React.Fragment>
+            ))}
+          </div>
+        ),
+      },
+    };
+    try {
+      await act(async () => {
+        render(<AlarmsPage {...defaultProps} />);
+      });
+      const header = screen.getByTestId('headerRightControls');
+      const slot = within(header).getByTestId('alertManagerTabActions');
+      // The slot moved out of the tab row.
+      expect(screen.getAllByTestId('alertManagerTabActions')).toHaveLength(1);
+
+      fireEvent.click(screen.getByTestId('alertManagerTabs-routing'));
+      expect(within(slot).getByTestId('routingSourceStub')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId('alertManagerTabs-alerts'));
+      expect(slot).toBeEmptyDOMElement();
+    } finally {
+      delete headerRefs.chrome;
+      delete headerRefs.application;
+      delete headerRefs.navigation;
+    }
+  });
+
+  it('links the Alerts breadcrumb back to the Alerts tab from a sub-tab', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { setNavBreadCrumbs } = require('../../../../common/utils/set_nav_bread_crumbs');
+    await act(async () => {
+      render(<AlarmsPage {...defaultProps} />);
+    });
+    // On the Alerts tab the trail is just the current page.
+    expect((setNavBreadCrumbs as jest.Mock).mock.calls.slice(-1)[0][1]).toEqual([
+      { text: 'Alerts' },
+    ]);
+
+    fireEvent.click(screen.getByTestId('alertManagerTabs-rules'));
+    const trail = (setNavBreadCrumbs as jest.Mock).mock.calls.slice(-1)[0][1];
+    expect(trail.map((c: { text: string }) => c.text)).toEqual(['Alerts', 'Rules']);
+    expect(trail[0].href).toBe('#/alerts');
+    expect(trail[1].href).toBeUndefined();
+
+    // Cmd/Ctrl/Shift/Alt and middle clicks are left to the browser (open in a
+    // new tab via the href): no preventDefault, no tab switch.
+    for (const modifier of [
+      { metaKey: true },
+      { ctrlKey: true },
+      { shiftKey: true },
+      { altKey: true },
+    ]) {
+      const keep = jest.fn();
+      await act(async () => {
+        trail[0].onClick({ preventDefault: keep, button: 0, ...modifier });
+      });
+      expect(keep).not.toHaveBeenCalled();
+    }
+    const middle = jest.fn();
+    await act(async () => {
+      trail[0].onClick({ preventDefault: middle, button: 1 });
+    });
+    expect(middle).not.toHaveBeenCalled();
+    expect(screen.getByTestId('monitorsTable')).toBeInTheDocument();
+
+    // A plain left click switches tabs in place.
+    const preventDefault = jest.fn();
+    await act(async () => {
+      trail[0].onClick({ preventDefault, button: 0 });
+    });
+    expect(preventDefault).toHaveBeenCalled();
+    expect(screen.getByTestId('alertsDashboard')).toBeInTheDocument();
   });
 
   it('scopes the duplicate-name check to the rule group', async () => {
@@ -330,7 +458,7 @@ describe('AlarmsPage', () => {
     expect(truncatedToast![1]).toBe('warning');
   });
 
-  it('surfaces partial-success datasource errors as a toast + facet error indicator', async () => {
+  it('surfaces partial-success datasource errors in the facet indicator without a toast', async () => {
     mockUseAlerts.mockReturnValue({
       ...emptyHookResult,
       data: {
@@ -369,21 +497,190 @@ describe('AlarmsPage', () => {
       );
     });
 
-    // Page-level toast fires — replaces the banner strip.
-    const singleTitleCall = mockSetToast.mock.calls.find(
-      (c) => typeof c[0] === 'string' && c[0].includes('Could not connect to')
-    );
-    expect(singleTitleCall).toBeDefined();
-    expect(singleTitleCall![1]).toBe('warning');
+    // A per-datasource failure raises no toast: it isn't a response to a user action.
+    const toastText = JSON.stringify(mockSetToast.mock.calls);
+    expect(toastText).not.toContain('Could not connect');
+    expect(toastText).not.toContain('AD unavailable');
 
     // AlertsDashboard receives the per-datasource error map, keyed by DS name.
-    // The indicator message is framed with "Could not connect" (matching the
-    // toast) and still carries the underlying error text.
+    // The indicator message is framed with "Could not connect" and still
+    // carries the underlying error text.
     const last = mockDashboard.mock.calls[mockDashboard.mock.calls.length - 1][0];
     expect(last.datasourceErrorMap.Local).toMatch(/^Could not connect\./);
     expect(last.datasourceErrorMap.Local).toContain('AD unavailable');
   });
 
+  it('matches a status named by its id to the datasource row and raises no toast for it', async () => {
+    const id = 'cloudwatch_eu-west-1_prod';
+    mockUseAlerts.mockReturnValue({
+      ...emptyHookResult,
+      data: {
+        results: [],
+        datasourceStatus: [
+          {
+            datasourceId: id,
+            // The server names a datasource it couldn't resolve by its id.
+            datasourceName: id,
+            datasourceType: 'cloudwatch',
+            status: 'error',
+            data: [],
+            durationMs: 0,
+            error: 'CloudWatch datasource is not available',
+          },
+        ],
+        totalDatasources: 1,
+        completedDatasources: 0,
+        fetchedAt: '2026-01-01T00:00:00Z',
+      },
+    });
+    const rowName = 'CloudWatch · Prod · eu-west-1';
+    await act(async () => {
+      render(
+        <AlarmsPage
+          {...defaultProps}
+          datasources={[
+            {
+              id,
+              name: rowName,
+              type: 'cloudwatch',
+              url: 'cloudwatch',
+              enabled: true,
+            } as Datasource,
+          ]}
+        />
+      );
+    });
+    const last = mockDashboard.mock.calls[mockDashboard.mock.calls.length - 1][0];
+    expect(Object.keys(last.datasourceErrorMap)).toEqual([rowName]);
+    // CloudWatch access-denied / not-available failures don't pop up a toast.
+    expect(mockSetToast).not.toHaveBeenCalled();
+  });
+
+  it('shows no CloudWatch experimental banner when a CloudWatch datasource is present', async () => {
+    window.sessionStorage.removeItem('AlertManagerCloudWatchBannerDismissed');
+    await act(async () => {
+      render(
+        <AlarmsPage
+          {...defaultProps}
+          datasources={[
+            {
+              id: 'cloudwatch',
+              name: 'CloudWatch',
+              type: 'cloudwatch',
+              url: 'cloudwatch',
+              enabled: true,
+            } as Datasource,
+          ]}
+        />
+      );
+    });
+    expect(screen.queryByTestId('cloudWatchExperimentalCallout')).not.toBeInTheDocument();
+    expect(screen.queryByText(/experimental/i)).not.toBeInTheDocument();
+  });
+
+  it('raises no toast when several datasources fail', async () => {
+    mockUseAlerts.mockReturnValue({
+      ...emptyHookResult,
+      data: {
+        results: [],
+        datasourceStatus: ['ds-1', 'ds-2'].map((dsId) => ({
+          datasourceId: dsId,
+          datasourceName: dsId,
+          datasourceType: 'opensearch',
+          status: 'error',
+          data: [],
+          durationMs: 0,
+          error: 'ENOTFOUND',
+        })),
+        totalDatasources: 2,
+        completedDatasources: 0,
+        fetchedAt: '2026-01-01T00:00:00Z',
+      },
+    });
+    await act(async () => {
+      render(<AlarmsPage {...defaultProps} />);
+    });
+    const toastText = JSON.stringify(mockSetToast.mock.calls);
+    expect(toastText).not.toContain('could not be reached');
+    expect(toastText).not.toContain('Could not connect');
+  });
+
+  describe('every selected datasource unreachable', () => {
+    const lastProps = (mock: jest.Mock) => mock.mock.calls[mock.mock.calls.length - 1][0];
+    const osDatasources = ['ds-1', 'ds-2'].map((id) => ({
+      id,
+      name: `cluster-${id}`,
+      type: 'opensearch',
+      url: '',
+      enabled: true,
+    })) as Datasource[];
+    const failedStatus = (dsIds: string[]) => ({
+      ...emptyHookResult,
+      data: {
+        results: [],
+        datasourceStatus: dsIds.map((dsId) => ({
+          datasourceId: dsId,
+          datasourceName: `cluster-${dsId}`,
+          datasourceType: 'opensearch',
+          status: 'error',
+          data: [],
+          durationMs: 0,
+          error: 'ENOTFOUND',
+        })),
+        totalDatasources: dsIds.length,
+        completedDatasources: 0,
+        fetchedAt: '2026-01-01T00:00:00Z',
+      },
+    });
+    const refs = coreRefs as unknown as { http?: { get: jest.Mock } };
+    let savedHttp: unknown;
+    beforeEach(() => {
+      savedHttp = refs.http;
+      // Every alerting probe fails, as it does when the clusters can't be reached.
+      refs.http = { ...(refs.http || {}), get: jest.fn().mockRejectedValue(new Error('down')) };
+    });
+    afterEach(() => {
+      refs.http = savedHttp as { get: jest.Mock };
+    });
+
+    it('passes each failed datasource to both tabs and holds back the plugin-missing toast', async () => {
+      mockUseAlerts.mockReturnValue(failedStatus(['ds-1', 'ds-2']));
+      await act(async () => {
+        render(
+          <AlarmsPage
+            {...defaultProps}
+            datasources={osDatasources}
+            defaultDatasources={['ds-1', 'ds-2']}
+          />
+        );
+      });
+      const unreachable = lastProps(mockDashboard).unreachableDatasources;
+      expect(unreachable.map((u: { name: string }) => u.name)).toEqual([
+        'cluster-ds-1',
+        'cluster-ds-2',
+      ]);
+      expect(unreachable[0].error).toContain('ENOTFOUND');
+      expect(JSON.stringify(mockSetToast.mock.calls)).not.toContain('Alerting plugin not detected');
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('alertManagerTabs-rules'));
+      });
+      expect(lastProps(mockMonitorsTable).unreachableDatasources).toHaveLength(2);
+    });
+
+    it('passes none when one selected datasource answered', async () => {
+      mockUseAlerts.mockReturnValue(failedStatus(['ds-1']));
+      await act(async () => {
+        render(
+          <AlarmsPage
+            {...defaultProps}
+            datasources={osDatasources}
+            defaultDatasources={['ds-1', 'ds-2']}
+          />
+        );
+      });
+      expect(lastProps(mockDashboard).unreachableDatasources).toEqual([]);
+    });
+  });
   it('fires a "Showing current alerts only" toast when a datasource reports a legacy-fallback', async () => {
     mockUseAlerts.mockReturnValue({
       ...emptyHookResult,
@@ -935,6 +1232,199 @@ describe('AlarmsPage', () => {
   });
 });
 
+describe('AlarmsPage deep links', () => {
+  const lastProps = (mock: jest.Mock) => mock.mock.calls[mock.mock.calls.length - 1][0];
+
+  it("seeds only the linked tab's search and drops it after a tab click", async () => {
+    window.history.replaceState(null, '', '#/rules?q=monitor_id%3Amon-1');
+    await act(async () => {
+      render(<AlarmsPage {...defaultProps} />);
+    });
+    expect(lastProps(mockMonitorsTable).initialSearchQuery).toBe('monitor_id:mon-1');
+
+    // The Rules link must not leak into the Alerts tab…
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('alertManagerTabs-alerts'));
+    });
+    expect(lastProps(mockDashboard).initialSearchQuery).toBeUndefined();
+    expect(window.location.hash).toBe('#/alerts');
+
+    // …or come back when the user returns to Rules.
+    mockMonitorsTable.mockClear();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('alertManagerTabs-rules'));
+    });
+    expect(lastProps(mockMonitorsTable).initialSearchQuery).toBeUndefined();
+    expect(window.location.hash).toBe('#/rules');
+  });
+
+  it('re-applies a repeated link with a new key', async () => {
+    window.history.replaceState(null, '', '#/rules?q=CheckoutErrors');
+    await act(async () => {
+      render(<AlarmsPage {...defaultProps} />);
+    });
+    const firstKey = lastProps(mockMonitorsTable).initialSearchQueryKey;
+    await act(async () => {
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    const next = lastProps(mockMonitorsTable);
+    expect(next.initialSearchQuery).toBe('CheckoutErrors');
+    expect(next.initialSearchQueryKey).not.toBe(firstKey);
+  });
+
+  it("drops the link's query from the URL once the user edits the search", async () => {
+    window.history.replaceState(null, '', '#/rules?q=monitor_id%3Amon-1&ds=ds-1');
+    await act(async () => {
+      render(<AlarmsPage {...defaultProps} />);
+    });
+    await act(async () => {
+      lastProps(mockMonitorsTable).onInitialSearchQueryEdited();
+    });
+    // The link's datasource stays so a reload keeps it selected.
+    expect(window.location.hash).toBe('#/rules?ds=ds-1');
+  });
+
+  it("tells the alert flyout whether the alert's monitor still exists", async () => {
+    const datasources = [
+      { id: 'ds-os', name: 'local', type: 'opensearch', url: '', enabled: true },
+    ] as Datasource[];
+    const alert = {
+      id: 'a1',
+      datasourceId: 'ds-os',
+      datasourceType: 'opensearch',
+      name: 'Gone — t',
+      state: 'deleted',
+      severity: 'high',
+      startTime: new Date().toISOString(),
+      lastUpdated: new Date().toISOString(),
+      labels: { monitor_id: 'mon-gone' },
+      annotations: {},
+      monitorId: 'mon-gone',
+    };
+    mockUseRulesData.mockReturnValue({
+      ...emptyRulesHookResult,
+      rules: [{ id: 'mon-live', name: 'Live', datasourceId: 'ds-os' }] as unknown as never,
+    });
+    await act(async () => {
+      render(
+        <AlarmsPage {...defaultProps} datasources={datasources} defaultDatasources={['ds-os']} />
+      );
+    });
+    // Not in the rules list: confirmed by looking the monitor up (404).
+    mockGetRuleDetail.mockRejectedValue({ response: { status: 404 } });
+    mockAlertFlyout.mockClear();
+    await act(async () => {
+      lastProps(mockDashboard).onViewDetail(alert);
+    });
+    expect(mockGetRuleDetail).toHaveBeenCalledWith('ds-os', 'mon-gone', 'monitor');
+    expect(lastProps(mockAlertFlyout).sourceRuleStatus).toBe('missing');
+
+    mockAlertFlyout.mockClear();
+    await act(async () => {
+      lastProps(mockDashboard).onViewDetail({
+        ...alert,
+        id: 'a2',
+        monitorId: 'mon-live',
+        labels: { monitor_id: 'mon-live' },
+      });
+    });
+    expect(lastProps(mockAlertFlyout).sourceRuleStatus).toBe('exists');
+  });
+
+  it('looks a monitor up again after the rules list refetches, catching a mid-session delete', async () => {
+    const datasources = [
+      { id: 'ds-os', name: 'local', type: 'opensearch', url: '', enabled: true },
+    ] as Datasource[];
+    const alert = {
+      id: 'a-1',
+      datasourceId: 'ds-os',
+      datasourceType: 'opensearch',
+      name: 'Mon — t',
+      state: 'active',
+      severity: 'high',
+      startTime: new Date().toISOString(),
+      lastUpdated: new Date().toISOString(),
+      labels: { monitor_id: 'mon-1' },
+      annotations: {},
+      monitorId: 'mon-1',
+    };
+    const backgroundRefetch = jest.fn();
+    mockUseRulesData.mockReturnValue({ ...emptyRulesHookResult, rules: [], backgroundRefetch });
+    mockGetRuleDetail.mockResolvedValue({ id: 'mon-1' });
+    let view: ReturnType<typeof render> | undefined;
+    await act(async () => {
+      view = render(
+        <AlarmsPage {...defaultProps} datasources={datasources} defaultDatasources={['ds-os']} />
+      );
+    });
+    await act(async () => {
+      lastProps(mockDashboard).onViewDetail(alert);
+    });
+    expect(lastProps(mockAlertFlyout).sourceRuleStatus).toBe('exists');
+    expect(backgroundRefetch).toHaveBeenCalledTimes(1);
+
+    // The monitor is deleted; the rules list refetches (still without it).
+    mockGetRuleDetail.mockRejectedValue({ response: { status: 404 } });
+    mockUseRulesData.mockReturnValue({ ...emptyRulesHookResult, rules: [], backgroundRefetch });
+    await act(async () => {
+      view!.rerender(
+        <AlarmsPage {...defaultProps} datasources={datasources} defaultDatasources={['ds-os']} />
+      );
+    });
+    expect(mockGetRuleDetail).toHaveBeenCalledTimes(2);
+    expect(lastProps(mockAlertFlyout).sourceRuleStatus).toBe('missing');
+    // The list refresh after a hit happens once per monitor — no refetch loop.
+    expect(backgroundRefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't call a monitor deleted until the lookup confirms it", async () => {
+    const datasources = [
+      { id: 'ds-os', name: 'local', type: 'opensearch', url: '', enabled: true },
+    ] as Datasource[];
+    const alertFor = (monitorId: string) => ({
+      id: `a-${monitorId}`,
+      datasourceId: 'ds-os',
+      datasourceType: 'opensearch',
+      name: 'New — t',
+      state: 'active',
+      severity: 'high',
+      startTime: new Date().toISOString(),
+      lastUpdated: new Date().toISOString(),
+      labels: { monitor_id: monitorId },
+      annotations: {},
+      monitorId,
+    });
+    const backgroundRefetch = jest.fn();
+    mockUseRulesData.mockReturnValue({ ...emptyRulesHookResult, backgroundRefetch });
+    await act(async () => {
+      render(
+        <AlarmsPage {...defaultProps} datasources={datasources} defaultDatasources={['ds-os']} />
+      );
+    });
+
+    // A monitor created after the rules list loaded: the lookup finds it.
+    let resolveLookup: (v: unknown) => void = () => {};
+    mockGetRuleDetail.mockReturnValue(new Promise((r) => (resolveLookup = r)));
+    await act(async () => {
+      lastProps(mockDashboard).onViewDetail(alertFor('mon-new'));
+    });
+    // Pending → unknown, never "missing".
+    expect(lastProps(mockAlertFlyout).sourceRuleStatus).toBe('unknown');
+    await act(async () => {
+      resolveLookup({ id: 'mon-new' });
+    });
+    expect(lastProps(mockAlertFlyout).sourceRuleStatus).toBe('exists');
+    expect(backgroundRefetch).toHaveBeenCalled();
+
+    // A lookup that fails for another reason stays unknown.
+    mockGetRuleDetail.mockRejectedValue({ response: { status: 500 } });
+    await act(async () => {
+      lastProps(mockDashboard).onViewDetail(alertFor('mon-flaky'));
+    });
+    expect(lastProps(mockAlertFlyout).sourceRuleStatus).toBe('unknown');
+  });
+});
+
 describe('parseAlarmsHashRoute', () => {
   it('returns empty when the hash is missing', () => {
     expect(parseAlarmsHashRoute('')).toEqual({});
@@ -986,5 +1476,323 @@ describe('parseAlarmsHashRoute', () => {
 
   it('falls back when the path segment is unknown', () => {
     expect(parseAlarmsHashRoute('#/something-else')).toEqual({});
+  });
+});
+
+describe('AlarmsPage CloudWatch regions', () => {
+  const lastProps = (mock: jest.Mock) => mock.mock.calls[mock.mock.calls.length - 1][0];
+  const refs = coreRefs as unknown as {
+    cloudwatchEnabled?: boolean;
+    toasts: { addWarning: jest.Mock };
+  };
+  const targets: CloudWatchTargets = {
+    regions: [
+      { id: 'us-east-1', name: 'us-east-1' },
+      { id: 'eu-west-1', name: 'eu-west-1' },
+    ],
+    defaultRegion: 'us-east-1',
+    scopes: [
+      { label: 'CloudWatch', relation: 'own' },
+      { id: 'scope-b', label: 'Shared', relation: 'other' },
+    ],
+  };
+  const osDs: Datasource = {
+    id: 'os-1',
+    name: 'Local',
+    type: 'opensearch',
+    url: '',
+    enabled: true,
+  };
+  const datasources = [osDs, ...cloudWatchDatasourcesFor(targets, ['us-east-1', 'eu-west-1'])];
+  const renderPage = async (props: Record<string, unknown> = {}) => {
+    const onCloudWatchRegionsChange = jest.fn();
+    await act(async () => {
+      render(
+        <AlarmsPage
+          {...defaultProps}
+          datasources={datasources}
+          defaultDatasources={['os-1', 'cloudwatch']}
+          cloudWatchTargets={targets}
+          cloudWatchRegions={['us-east-1']}
+          onCloudWatchRegionsChange={onCloudWatchRegionsChange}
+          {...props}
+        />
+      );
+    });
+    return onCloudWatchRegionsChange;
+  };
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    refs.cloudwatchEnabled = true;
+    refs.toasts.addWarning.mockClear();
+  });
+  afterAll(() => {
+    refs.cloudwatchEnabled = undefined;
+  });
+
+  it('passes the CloudWatch regions to both tabs', async () => {
+    await renderPage();
+    const cw = lastProps(mockDashboard).cloudWatch;
+    expect(cw).toEqual(
+      expect.objectContaining({ regions: targets.regions, selectedRegions: ['us-east-1'] })
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('alertManagerTabs-rules'));
+    });
+    expect(lastProps(mockMonitorsTable).cloudWatch).toEqual(
+      expect.objectContaining({ regions: targets.regions, selectedRegions: ['us-east-1'] })
+    );
+  });
+
+  it('selects an added region for the scopes that already have a selection', async () => {
+    const onRegions = await renderPage();
+    expect(lastProps(mockDashboard).selectedDsIds).toEqual(['os-1', 'cloudwatch']);
+    await act(async () => {
+      lastProps(mockDashboard).cloudWatch.onRegionsChange(['us-east-1', 'eu-west-1']);
+    });
+    expect(onRegions).toHaveBeenCalledWith(['us-east-1', 'eu-west-1']);
+    expect(lastProps(mockDashboard).selectedDsIds).toEqual([
+      'os-1',
+      'cloudwatch',
+      'cloudwatch_eu-west-1',
+    ]);
+    expect(refs.toasts.addWarning).not.toHaveBeenCalled();
+  });
+
+  it("drops a removed region's datasources from the selection", async () => {
+    const onRegions = await renderPage({
+      cloudWatchRegions: ['us-east-1', 'eu-west-1'],
+      defaultDatasources: ['os-1', 'cloudwatch', 'cloudwatch_eu-west-1_scope-b'],
+    });
+    expect(lastProps(mockDashboard).selectedDsIds).toEqual([
+      'os-1',
+      'cloudwatch',
+      'cloudwatch_eu-west-1_scope-b',
+    ]);
+    await act(async () => {
+      lastProps(mockDashboard).cloudWatch.onRegionsChange(['us-east-1']);
+    });
+    expect(onRegions).toHaveBeenCalledWith(['us-east-1']);
+    expect(lastProps(mockDashboard).selectedDsIds).toEqual(['os-1', 'cloudwatch']);
+  });
+
+  it('counts a CloudWatch account once toward the cap', async () => {
+    // Cap 2: Local + the default account in two regions still fits.
+    const onRegions = await renderPage({ maxDatasources: 2 });
+    await act(async () => {
+      lastProps(mockDashboard).cloudWatch.onRegionsChange(['us-east-1', 'eu-west-1']);
+    });
+    expect(onRegions).toHaveBeenCalledWith(['us-east-1', 'eu-west-1']);
+    expect(lastProps(mockDashboard).selectedDsIds).toEqual([
+      'os-1',
+      'cloudwatch',
+      'cloudwatch_eu-west-1',
+    ]);
+    expect(refs.toasts.addWarning).not.toHaveBeenCalled();
+  });
+
+  it('keeps every region of the selected accounts when clamping the default selection', async () => {
+    await renderPage({
+      maxDatasources: 2,
+      cloudWatchRegions: ['us-east-1', 'eu-west-1'],
+      defaultDatasources: [
+        'os-1',
+        'cloudwatch',
+        'cloudwatch_eu-west-1',
+        'cloudwatch_us-east-1_scope-b',
+      ],
+    });
+    expect(lastProps(mockDashboard).selectedDsIds).toEqual([
+      'os-1',
+      'cloudwatch',
+      'cloudwatch_eu-west-1',
+    ]);
+  });
+
+  it('passes the CloudWatch regions without a Regions choice, and none with CloudWatch off', async () => {
+    await renderPage({ cloudWatchTargets: undefined });
+    expect(lastProps(mockDashboard).cloudWatch).toBeUndefined();
+    mockDashboard.mockClear();
+    // One region: the facet gets it but shows no Regions control.
+    await renderPage({ cloudWatchTargets: { ...targets, regions: targets.regions.slice(0, 1) } });
+    expect(lastProps(mockDashboard).cloudWatch.regions).toHaveLength(1);
+    mockDashboard.mockClear();
+    refs.cloudwatchEnabled = false;
+    await renderPage();
+    expect(lastProps(mockDashboard).cloudWatch).toBeUndefined();
+  });
+  it('offers a retry in the CloudWatch group when the accounts could not be read', async () => {
+    const onCloudWatchRetry = jest.fn();
+    await renderPage({ cloudWatchTargets: undefined, cloudWatchFailed: true, onCloudWatchRetry });
+    const cw = lastProps(mockDashboard).cloudWatch;
+    expect(cw).toEqual(expect.objectContaining({ failed: true, regions: [] }));
+    cw.onRetry();
+    expect(onCloudWatchRetry).toHaveBeenCalledTimes(1);
+  });
+  it('applies a datasource link once the CloudWatch accounts have loaded', async () => {
+    window.localStorage.setItem(
+      ALERT_MANAGER_SELECTED_DS_STORAGE_KEY,
+      JSON.stringify(['cloudwatch_us-east-1_scope-b'])
+    );
+    window.history.replaceState(null, '', '#/alerts?ds=os-1');
+    const props = {
+      ...defaultProps,
+      defaultDatasources: [],
+      cloudWatchTargets: targets,
+      cloudWatchRegions: ['us-east-1'],
+      onCloudWatchRegionsChange: jest.fn(),
+    };
+    let view!: ReturnType<typeof render>;
+    await act(async () => {
+      view = render(<AlarmsPage {...props} datasources={[osDs]} cloudWatchLoading={true} />);
+    });
+    expect(lastProps(mockDashboard).selectedDsIds).toEqual([]);
+    await act(async () => {
+      view.rerender(<AlarmsPage {...props} datasources={datasources} cloudWatchLoading={false} />);
+    });
+    expect(lastProps(mockDashboard).selectedDsIds).toEqual([
+      'cloudwatch_us-east-1_scope-b',
+      'os-1',
+    ]);
+    window.history.replaceState(null, '', '#/');
+  });
+
+  it('is unchanged without the CloudWatch props', async () => {
+    await act(async () => {
+      render(<AlarmsPage {...defaultProps} datasources={[osDs]} />);
+    });
+    expect(lastProps(mockDashboard).cloudWatch).toBeUndefined();
+    expect(lastProps(mockDashboard).selectedDsIds).toEqual(['os-1']);
+  });
+
+  describe('CloudWatch account error indicator', () => {
+    const cwStatus = (
+      failures: Array<{ id: string; category?: 'PERMISSION_DENIED' | 'RATE_LIMITED' }>
+    ) => ({
+      ...emptyHookResult,
+      data: {
+        results: [],
+        datasourceStatus: failures.map(({ id, category }) => ({
+          datasourceId: id,
+          datasourceName: id,
+          datasourceType: 'cloudwatch',
+          status: 'error',
+          data: [],
+          durationMs: 0,
+          error: category ?? 'failed',
+          errorDetail: category
+            ? {
+                category,
+                code: category === 'PERMISSION_DENIED' ? 'ACCESS_DENIED' : 'THROTTLED',
+                title: category === 'PERMISSION_DENIED' ? 'Access denied' : 'Throttled',
+                message: 'm',
+                retryable: category !== 'PERMISSION_DENIED',
+              }
+            : undefined,
+        })),
+        totalDatasources: failures.length,
+        completedDatasources: 0,
+        fetchedAt: '2026-01-01T00:00:00Z',
+      },
+    });
+    const ownUsEast = datasources.find(
+      (d) => d.type === 'cloudwatch' && d.id === 'cloudwatch'
+    ) as Datasource;
+    const ownEuWest = datasources.find(
+      (d) => d.type === 'cloudwatch' && d.region === 'eu-west-1' && !d.cloudWatchScope
+    ) as Datasource;
+
+    it('shows it when every selected region failed with a non-permission error', async () => {
+      mockUseAlerts.mockReturnValue(cwStatus([{ id: ownUsEast.id, category: 'RATE_LIMITED' }]));
+      await renderPage();
+      expect(Object.keys(lastProps(mockDashboard).datasourceErrorMap)).toEqual([ownUsEast.name]);
+    });
+
+    it('stays quiet for a permission error', async () => {
+      mockUseAlerts.mockReturnValue(
+        cwStatus([{ id: ownUsEast.id, category: 'PERMISSION_DENIED' }])
+      );
+      await renderPage();
+      expect(lastProps(mockDashboard).datasourceErrorMap).toEqual({});
+    });
+
+    it('stays quiet when only some selected regions failed', async () => {
+      mockUseAlerts.mockReturnValue(cwStatus([{ id: ownUsEast.id, category: 'RATE_LIMITED' }]));
+      await renderPage({
+        defaultDatasources: ['os-1', ownUsEast.id, ownEuWest.id],
+        cloudWatchRegions: ['us-east-1', 'eu-west-1'],
+      });
+      expect(lastProps(mockDashboard).selectedDsIds).toEqual(
+        expect.arrayContaining([ownUsEast.id, ownEuWest.id])
+      );
+      expect(lastProps(mockDashboard).datasourceErrorMap).toEqual({});
+    });
+  });
+});
+describe('AlarmsPage cap toasts', () => {
+  const lastProps = (mock: jest.Mock) => mock.mock.calls[mock.mock.calls.length - 1][0];
+  const refs = coreRefs as unknown as {
+    cloudwatchEnabled?: boolean;
+    http: { basePath: { get: jest.Mock } };
+    toasts: { addWarning: jest.Mock };
+  };
+  const targets: CloudWatchTargets = {
+    regions: [
+      { id: 'us-east-1', name: 'us-east-1' },
+      { id: 'eu-west-1', name: 'eu-west-1' },
+    ],
+    defaultRegion: 'us-east-1',
+    scopes: [{ label: 'CloudWatch', relation: 'own' }],
+  };
+  const lastToast = () =>
+    refs.toasts.addWarning.mock.calls[refs.toasts.addWarning.mock.calls.length - 1][0];
+  beforeEach(() => {
+    refs.toasts.addWarning.mockClear();
+  });
+  afterEach(() => {
+    refs.http.basePath.get.mockReturnValue('');
+    refs.cloudwatchEnabled = undefined;
+  });
+  it('states the workspace limit from the setting and links to that setting in the workspace', async () => {
+    refs.http.basePath.get.mockReturnValue('/osd/w/ws1');
+    await act(async () => {
+      render(<AlarmsPage {...defaultProps} maxDatasources={7} />);
+    });
+    act(() => lastProps(mockDashboard).onDatasourceCapReached());
+    const toast = lastToast();
+    expect(toast.title).toBe('Maximum 7 datasources can be selected');
+    render(<I18nProvider>{toast.text}</I18nProvider>);
+    const body = screen.getByTestId('alertManagerMaxDatasourcesSettingsLink').parentElement!;
+    expect(body).toHaveTextContent(
+      'The limit is 7 datasources. Clear one to add another, or change it in settings.'
+    );
+    const link = screen.getByTestId('alertManagerMaxDatasourcesSettingsLink');
+    expect(link).toHaveTextContent(/^settings$/);
+    const href = '/osd/w/ws1/app/settings/observability:alertmanagermaxdatasources';
+    expect(link.tagName).toBe('A');
+    expect(link).toHaveAttribute('href', href);
+    expect(link).not.toHaveAttribute('target');
+  });
+  it('states the CloudWatch account and region bound without a settings link', async () => {
+    refs.cloudwatchEnabled = true;
+    await act(async () => {
+      render(
+        <AlarmsPage
+          {...defaultProps}
+          datasources={cloudWatchDatasourcesFor(targets, ['us-east-1', 'eu-west-1'])}
+          defaultDatasources={['cloudwatch']}
+          cloudWatchTargets={targets}
+          cloudWatchRegions={['us-east-1']}
+          onCloudWatchRegionsChange={jest.fn()}
+        />
+      );
+    });
+    act(() => lastProps(mockDashboard).cloudWatch.onPairCapReached());
+    const toast = lastToast();
+    expect(toast.text).toBe(
+      'CloudWatch is limited to 20 account and region combinations. Clear an account or a region to add another.'
+    );
+    expect(typeof toast.text).toBe('string');
   });
 });

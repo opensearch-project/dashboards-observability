@@ -39,8 +39,9 @@ import {
   HEALTH_COLORS,
   isAdResourceRunning,
   SEVERITY_COLORS,
-  STATUS_COLORS,
+  getStatusBadgeColor,
 } from './shared_constants';
+import { getMonitorStateLabel, getSeverityLabel } from './enum_labels';
 
 export interface ForecasterDetailFlyoutProps {
   forecaster: UnifiedRuleSummary;
@@ -130,7 +131,7 @@ const forecasterFromSummary = (summary: UnifiedRuleSummary): ADForecaster => ({
   description: summary.annotations.description,
   indices: summary.labels.indices ? summary.labels.indices.split(',') : undefined,
   time_field: summary.labels.time_field,
-  last_update_time: Date.parse(summary.lastModified),
+  last_update_time: Date.parse(summary.lastModified ?? ''),
   forecast_interval: undefined,
   window_delay: undefined,
   feature_attributes: summary.annotations.features
@@ -317,16 +318,18 @@ export const ForecasterDetailFlyout: React.FC<ForecasterDetailFlyoutProps> = ({
                 </EuiBadge>
               </EuiFlexItem>
               <EuiFlexItem grow={false}>
-                <EuiBadge color={STATUS_COLORS[forecaster.status]}>{forecaster.status}</EuiBadge>
+                <EuiBadge color={getStatusBadgeColor(forecaster.status)}>
+                  {getMonitorStateLabel(forecaster.status)}
+                </EuiBadge>
               </EuiFlexItem>
               <EuiFlexItem grow={false}>
                 <EuiBadge color={SEVERITY_COLORS[forecaster.severity]}>
-                  {forecaster.severity}
+                  {getSeverityLabel(forecaster.severity)}
                 </EuiBadge>
               </EuiFlexItem>
               <EuiFlexItem grow={false}>
                 <EuiHealth color={HEALTH_COLORS[forecaster.healthStatus]}>
-                  {forecaster.healthStatus}
+                  {getMonitorStateLabel(forecaster.healthStatus)}
                 </EuiHealth>
               </EuiFlexItem>
             </EuiFlexGroup>

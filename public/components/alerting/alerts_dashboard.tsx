@@ -7,7 +7,7 @@
  * Alerts Dashboard — visualization-first view of alert history
  * with summary stats, charts, and drill-down table.
  */
-import React, { useState, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   EuiBadge,
   EuiBasicTableColumn,
@@ -42,10 +42,18 @@ import { i18n } from '@osd/i18n';
 import { FormattedMessage } from '@osd/i18n/react';
 import { UnifiedAlertSummary, Datasource } from '../../../common/types/alerting';
 import { alertMatchesSearch, filterAlerts } from '../../../common/services/alerting/filter';
-import { AlertTimeline } from './alerts_charts';
+import { facetLabels } from '../../../common/services/alerting/facet_labels';
+import { AlertTimeline, AlertTimelineLegend, countAlertsStartedInWindow } from './alerts_charts';
 import { FacetFilterGroup, useFacetCollapse } from './facet_filter_panel';
 import {
-  countBy,
+  DatasourceFacet,
+  DatasourceFacetCloudWatch,
+  datasourceEntryLabel,
+} from './datasource_facet';
+import {
+  canAcknowledgeAlert,
+  SEVERITY_SORT_ORDER,
+  sortBySeverity,
   isStandardOpenSearchDatasource,
   SEVERITY_COLORS,
   STATE_COLORS,
@@ -54,6 +62,12 @@ import { EMPTY_VALUE, getSeverityLabel, getStateLabel } from './enum_labels';
 import { formatTimestamp } from './time_format';
 import { ALERT_KIND_HEX, getStateHex } from './alert_colors';
 import { INTERNAL_LABEL_KEYS } from './monitors_table/monitors_table_helpers';
+import { useCloudWatchIconType } from './cloudwatch_icon';
+import { TabRowActions } from './tab_row_actions';
+import {
+  UnreachableDatasource,
+  UnreachableDatasourcesPrompt,
+} from './unreachable_datasources_prompt';
 import './alerting.scss';
 
 // ============================================================================
@@ -82,21 +96,24 @@ function getMillis(value: string | number): number {
   return typeof value === 'number' ? value : new Date(value).getTime();
 }
 
-function formatDurationBetween(
-  startTime: string | number,
-  endTime: string | number = Date.now()
-): string {
+/**
+ * Started, for the list: one unit, rounded to the nearest ("5h 41m" → "6h",
+ * "1d 23h" → "2d", "37d 20h" → "38d"). Rounding (not truncating) keeps rows
+ * that read the same within half a unit of each other; the tooltip has the
+ * exact time.
+ */
+export function formatAgo(startTime: string | number, now: number = Date.now()): string {
   const start = typeof startTime === 'number' ? startTime : new Date(startTime).getTime();
-  const end = typeof endTime === 'number' ? endTime : new Date(endTime).getTime();
-  const ms = Math.max(0, end - start);
-  if (ms < 60000) return '<1m';
-  if (ms < 3600000) return Math.floor(ms / 60000) + 'm';
-  if (ms < 86400000) return Math.floor(ms / 3600000) + 'h ' + (Math.floor(ms / 60000) % 60) + 'm';
-  return Math.floor(ms / 86400000) + 'd ' + (Math.floor(ms / 3600000) % 24) + 'h';
-}
-
-function formatDuration(startTime: string | number): string {
-  return formatDurationBetween(startTime);
+  const ms = Math.max(0, now - start);
+  const MIN = 60000;
+  const HOUR = 60 * MIN;
+  const DAY = 24 * HOUR;
+  if (ms < MIN) return '<1m';
+  const minutes = Math.round(ms / MIN);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.round(ms / HOUR);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.round(ms / DAY)}d`;
 }
 
 // Cap on label-key facets rendered before the user expands the section.
@@ -104,14 +121,6 @@ function formatDuration(startTime: string | number): string {
 // 10 fits the common case (severity / instance / job / namespace / etc.)
 // on screen at once.
 const LABEL_KEY_INITIAL_VISIBLE = 10;
-
-const SEVERITY_SORT_ORDER: Record<string, number> = {
-  critical: 0,
-  high: 1,
-  medium: 2,
-  low: 3,
-  info: 4,
-};
 
 // ============================================================================
 // Alert Filter State
@@ -437,15 +446,6 @@ function getAlertTimestamp(alert: UnifiedAlertSummary): number {
   return Number.isFinite(start) ? start : 0;
 }
 
-function formatAlertDuration(alert: UnifiedAlertSummary): string {
-  const start = getMillis(alert.startTime);
-  const end = getMillis(alert.lastUpdated);
-  if (getAlertKind(alert) === 'anomaly' && Number.isFinite(start) && Number.isFinite(end)) {
-    return formatDurationBetween(start, end);
-  }
-  return alert.startTime ? formatDuration(alert.startTime) : EMPTY_VALUE;
-}
-
 function parseAnomalyNumber(value?: string): number | undefined {
   if (!value) return undefined;
   const parsed = Number(value);
@@ -543,10 +543,12 @@ function collectAlertUniqueValues(
   return Array.from(set).sort();
 }
 
+// The Labels facet reads `facetLabels`: a CloudWatch row's account and region are left out,
+// since the Datasource facet and its Regions control already filter on them.
 function collectAlertLabelKeys(alerts: UnifiedAlertSummary[]): string[] {
   const keys = new Set<string>();
   for (const a of alerts) {
-    for (const k of Object.keys(a.labels)) keys.add(k);
+    for (const k of Object.keys(facetLabels(a))) keys.add(k);
   }
   return Array.from(keys).sort();
 }
@@ -554,7 +556,7 @@ function collectAlertLabelKeys(alerts: UnifiedAlertSummary[]): string[] {
 function collectAlertLabelValues(alerts: UnifiedAlertSummary[], key: string): string[] {
   const set = new Set<string>();
   for (const a of alerts) {
-    const v = a.labels[key];
+    const v = facetLabels(a)[key];
     if (v) set.add(v);
   }
   return Array.from(set).sort();
@@ -568,6 +570,28 @@ function collectAlertLabelValues(alerts: UnifiedAlertSummary[], key: string): st
 // public/components/apm/pages/services_home/services_home.tsx.
 // ============================================================================
 
+// The table's row id, also the key for expanded rows. Alert ids are unique within a
+// datasource, but two datasources can report the same id (an OpenSearch alert id read through
+// two connections to one cluster), so the datasource id is part of it. A repeated row id gives
+// React duplicate keys, and it then keeps stale rows when filtering shrinks the list.
+/**
+ * The account and region a CloudWatch alert row reads (`<account> • <region>`), so same-named
+ * alarms in two accounts or regions can be told apart. The account reads as in the Datasource
+ * facet. Undefined for other rows.
+ */
+export function cloudWatchAlertSourceLine(
+  alert: Pick<UnifiedAlertSummary, 'datasourceId' | 'datasourceType' | 'cloudWatch'>,
+  dsById: Map<string, Datasource>
+): string | undefined {
+  if (alert.datasourceType !== 'cloudwatch') return undefined;
+  const ds = dsById.get(alert.datasourceId);
+  const account = ds ? datasourceEntryLabel(ds) : alert.cloudWatch?.accountId;
+  const parts = [account, alert.cloudWatch?.region ?? ds?.region].filter(Boolean);
+  return parts.length > 0 ? parts.join(' • ') : undefined;
+}
+
+const alertRowId = (row: Pick<UnifiedAlertSummary, 'datasourceId' | 'id'>): string =>
+  `${row.datasourceId}::${row.id}`;
 interface AlertsTableProps {
   items: AlertTableRow[];
   columns: Array<EuiBasicTableColumn<AlertTableRow>>;
@@ -581,7 +605,7 @@ const AlertsTable = React.memo(
     <div className="altAlertsTable">
       <EuiInMemoryTable
         items={items}
-        itemId="id"
+        itemId={alertRowId}
         columns={columns}
         loading={loading}
         pagination={{ initialPageSize: 20, pageSizeOptions: [10, 20, 50, 100] }}
@@ -664,14 +688,11 @@ function renderGroupedAnomalyOccurrences(
                             id="observability.alerting.alertsDashboard.groupedAnomalyStartedAgo"
                             defaultMessage="{duration} ago"
                             values={{
-                              duration: formatDuration(occurrence.startTime),
+                              duration: formatAgo(occurrence.startTime),
                             }}
                           />
                         </span>
                       </EuiToolTip>
-                    </div>
-                    <div className="altGroupedOccurrenceCell">
-                      <EuiText size="xs">{formatAlertDuration(occurrence)}</EuiText>
                     </div>
                     <div className="altGroupedOccurrenceCell" />
                   </div>
@@ -736,17 +757,29 @@ export interface AlertsDashboardProps {
    * Per-datasource error text, keyed by datasource NAME (the label key used
    * by the datasource facet). Rendered as an error icon next to the
    * affected row in the filter panel; click opens a popover with details.
-   * Truncation / fallback hints and connection failures are ALSO surfaced
-   * by page-level toasts — this indicator is the persistent home for the
-   * details.
+   * CloudWatch account rows show it only when every region failed with an
+   * error other than a permission error; a failure to list the accounts
+   * shows in the facet's own retry state.
    */
   datasourceErrorMap?: Record<string, string>;
+  /**
+   * Set when every selected datasource failed: the chart area shows
+   * "Couldn't reach the selected datasources" with these errors in place of
+   * the onboarding empty state.
+   */
+  unreachableDatasources?: UnreachableDatasource[];
+  /** CloudWatch regions for the Datasource facet's CloudWatch group; omitted without targets. */
+  cloudWatch?: DatasourceFacetCloudWatch;
   /**
    * Seeds the alerts search box on first render — used by deep links such as
    * `#/alerts?q=slo_id:<id>` that expect the list to arrive pre-filtered. Applied
    * as the initial value ONLY; it does not override the user's subsequent typing.
    */
   initialSearchQuery?: string;
+  /** Changes on every inbound deep link, so a link that arrives while the tab is open re-applies. */
+  initialSearchQueryKey?: number;
+  /** Called when the user changes the search box (typing, clearing). */
+  onInitialSearchQueryEdited?: () => void;
 }
 
 export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
@@ -773,41 +806,41 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
   onTimeChange,
   onRefresh,
   datasourceErrorMap,
+  unreachableDatasources = [],
+  cloudWatch,
   initialSearchQuery,
+  initialSearchQueryKey,
+  onInitialSearchQueryEdited,
 }) => {
-  // Lazy initializer so the deep-link query seeds the box exactly once; later
+  // Lazy initializer so the deep-link query seeds the box on mount; later
   // renders (e.g. under the resizable container's mouse-move re-renders) must
-  // not clobber what the user has typed.
-  const [searchQuery, setSearchQuery] = useState(() => initialSearchQuery ?? '');
+  // not clobber what the user has typed. A new link that arrives while the tab
+  // is open (new key) re-seeds it.
+  const [searchQuery, setSearchQueryState] = useState(() => initialSearchQuery ?? '');
+  const seededKeyRef = useRef(initialSearchQueryKey);
+  useEffect(() => {
+    if (seededKeyRef.current === initialSearchQueryKey) return;
+    seededKeyRef.current = initialSearchQueryKey;
+    if (initialSearchQuery && initialSearchQuery.trim() !== '') {
+      setSearchQueryState(initialSearchQuery);
+    }
+  }, [initialSearchQuery, initialSearchQueryKey]);
+  const setSearchQuery = useCallback(
+    (value: string) => {
+      setSearchQueryState(value);
+      onInitialSearchQueryEdited?.();
+    },
+    [onInitialSearchQueryEdited]
+  );
   const [filters, setFilters] = useState<AlertFilterState>(emptyAlertFilters());
   const { toggleFacetCollapse, isCollapsed: isFacetCollapsed } = useFacetCollapse();
   const [labelSearch, setLabelSearch] = useState('');
   const [showAllLabels, setShowAllLabels] = useState(false);
   const [expandedGroupIds, setExpandedGroupIds] = useState<Record<string, boolean>>({});
 
-  // Build selectable datasource entries for the filter facet — alpha by name
-  const datasourceEntries = useMemo(
-    () =>
-      datasources
-        .map((ds) => ({ id: ds.id, label: ds.name }))
-        .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' })),
-    [datasources]
-  );
-
-  // Per-name icon map so the datasource facet renders a leading
-  // OpenSearch / Prometheus glyph next to each option. Keyed by name
-  // because that's the option key passed to FacetFilterGroup.
-  const datasourceIconMap = useMemo(() => {
-    const map: Record<string, string> = {};
-    for (const ds of datasources) {
-      map[ds.name] = ds.type === 'prometheus' ? 'logoPrometheus' : 'logoOpenSearch';
-    }
-    return map;
-  }, [datasources]);
-
   // Unique values for facets
   const uniqueSeverities = useMemo(
-    () => collectAlertUniqueValues(alerts, (a) => a.severity),
+    () => sortBySeverity(collectAlertUniqueValues(alerts, (a) => a.severity)),
     [alerts]
   );
   const uniqueStates = useMemo(
@@ -846,7 +879,7 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
     for (const key of labelKeys) {
       labelCounts[key] = {};
       for (const a of searchMatched) {
-        const v = a.labels[key];
+        const v = facetLabels(a)[key];
         if (v) labelCounts[key][v] = (labelCounts[key][v] || 0) + 1;
       }
     }
@@ -877,8 +910,9 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
   const groupedOccurrenceRows = useMemo(() => {
     const rows: Record<string, React.ReactNode> = {};
     for (const row of groupedTableRows) {
-      if (expandedGroupIds[row.id] && isGroupedAnomalyRow(row)) {
-        rows[row.id] = renderGroupedAnomalyOccurrences(row, onViewDetail);
+      const rowId = alertRowId(row);
+      if (expandedGroupIds[rowId] && isGroupedAnomalyRow(row)) {
+        rows[rowId] = renderGroupedAnomalyOccurrences(row, onViewDetail);
       }
     }
     return rows;
@@ -906,6 +940,29 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
     }));
   };
 
+  // Facet options read the same as the table's badges ("Medium", not "medium").
+  const kindDisplayMap = useMemo(
+    () =>
+      Object.fromEntries(
+        uniqueAlertKinds.map((k) => [k, k.charAt(0).toUpperCase() + k.slice(1).replace(/_/g, ' ')])
+      ),
+    [uniqueAlertKinds]
+  );
+  const severityDisplayMap = useMemo(
+    () => Object.fromEntries(uniqueSeverities.map((v) => [v, getSeverityLabel(v)])),
+    [uniqueSeverities]
+  );
+  const stateDisplayMap = useMemo(
+    () =>
+      Object.fromEntries(
+        uniqueStates.map((v) => [
+          v,
+          v === 'anomaly' ? kindDisplayMap.anomaly || 'Anomaly' : getStateLabel(v),
+        ])
+      ),
+    [uniqueStates, kindDisplayMap]
+  );
+
   const renderFacetGroup = (
     id: string,
     label: string,
@@ -915,17 +972,20 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
     counts: Record<string, number>,
     colorMap?: Record<string, string>,
     defaultCollapsed = false,
-    showOptionCount = false
+    showOptionCount = false,
+    displayMap?: Record<string, string>
   ) => (
     <FacetFilterGroup
       key={id}
       id={id}
       label={label}
       options={options}
+      displayMap={displayMap}
       selected={selected}
       onChange={onChange}
       counts={counts}
       colorMap={colorMap}
+      colorStyle={id === 'severity' ? 'swatch' : 'health'}
       showOptionCount={showOptionCount}
       isCollapsed={isFacetCollapsed(id, defaultCollapsed)}
       onToggleCollapse={(facetId) => toggleFacetCollapse(facetId, defaultCollapsed)}
@@ -934,6 +994,8 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
 
   // Table columns — memoized so `AlertsTable`'s React.memo shallow-compare
   // doesn't invalidate on every parent re-render.
+  const cloudWatchIconType = useCloudWatchIconType();
+  const dsById = useMemo(() => new Map(datasources.map((d) => [d.id, d])), [datasources]);
   const columns = useMemo<Array<EuiBasicTableColumn<AlertTableRow>>>(
     () => [
       {
@@ -964,13 +1026,19 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
         render: (name: string, alert: AlertTableRow) => {
           const representative = getRepresentativeAlert(alert);
           const isGrouped = isGroupedAnomalyRow(alert);
-          const isExpanded = Boolean(expandedGroupIds[alert.id]);
+          const rowId = alertRowId(alert);
+          const isExpanded = Boolean(expandedGroupIds[rowId]);
           const iconType =
-            alert.datasourceType === 'prometheus' ? 'logoPrometheus' : 'logoOpenSearch';
+            alert.datasourceType === 'cloudwatch'
+              ? cloudWatchIconType
+              : alert.datasourceType === 'prometheus'
+                ? 'logoPrometheus'
+                : 'logoOpenSearch';
+          const sourceLine = cloudWatchAlertSourceLine(alert, dsById);
           const toggleExpandedGroup = () => {
             setExpandedGroupIds((prev) => ({
               ...prev,
-              [alert.id]: !prev[alert.id],
+              [rowId]: !prev[rowId],
             }));
           };
           // `iconType` on EuiButtonEmpty puts the icon in the button's
@@ -987,7 +1055,19 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
               wrap={false}
             >
               <EuiFlexItem className="altAlertNameItem" grow={true}>
-                <EuiToolTip content={name}>
+                <EuiToolTip
+                  content={
+                    sourceLine ? (
+                      <>
+                        {name}
+                        <br />
+                        {sourceLine}
+                      </>
+                    ) : (
+                      name
+                    )
+                  }
+                >
                   <EuiButtonEmpty
                     className="altAlertNameButton"
                     size="xs"
@@ -1001,6 +1081,16 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
                     <span className="altAlertNameText">{name}</span>
                   </EuiButtonEmpty>
                 </EuiToolTip>
+                {sourceLine && (
+                  <EuiText
+                    size="xs"
+                    color="subdued"
+                    className="altAlertSourceText"
+                    data-test-subj="alertsTable-cloudWatchSource"
+                  >
+                    {sourceLine}
+                  </EuiText>
+                )}
               </EuiFlexItem>
               {isGrouped && (
                 <EuiFlexItem className="altAlertOccurrencesItem" grow={false}>
@@ -1039,7 +1129,11 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
         name: i18n.translate('observability.alerting.alertsDashboard.column.state', {
           defaultMessage: 'State',
         }),
-        width: '12%',
+        // A floor wide enough for "Acknowledged" plus its dot: the table uses
+        // `table-layout: fixed`, where a CSS min-width on the cell is ignored.
+        width: 'max(12%, 136px)',
+        // No wrapping inside the label (see `.altAlertStateColumn`).
+        className: 'altAlertStateColumn',
         sortable: (alert: AlertTableRow) => getAlertDisplayState(alert),
         // Route the raw lowercase wire enum through `getStateLabel` so the UI
         // shows "Active" / "Acknowledged" rather than `active`. `anomaly` is a
@@ -1060,6 +1154,7 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
           defaultMessage: 'Message',
         }),
         truncateText: true,
+        className: 'altAlertMessageColumn',
         // The cell truncates, so wrap it in a tooltip that exposes the full
         // message on hover / focus. The span is focusable (tabIndex) so
         // keyboard users can reach the tooltip too. The row's "View details"
@@ -1086,7 +1181,7 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
         name: i18n.translate('observability.alerting.alertsDashboard.column.started', {
           defaultMessage: 'Started',
         }),
-        width: '14%',
+        width: '10%',
         sortable: true,
         // The absolute, timezone-labeled timestamp used to live only in a hover
         // tooltip on a non-focusable span (A11Y6). It is now also exposed via
@@ -1101,23 +1196,16 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
                 <FormattedMessage
                   id="observability.alerting.alertsDashboard.startedAgo"
                   defaultMessage="{duration} ago"
-                  values={{ duration: formatDuration(ts) }}
+                  values={{ duration: formatAgo(ts) }}
                 />
               </span>
             </EuiToolTip>
           );
         },
       },
-      {
-        field: 'startTime',
-        name: i18n.translate('observability.alerting.alertsDashboard.column.duration', {
-          defaultMessage: 'Duration',
-        }),
-        width: '9%',
-        render: (_ts: string, alert: AlertTableRow) => (
-          <EuiText size="xs">{formatAlertDuration(getRepresentativeAlert(alert))}</EuiText>
-        ),
-      },
+      // No Duration column: for a firing alert it repeats "Started … ago", so the
+      // list shows one relative time (full timestamp on hover) and the flyout
+      // shows Duration.
       {
         name: i18n.translate('observability.alerting.alertsDashboard.column.actions', {
           defaultMessage: 'Actions',
@@ -1153,7 +1241,9 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
                         defaultMessage: 'View',
                       }
                     )}
-                    size="s"
+                    // `xs` (24px) keeps the row at the 40px standard; the
+                    // min size below still guarantees the 24px target.
+                    size="xs"
                     // Guarantee a >=24x24 pointer target (WCAG 2.5.8). Inline
                     // styles win over OUI's compressed button stylesheet.
                     style={{
@@ -1167,45 +1257,81 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
                   />
                 </EuiToolTip>
               </EuiFlexItem>
-              {getAlertKind(alert) === 'alert' &&
-                alert.state === 'active' &&
-                alert.datasourceType !== 'prometheus' && (
-                  <EuiFlexItem grow={false}>
-                    <EuiButtonEmpty
-                      iconType="check"
-                      size="xs"
-                      color="primary"
-                      style={{ minWidth: 24, minHeight: 24 }}
-                      onClick={() => onAcknowledge(alert.id)}
-                    >
-                      <FormattedMessage
-                        id="observability.alerting.alertsDashboard.ackButton"
-                        defaultMessage="Ack"
-                      />
-                    </EuiButtonEmpty>
-                  </EuiFlexItem>
-                )}
+              {canAcknowledgeAlert(alert) && (
+                <EuiFlexItem grow={false}>
+                  <EuiButtonEmpty
+                    iconType="check"
+                    size="xs"
+                    color="primary"
+                    style={{ minWidth: 24, minHeight: 24 }}
+                    onClick={() => onAcknowledge(alert.id)}
+                  >
+                    <FormattedMessage
+                      id="observability.alerting.alertsDashboard.ackButton"
+                      defaultMessage="Ack"
+                    />
+                  </EuiButtonEmpty>
+                </EuiFlexItem>
+              )}
             </EuiFlexGroup>
           );
         },
       },
     ],
-    [expandedGroupIds, onAcknowledge, onViewDetail]
+    [expandedGroupIds, onAcknowledge, onViewDetail, cloudWatchIconType, dsById]
   );
 
   // Chart-area empty state mode. Cascade:
   //   'no-ds'    — user hasn't selected any datasource
+  //   'unreachable' — every selected datasource failed
   //   'no-rules' — DS selected, but no rules exist across them
   //   'no-alerts' — rules exist, but none fired in the current time range
   //   null — render the timeline
-  const emptyMode: 'no-ds' | 'no-rules' | 'no-alerts' | null = !loading
+  // `EuiSuperDatePicker` doesn't forward `data-test-subj` to its rendered
+  // control, so anchor it on a wrapper div for stable Cypress / functional
+  // selectors.
+  const datePicker = (
+    <div data-test-subj="alertManagerDatePicker">
+      <EuiSuperDatePicker
+        compressed
+        start={pickerStart}
+        end={pickerEnd}
+        onTimeChange={onTimeChange}
+        onRefresh={onRefresh}
+      />
+    </div>
+  );
+
+  // Same definition as the timeline's bars, so the legend and the chart agree.
+  const alertsStartedInWindow = useMemo(
+    () => countAlertsStartedInWindow(filteredAlerts, startMs, endMs),
+    [filteredAlerts, startMs, endMs]
+  );
+  // "Show last 30 days" widens only the start and keeps the end. A relative
+  // end (date math such as `now`, `now-1h` or `now/d`) stays relative, with
+  // the start 30 days before it; an absolute end (e.g. a past incident
+  // window) gets an absolute start 30 days before it.
+  const showLast30Days = useCallback(() => {
+    if (pickerEnd.startsWith('now')) {
+      onTimeChange({ start: `${pickerEnd}-30d`, end: pickerEnd });
+    } else {
+      onTimeChange({
+        start: new Date(endMs - 30 * 24 * 60 * 60 * 1000).toISOString(),
+        end: pickerEnd,
+      });
+    }
+  }, [pickerEnd, endMs, onTimeChange]);
+
+  const emptyMode: 'no-ds' | 'unreachable' | 'no-rules' | 'no-alerts' | null = !loading
     ? selectedDsIds.length === 0
       ? 'no-ds'
-      : rulesTotal === 0
-        ? 'no-rules'
-        : alerts.length === 0
-          ? 'no-alerts'
-          : null
+      : unreachableDatasources.length > 0 && alerts.length === 0
+        ? 'unreachable'
+        : rulesTotal === 0
+          ? 'no-rules'
+          : alerts.length === 0
+            ? 'no-alerts'
+            : null
     : null;
 
   const emptyTableMessage =
@@ -1217,17 +1343,25 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
         ? i18n.translate('observability.alerting.alertsDashboard.noDatasourceTableMessage', {
             defaultMessage: 'Select a datasource to view alerts and detected anomalies.',
           })
-        : emptyMode === 'no-rules'
-          ? i18n.translate('observability.alerting.alertsDashboard.noRulesTableMessage', {
-              defaultMessage:
-                'Create a rule to get started. Triggered alerts and detected anomalies will appear here.',
+        : emptyMode === 'unreachable'
+          ? i18n.translate('observability.alerting.alertsDashboard.unreachableTableMessage', {
+              defaultMessage: "Couldn't reach the selected datasources.",
             })
-          : i18n.translate('observability.alerting.alertsDashboard.noAlertsTableMessage', {
-              defaultMessage: 'No alerts or anomalies were detected in the selected time range.',
-            });
+          : emptyMode === 'no-rules'
+            ? i18n.translate('observability.alerting.alertsDashboard.noRulesTableMessage', {
+                defaultMessage:
+                  'Create a rule to get started. Triggered alerts and detected anomalies will appear here.',
+              })
+            : i18n.translate('observability.alerting.alertsDashboard.noAlertsTableMessage', {
+                defaultMessage: 'No alerts or anomalies were detected in the selected time range.',
+              });
 
+  // Discover-style layout: the container fits the viewport (the page itself
+  // doesn't scroll); the timeline keeps its height and the alerts table fills
+  // the rest, scrolling inside its panel with the header and pagination in view
+  // (see `.altResizableContainer--fitViewport`).
   return (
-    <EuiResizableContainer className="altResizableContainer">
+    <EuiResizableContainer className="altResizableContainer altResizableContainer--fitViewport">
       {(EuiResizablePanel, EuiResizableButton, { togglePanel }) => (
         <>
           <EuiResizablePanel
@@ -1275,45 +1409,26 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
                 </EuiFlexItem>
               </EuiFlexGroup>
               <div className="altFiltersBody">
-                <FacetFilterGroup
-                  id="datasource"
-                  label={i18n.translate('observability.alerting.alertsDashboard.facet.datasource', {
-                    defaultMessage: 'Datasource',
-                  })}
-                  iconMap={datasourceIconMap}
-                  errorMap={datasourceErrorMap}
-                  options={datasourceEntries.map((e) => e.label)}
-                  selected={selectedDsIds
-                    .map((id) => datasourceEntries.find((e) => e.id === id)?.label || '')
-                    .filter(Boolean)}
-                  onChange={(labels) => {
-                    const ids = labels
-                      .map((l) => datasourceEntries.find((e) => e.label === l)?.id)
-                      .filter(Boolean) as string[];
+                <DatasourceFacet
+                  datasources={datasources}
+                  selectedDsIds={selectedDsIds}
+                  onChange={(ids) => {
                     onDatasourceChange(ids);
                     // Clearing datasource invalidates the other facet options
                     // (severity/state/labels are derived from the selected
                     // datasources' alerts), so wipe dependent filters.
                     if (ids.length === 0) clearDependentFilters();
                   }}
-                  counts={countBy(
-                    datasourceEntries.filter(
-                      (e) => selectedDsIds.includes(e.id) || selectedDsIds.length === 0
-                    ),
-                    (e) => e.label
-                  )}
-                  searchable
-                  showCounts={false}
-                  initialVisible={5}
-                  maxSelected={maxDatasources}
+                  maxDatasources={maxDatasources}
                   onCapReached={onDatasourceCapReached}
+                  errorMap={datasourceErrorMap}
+                  cloudWatch={cloudWatch}
                   searchAriaLabel={i18n.translate(
                     'observability.alerting.alertsDashboard.searchDatasourcesAriaLabel',
                     {
                       defaultMessage: 'Search datasources',
                     }
                   )}
-                  checkedFirst
                   isCollapsed={isFacetCollapsed('datasource')}
                   onToggleCollapse={toggleFacetCollapse}
                 />
@@ -1327,7 +1442,10 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
                   filters.alertKind,
                   (v) => updateFilter('alertKind', v),
                   facetCounts.counts.alertKind,
-                  ALERT_KIND_HEX
+                  ALERT_KIND_HEX,
+                  false,
+                  false,
+                  kindDisplayMap
                 )}
                 {renderFacetGroup(
                   'severity',
@@ -1338,7 +1456,10 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
                   filters.severity,
                   (v) => updateFilter('severity', v),
                   facetCounts.counts.severity,
-                  SEVERITY_COLORS
+                  SEVERITY_COLORS,
+                  false,
+                  false,
+                  severityDisplayMap
                 )}
                 {renderFacetGroup(
                   'state',
@@ -1349,7 +1470,10 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
                   filters.state,
                   (v) => updateFilter('state', v),
                   facetCounts.counts.state,
-                  stateFacetColorMap
+                  stateFacetColorMap,
+                  false,
+                  false,
+                  stateDisplayMap
                 )}
                 {(() => {
                   const visibleLabelKeys = labelKeys.filter(
@@ -1473,9 +1597,10 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
                 <EuiFlexGroup gutterSize="m" responsive={true} className="altVizRow">
                   <EuiFlexItem grow={3} className="altVizItem">
                     <EuiPanel paddingSize="m" hasBorder className="altVizPanel">
-                      {/* Title left, time picker right. Always rendered so the */}
-                      {/* picker stays reachable from the empty states (e.g.    */}
-                      {/* "No alerts in range" → user widens the range).        */}
+                      {/* Title left, legend right. The time picker is in the   */}
+                      {/* tab row and always rendered, so it stays reachable    */}
+                      {/* from the empty states (e.g. "No alerts in range" →    */}
+                      {/* the user widens the range).                           */}
                       <EuiFlexGroup
                         gutterSize="s"
                         alignItems="center"
@@ -1492,23 +1617,30 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
                             </h4>
                           </EuiTitle>
                         </EuiFlexItem>
-                        <EuiFlexItem grow={false}>
-                          {/* `EuiSuperDatePicker` doesn't forward `data-test-subj`
-                              to its rendered control, so anchor it on a wrapper
-                              div for stable Cypress / functional selectors. */}
-                          <div data-test-subj="alertManagerDatePicker">
-                            <EuiSuperDatePicker
-                              compressed
-                              start={pickerStart}
-                              end={pickerEnd}
-                              onTimeChange={onTimeChange}
-                              onRefresh={onRefresh}
-                            />
-                          </div>
-                        </EuiFlexItem>
+                        {/* Severity legend sits in the header row, right side,
+                            only while the chart itself is showing. */}
+                        {!emptyMode && alertsStartedInWindow > 0 && (
+                          <EuiFlexItem grow={true}>
+                            <EuiFlexGroup justifyContent="flexEnd" responsive={false}>
+                              <EuiFlexItem grow={false}>
+                                <AlertTimelineLegend />
+                              </EuiFlexItem>
+                            </EuiFlexGroup>
+                          </EuiFlexItem>
+                        )}
+                        {/* The time picker scopes the whole tab (timeline and
+                            table), so it sits in the tab row, not in the chart
+                            header. */}
+                        <TabRowActions
+                          fallback={<EuiFlexItem grow={false}>{datePicker}</EuiFlexItem>}
+                        >
+                          {datePicker}
+                        </TabRowActions>
                       </EuiFlexGroup>
                       <EuiSpacer size="s" />
-                      {emptyMode === 'no-ds' || emptyMode === 'no-rules' ? (
+                      {emptyMode === 'unreachable' ? (
+                        <UnreachableDatasourcesPrompt datasources={unreachableDatasources} />
+                      ) : emptyMode === 'no-ds' || emptyMode === 'no-rules' ? (
                         <UnifiedSignalsEmptyState
                           mode={emptyMode}
                           datasources={datasources}
@@ -1542,7 +1674,12 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
                           }
                         />
                       ) : (
-                        <AlertTimeline alerts={filteredAlerts} startMs={startMs} endMs={endMs} />
+                        <AlertTimeline
+                          alerts={filteredAlerts}
+                          startMs={startMs}
+                          endMs={endMs}
+                          onShowLast30Days={showLast30Days}
+                        />
                       )}
                     </EuiPanel>
                   </EuiFlexItem>
@@ -1552,35 +1689,59 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
 
                 {/* ---- Search + Table ---- */}
                 <EuiPanel paddingSize="m" hasBorder className="altTablePanel">
-                  <EuiTitle size="xs">
-                    <h2>
-                      <FormattedMessage
-                        id="observability.alerting.alertsDashboard.allAlertsTitle"
-                        defaultMessage="All Alerts"
+                  {/* Title and search share one row; the row count moves to the
+                      footer, under the table, so the data starts higher. */}
+                  <EuiFlexGroup
+                    gutterSize="m"
+                    alignItems="center"
+                    responsive={false}
+                    className="altTablePanelHeader"
+                  >
+                    <EuiFlexItem grow={false}>
+                      <EuiTitle size="xs">
+                        <h2>
+                          <FormattedMessage
+                            id="observability.alerting.alertsDashboard.allAlertsTitle"
+                            defaultMessage="All Alerts"
+                          />
+                        </h2>
+                      </EuiTitle>
+                    </EuiFlexItem>
+                    <EuiFlexItem>
+                      <EuiFieldSearch
+                        placeholder={i18n.translate(
+                          'observability.alerting.alertsDashboard.searchPlaceholder',
+                          {
+                            defaultMessage: 'Search alerts by name, message, or label...',
+                          }
+                        )}
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        isClearable
+                        fullWidth
+                        aria-label={i18n.translate(
+                          'observability.alerting.alertsDashboard.searchAlertsAriaLabel',
+                          {
+                            defaultMessage: 'Search alerts',
+                          }
+                        )}
                       />
-                    </h2>
-                  </EuiTitle>
+                    </EuiFlexItem>
+                  </EuiFlexGroup>
                   <EuiSpacer size="s" />
-                  <EuiFieldSearch
-                    placeholder={i18n.translate(
-                      'observability.alerting.alertsDashboard.searchPlaceholder',
-                      {
-                        defaultMessage: 'Search alerts by name, message, or label...',
-                      }
-                    )}
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    isClearable
-                    fullWidth
-                    aria-label={i18n.translate(
-                      'observability.alerting.alertsDashboard.searchAlertsAriaLabel',
-                      {
-                        defaultMessage: 'Search alerts',
-                      }
-                    )}
+                  <AlertsTable
+                    items={groupedTableRows}
+                    columns={columns}
+                    loading={loading}
+                    itemIdToExpandedRowMap={groupedOccurrenceRows}
+                    message={emptyTableMessage}
                   />
-                  <EuiSpacer size="s" />
-                  <EuiText size="s">
+                  <EuiText
+                    size="xs"
+                    color="subdued"
+                    className="altTableFooterCount"
+                    data-test-subj="alertsTableCount"
+                  >
                     <FormattedMessage
                       id="observability.alerting.alertsDashboard.alertsCount"
                       defaultMessage="{count} {count, plural, one {row} other {rows}}"
@@ -1609,14 +1770,6 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
                       </span>
                     )}
                   </EuiText>
-                  <EuiSpacer size="s" />
-                  <AlertsTable
-                    items={groupedTableRows}
-                    columns={columns}
-                    loading={loading}
-                    itemIdToExpandedRowMap={groupedOccurrenceRows}
-                    message={emptyTableMessage}
-                  />
                 </EuiPanel>
               </>
             }

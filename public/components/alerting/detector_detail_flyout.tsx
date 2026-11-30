@@ -39,8 +39,9 @@ import {
   HEALTH_COLORS,
   isAdResourceRunning,
   SEVERITY_COLORS,
-  STATUS_COLORS,
+  getStatusBadgeColor,
 } from './shared_constants';
+import { getMonitorStateLabel, getSeverityLabel } from './enum_labels';
 
 export interface DetectorDetailFlyoutProps {
   detector: UnifiedRuleSummary;
@@ -123,7 +124,7 @@ const detectorFromSummary = (summary: UnifiedRuleSummary): ADDetector => ({
   detector_type: summary.labels.detector_type || summary.group,
   indices: summary.labels.indices ? summary.labels.indices.split(',') : undefined,
   time_field: summary.labels.time_field,
-  last_update_time: Date.parse(summary.lastModified),
+  last_update_time: Date.parse(summary.lastModified ?? ''),
   detection_interval: undefined,
   window_delay: undefined,
   feature_attributes: summary.annotations.features
@@ -302,14 +303,18 @@ export const DetectorDetailFlyout: React.FC<DetectorDetailFlyoutProps> = ({
                 </EuiBadge>
               </EuiFlexItem>
               <EuiFlexItem grow={false}>
-                <EuiBadge color={STATUS_COLORS[detector.status]}>{detector.status}</EuiBadge>
+                <EuiBadge color={getStatusBadgeColor(detector.status)}>
+                  {getMonitorStateLabel(detector.status)}
+                </EuiBadge>
               </EuiFlexItem>
               <EuiFlexItem grow={false}>
-                <EuiBadge color={SEVERITY_COLORS[detector.severity]}>{detector.severity}</EuiBadge>
+                <EuiBadge color={SEVERITY_COLORS[detector.severity]}>
+                  {getSeverityLabel(detector.severity)}
+                </EuiBadge>
               </EuiFlexItem>
               <EuiFlexItem grow={false}>
                 <EuiHealth color={HEALTH_COLORS[detector.healthStatus]}>
-                  {detector.healthStatus}
+                  {getMonitorStateLabel(detector.healthStatus)}
                 </EuiHealth>
               </EuiFlexItem>
             </EuiFlexGroup>

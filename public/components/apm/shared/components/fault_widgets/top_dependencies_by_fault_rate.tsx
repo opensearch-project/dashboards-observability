@@ -21,6 +21,11 @@ import { TimeRange } from '../../../common/types/service_types';
 import { parseTimeRange } from '../../utils/time_utils';
 import { FaultRateCell, getRelativePercentage } from './fault_rate_cell';
 import { ServiceCell } from './service_cell';
+import { PageScope, SCOPED_TOPK } from '../../utils/scope_filters';
+import { chunkNames } from '../../utils/name_batches';
+import { escapePromQLRegex } from '../../../query_services/query_requests/escape_utils';
+import { isDependencyType } from '../../utils/platform_utils';
+import { serviceNodeKey } from '../../hooks/use_services_red_metrics';
 
 // i18n translations
 const i18nTexts = {
@@ -60,7 +65,13 @@ export interface TopDependenciesByFaultRateProps {
     dependencyService: string,
     environment: string
   ) => void;
-  searchQuery?: string;
+  /**
+   * The page's filtered scope. Paths are kept whose calling service is in it, or, when it holds
+   * only dependency rows, whose target is. Omit for all paths.
+   */
+  scope?: PageScope;
+  /** When false nothing is fetched (e.g. the page's service list is still loading). */
+  enabled?: boolean;
 }
 
 interface DependencyFaultRateItem {
@@ -81,7 +92,8 @@ export const TopDependenciesByFaultRate: React.FC<TopDependenciesByFaultRateProp
   refreshTrigger,
   onServiceClick,
   onDependencyClick,
-  searchQuery,
+  scope,
+  enabled,
 }) => {
   // Parse time range using datemath for proper handling of all relative formats
   // Recalculate when refreshTrigger changes to get fresh timestamps
@@ -90,11 +102,60 @@ export const TopDependenciesByFaultRate: React.FC<TopDependenciesByFaultRateProp
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timeRange, refreshTrigger]);
 
-  const { data: dependencies, isLoading, error } = useTopDependenciesByFaultRate({
+  // Within the page's filters (see `scope`): bound the query, then re-check rows against the
+  // scope (the query filter can be broader) before taking the top 5.
+  const filters = scope?.filters;
+  const scoped = !!filters && (filters.bounded || filters.fellBack);
+  const byCaller = !!filters?.runServices;
+  const scopeMatch = useMemo(() => {
+    if (!scoped) return null;
+    const rows = scope!.services;
+    const callers = new Set(
+      rows
+        .filter((s) => !isDependencyType(s.type))
+        .map((s) => serviceNodeKey(s.serviceName, s.environment))
+    );
+    const targets = new Set(rows.filter((s) => isDependencyType(s.type)).map((s) => s.serviceName));
+    return byCaller
+      ? (d: { source: string; environment: string }) =>
+          callers.has(serviceNodeKey(d.source, d.environment))
+      : (d: { target: string }) => targets.has(d.target);
+  }, [scoped, scope, byCaller]);
+  // No single caller name list bounds the query (a type-only filter such as the services-only
+  // default, or no filter): run the topk per batch of the scope's caller names instead of over
+  // every caller in the workspace.
+  const callerBatches = useMemo(() => {
+    if (!byCaller || (filters?.bounded && filters.serviceFilter) || !scope) return undefined;
+    const callers = Array.from(
+      new Set(scope.services.filter((s) => !isDependencyType(s.type)).map((s) => s.serviceName))
+    );
+    return chunkNames(callers).map(
+      (names) => `service=~"${names.map(escapePromQLRegex).join('|')}"`
+    );
+  }, [byCaller, filters, scope]);
+  // Dependency rows only (e.g. a Database / Messaging / External type filter): run the topk once
+  // per batch of the scope's dependency names (one batch when the list is short) rather than over
+  // every caller and target, where the top 50 could all be paths to targets outside the scope.
+  const remoteBatches = useMemo(() => {
+    if (!scoped || byCaller || !filters?.runDependencies) return undefined;
+    return filters.dependencyBatches.map((b) => b.filter);
+  }, [scoped, byCaller, filters]);
+  const {
+    data: dependencies,
+    isLoading,
+    error,
+  } = useTopDependenciesByFaultRate({
     startTime,
     endTime,
     limit: 5,
     refreshTrigger,
+    callerFilter: filters?.bounded && byCaller ? filters.serviceFilter : undefined,
+    callerBatches,
+    remoteBatches,
+    queryLimit: scoped ? SCOPED_TOPK : undefined,
+    include: scopeMatch ?? undefined,
+    skip: scoped && !filters!.runServices && !filters!.runDependencies,
+    enabled,
   });
 
   // Calculate relative percentages for progress bars
@@ -103,17 +164,7 @@ export const TopDependenciesByFaultRate: React.FC<TopDependenciesByFaultRateProp
       return [];
     }
 
-    // Filter by search query if provided
-    let filteredDependencies = dependencies;
-    if (searchQuery?.trim()) {
-      const query = searchQuery.toLowerCase().trim();
-      filteredDependencies = dependencies.filter(
-        (d) =>
-          d.source.toLowerCase().includes(query) ||
-          d.target.toLowerCase().includes(query) ||
-          d.environment.toLowerCase().includes(query)
-      );
-    }
+    const filteredDependencies = dependencies;
 
     // Calculate sum for relative percentages
     const faultRateSum = filteredDependencies.reduce((sum, d) => sum + d.faultRate, 0);
@@ -128,7 +179,7 @@ export const TopDependenciesByFaultRate: React.FC<TopDependenciesByFaultRateProp
         dep.environment
       )}`,
     }));
-  }, [dependencies, searchQuery]);
+  }, [dependencies]);
 
   // Define table columns
   const columns: Array<EuiBasicTableColumn<DependencyFaultRateItem>> = [
@@ -246,7 +297,12 @@ export const TopDependenciesByFaultRate: React.FC<TopDependenciesByFaultRateProp
           <h4>{i18nTexts.title}</h4>
         </EuiText>
         <EuiSpacer size="s" />
-        <EuiBasicTable items={tableItems} columns={columns} tableLayout="auto" />
+        <EuiBasicTable
+          items={tableItems}
+          columns={columns}
+          tableLayout="auto"
+          className="apmStandardRows"
+        />
       </EuiPanel>
     </EuiFlexItem>
   );

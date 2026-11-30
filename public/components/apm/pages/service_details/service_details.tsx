@@ -23,6 +23,7 @@ import { ServiceOverview } from './service_overview';
 import { ServiceOperations } from './service_operations';
 import { ServiceDependencies } from './service_dependencies';
 import { ServiceSloTab, SloTabLabel } from './service_slo_tab';
+import { ServiceInfrastructure } from './service_infrastructure';
 import { SloApiClient } from '../slos/slo_api_client';
 import { toSloHealthAccessError, useServiceSloHealth } from '../slos/slo_health_summary';
 import { coreRefs } from '../../../../framework/core_refs';
@@ -71,8 +72,16 @@ export const ServiceDetails: React.FC<ServiceDetailsProps> = ({
 }) => {
   const { config, loading: configLoading, error: configError } = useApmConfig();
 
-  // State for active tab
-  const [activeTab, setActiveTab] = useState<ServiceDetailsTabId>(initialTab);
+  // State for active tab. Seeded from the URL's `tab` so a deep link to another
+  // tab does not first mount Overview (whose ~11 queries would be sent and then
+  // abandoned, still running in Prometheus) before the mount effect switches.
+  const [activeTab, setActiveTab] = useState<ServiceDetailsTabId>(() => {
+    const { path, params } = splitHash();
+    const urlTab = isServiceDetailsHashPath(path, serviceName, environment)
+      ? (params.get(SERVICE_DETAILS_CONSTANTS.URL_PARAMS.TAB) as ServiceDetailsTabId | null)
+      : null;
+    return urlTab || initialTab;
+  });
 
   // One cursor bus for the whole page. EuiTabbedContent mounts only the active
   // tab, so a single bus scopes the synced crosshair to that tab's charts.
@@ -222,6 +231,9 @@ export const ServiceDetails: React.FC<ServiceDetailsProps> = ({
   // hidden entirely and the rollup hook short-circuits. Mirrors the existing
   // "no datasource → disabled" path.
   const sloFeatureEnabled = !!coreRefs.sloEnabled;
+  // Feature flag: the Infrastructure tab is hidden unless `observability.apmInfrastructure.enabled`
+  // (dynamic config, then yml) is on. A deep link to it then falls back to the first tab.
+  const infrastructureEnabled = !!coreRefs.apmInfrastructureEnabled;
   const sloHealthDisabled = !sloFeatureEnabled || !sloApiClient || !prometheusConnectionId;
   const tabSloHealth = useServiceSloHealth({
     serviceNames: sloHealthDisabled ? [] : [serviceName],
@@ -289,6 +301,26 @@ export const ServiceDetails: React.FC<ServiceDetailsProps> = ({
           />
         ),
       },
+      ...(infrastructureEnabled
+        ? [
+            {
+              id: SERVICE_DETAILS_CONSTANTS.TABS.INFRASTRUCTURE,
+              name: i18n.translate('observability.apm.serviceDetails.tabs.infrastructure', {
+                defaultMessage: 'Infrastructure',
+              }),
+              content: (
+                <ServiceInfrastructure
+                  serviceName={serviceName}
+                  environment={environment}
+                  timeRange={timeRange}
+                  prometheusConnectionId={prometheusConnectionId}
+                  refreshTrigger={refreshTrigger}
+                  onTimeRangeChange={handleTimeRangeChange}
+                />
+              ),
+            },
+          ]
+        : []),
       ...(sloFeatureEnabled
         ? [
             {
@@ -328,6 +360,7 @@ export const ServiceDetails: React.FC<ServiceDetailsProps> = ({
       tabSloHealth.isLoading,
       tabSloHealth.refetch,
       sloFeatureEnabled,
+      infrastructureEnabled,
     ]
   );
 
