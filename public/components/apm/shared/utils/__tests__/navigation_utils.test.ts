@@ -955,4 +955,24 @@ describe('Explore/Agent Traces/Logs links carry the flyout filters', () => {
     navigateToExploreLogs('id', 'title', 'flagd', 'serviceName', range, 'ds-1', 'Local Cluster');
     expect(openedQuery().dataset.dataSource.title).toBe('Local Cluster');
   });
+
+  it('escapes quotes and backslashes in names carried to Explore traces and logs', () => {
+    navigateToExploreTraces('id', 'title', 'a"b\\c', range, undefined, undefined, 'op"x');
+    expect(openedQuery().query).toBe('| where serviceName = "a\\"b\\\\c" | where name = "op\\"x"');
+    openSpy.mockClear();
+    navigateToExploreLogs(
+      'id',
+      'title',
+      'a"b',
+      'serviceName',
+      range,
+      undefined,
+      undefined,
+      ['t"1'],
+      'traceId'
+    );
+    expect(openedQuery().query).toBe(
+      '| where `serviceName` = "a\\"b" | where `traceId` IN ("t\\"1")'
+    );
+  });
 });

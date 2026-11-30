@@ -40,6 +40,7 @@ import { useApmConfig } from '../../config/apm_config_context';
 import { useCorrelatedLogs } from '../hooks/use_apm_config';
 import { useServiceAttributes } from '../hooks/use_service_attributes';
 import { PPLSearchService } from '../../query_services/ppl_search_service';
+import { escapePPLString } from '../../query_services/query_requests/escape_utils';
 import { TimeRange } from '../../common/types/service_types';
 import {
   parseTimeRange,
@@ -330,9 +331,11 @@ export const ServiceCorrelationsFlyout: React.FC<ServiceCorrelationsFlyoutProps>
         };
 
         // Base query without the status filter (shared by the primary and fallback paths)
-        let baseQuery = `source=${dataset.title} | where serviceName = '${serviceName}'`;
+        let baseQuery = `source=${dataset.title} | where serviceName = '${escapePPLString(
+          serviceName
+        )}'`;
         if (operationFilter) {
-          baseQuery += ` | where name = '${operationFilter}'`;
+          baseQuery += ` | where name = '${escapePPLString(operationFilter)}'`;
         }
         // Bound to the selected time range so the newest 50 are the newest *in range*.
         baseQuery += buildPplTimeRangeWhere(
@@ -507,7 +510,7 @@ export const ServiceCorrelationsFlyout: React.FC<ServiceCorrelationsFlyoutProps>
           let pplQuery = `source=${dataset.title}`;
 
           // 1. Always filter by serviceName
-          pplQuery += ` | where \`${serviceNameField}\` = '${serviceName}'`;
+          pplQuery += ` | where \`${serviceNameField}\` = '${escapePPLString(serviceName)}'`;
 
           // 2. Always bound to the selected time range. When spans were fetched, narrow to their
           // window (with a lag buffer before the first span), clamped to the selected range.
