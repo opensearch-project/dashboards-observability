@@ -46,6 +46,39 @@ describe('ServiceDetailsPanel', () => {
     mockChartProps.length = 0;
   });
 
+  it('escapes the environment and service name in the latency selector', () => {
+    render(
+      <ServiceDetailsPanel
+        {...baseProps}
+        node={{ ...baseProps.node, serviceName: 'we"ird\\svc', environment: 'pr"od' }}
+      />
+    );
+    const latency = mockChartProps
+      .map((p) => String(p.promqlQuery))
+      .find((q) => q.includes('histogram_quantile')) as string;
+    expect(latency).toContain('environment="pr\\"od"');
+    expect(latency).toContain('service="we\\"ird\\\\svc"');
+    expect(latency).not.toContain('service="we"ird');
+  });
+
+  it('escapes the group value in group-node queries', () => {
+    render(
+      <ServiceDetailsPanel
+        {...baseProps}
+        node={{
+          ...baseProps.node,
+          nodeId: 'group-java',
+          serviceName: 'x"y',
+          platformType: 'Group',
+          groupByAttributes: { 'telemetry.sdk.language': 'x"y' },
+        }}
+      />
+    );
+    const queries = mockChartProps.map((p) => String(p.promqlQuery));
+    expect(queries.length).toBeGreaterThan(0);
+    queries.forEach((q) => expect(q).toContain('telemetry_sdk_language="x\\"y"'));
+  });
+
   it('passes onTimeRangeChange to every metric chart so brushing zooms the map', () => {
     const onTimeRangeChange = jest.fn();
     render(<ServiceDetailsPanel {...baseProps} onTimeRangeChange={onTimeRangeChange} />);

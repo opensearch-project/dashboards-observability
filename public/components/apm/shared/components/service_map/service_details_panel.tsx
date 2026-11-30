@@ -46,6 +46,7 @@ import {
   getQueryDependencyErrors,
   getQueryDependencyLatency,
 } from '../../../query_services/query_requests/promql_queries';
+import { escapePromQLLabel } from '../../../query_services/query_requests/escape_utils';
 import { formatCount, formatLatency } from '../../../common/format_utils';
 import { isDependencyType } from '../../utils/platform_utils';
 import { useChartStepWindow } from '../../hooks/use_chart_step_window';
@@ -118,7 +119,9 @@ export const ServiceDetailsPanel: React.FC<ServiceDetailsPanelProps> = ({
   // For group nodes, build queries that filter by the group attribute
   // Convert attribute dots to underscores for Prometheus (e.g., telemetry.sdk.language → telemetry_sdk_language)
   const prometheusLabel = groupByAttribute?.replace(/\./g, '_') || '';
-  const groupLabelFilter = `${prometheusLabel}="${groupByValue}",namespace="span_derived"`;
+  const groupLabelFilter = `${prometheusLabel}="${escapePromQLLabel(
+    groupByValue ?? ''
+  )}",namespace="span_derived"`;
 
   // Calculate chart step window for sum_over_time aggregation
   // This ensures chart data points represent per-step totals consistent with the Health donut total
@@ -146,6 +149,10 @@ export const ServiceDetailsPanel: React.FC<ServiceDetailsPanelProps> = ({
       : isDependencyNode
         ? getQueryDependencyErrors(node.environment, node.serviceName, chartStepWindow)
         : getQueryServiceErrors(node.environment, node.serviceName, chartStepWindow);
+
+  const serviceLatencySelector = `environment="${escapePromQLLabel(
+    node.environment
+  )}",service="${escapePromQLLabel(node.serviceName)}",remoteService="",namespace="span_derived"`;
 
   // Latency query (P99, P90, P50 combined) - use application-level, group-level, or service-level
   const latencyQuery = isGroupNode
@@ -185,7 +192,7 @@ label_replace(
 label_replace(
   histogram_quantile(0.99,
     sum by (le) (
-      latency_seconds_bucket{environment="${node.environment}",service="${node.serviceName}",remoteService="",namespace="span_derived"}
+      latency_seconds_bucket{${serviceLatencySelector}}
     )
   ) * 1000,
   "percentile", "p99", "", ""
@@ -194,7 +201,7 @@ or
 label_replace(
   histogram_quantile(0.90,
     sum by (le) (
-      latency_seconds_bucket{environment="${node.environment}",service="${node.serviceName}",remoteService="",namespace="span_derived"}
+      latency_seconds_bucket{${serviceLatencySelector}}
     )
   ) * 1000,
   "percentile", "p90", "", ""
@@ -203,7 +210,7 @@ or
 label_replace(
   histogram_quantile(0.50,
     sum by (le) (
-      latency_seconds_bucket{environment="${node.environment}",service="${node.serviceName}",remoteService="",namespace="span_derived"}
+      latency_seconds_bucket{${serviceLatencySelector}}
     )
   ) * 1000,
   "percentile", "p50", "", ""
