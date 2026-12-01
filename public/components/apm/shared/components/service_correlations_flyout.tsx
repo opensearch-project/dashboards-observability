@@ -529,7 +529,9 @@ export const ServiceCorrelationsFlyout: React.FC<ServiceCorrelationsFlyoutProps>
           // When no filters are set (service-level view), show all logs for the service
           // Note: PPL uses isnull() function, not IS NULL syntax
           if (hasFilters && extractedTraceIds.length > 0) {
-            const traceIdList = extractedTraceIds.map((id) => `'${id}'`).join(', ');
+            const traceIdList = extractedTraceIds
+              .map((id) => `'${escapePPLString(id)}'`)
+              .join(', ');
             pplQuery += ` | where (\`${traceIdFieldValue}\` IN (${traceIdList}) OR \`${traceIdFieldValue}\` = '' OR isnull(\`${traceIdFieldValue}\`))`;
           }
 
