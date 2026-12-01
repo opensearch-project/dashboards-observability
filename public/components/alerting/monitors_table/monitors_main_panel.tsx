@@ -20,7 +20,6 @@ import {
   EuiFieldSearch,
   EuiFlexGroup,
   EuiFlexItem,
-  EuiIconTip,
   EuiListGroup,
   EuiListGroupItem,
   EuiPanel,
@@ -261,17 +260,6 @@ export const MonitorsMainPanel: React.FC<MonitorsMainPanelProps> = ({
                   showUpdateButton={false}
                 />
               </EuiToolTip>
-            </EuiFlexItem>
-            <EuiFlexItem grow={false}>
-              <EuiIconTip
-                type="questionInCircle"
-                color="subdued"
-                content={rulesTimePickerHelp}
-                aria-label={i18n.translate(
-                  'observability.alerting.monitorsTable.mainPanel.rulesTimePickerHelpAria',
-                  { defaultMessage: 'About the time range' }
-                )}
-              />
             </EuiFlexItem>
           </EuiFlexGroup>
         </EuiFlexItem>
