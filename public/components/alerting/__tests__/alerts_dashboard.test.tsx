@@ -728,16 +728,27 @@ describe('AlertsDashboard', () => {
     expect(onViewDetail).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'ad-older' }));
   });
 
-  it('shows anomalies as anomaly in the Status facet, after the source groups', () => {
-    render(<AlertsDashboard {...baseProps} alerts={[sampleAlert, buildAnomaly()]} />);
-
+  it('shows anomalies as anomaly in the Status facet, in the OpenSearch group', () => {
+    const cwAlert: UnifiedAlertSummary = {
+      ...sampleAlert,
+      id: 'cw-a',
+      name: 'cw-alarm',
+      datasourceId: 'cloudwatch',
+      datasourceType: 'cloudwatch',
+    };
+    render(<AlertsDashboard {...baseProps} alerts={[sampleAlert, buildAnomaly(), cwAlert]} />);
     const stateFacet = within(screen.getByTestId('facetGroup-state'));
     expect(stateFacet.getByText('Active')).toBeInTheDocument();
     expect(stateFacet.getByText('Anomaly')).toBeInTheDocument();
-    expect(stateFacet.getAllByText('(1)')).toHaveLength(2);
-    // Anomaly is no source's status word: it has no heading and a gray dot.
+    // Anomaly detection is an OpenSearch feature: the option sits under the OpenSearch
+    // heading, not after the last (CloudWatch) group where it would read as a CloudWatch status.
     const groups = stateFacet.getAllByTestId('facetGroup-state-optionGroup');
-    expect(groups.some((g) => g.textContent?.includes('Anomaly'))).toBe(false);
+    const groupOf = (text: string) =>
+      groups
+        .find((g) => within(g).queryByText(text))
+        ?.querySelector('[data-test-subj="facetOptionGroupHeading"]')?.textContent;
+    expect(groupOf('Anomaly')).toBe('OpenSearch');
+    expect(groupOf('In alarm')).toBe('CloudWatch');
 
     fireEvent.click(stateFacet.getByLabelText(/anomaly/i));
 

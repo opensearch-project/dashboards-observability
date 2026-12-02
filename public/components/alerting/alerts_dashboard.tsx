@@ -889,12 +889,15 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
     for (const key of uniqueStates) map[key] = STATE_COLORS[statusKeyState(key)] || 'subdued';
     return map;
   }, [uniqueStates]);
-  // One sub-heading per data source type; the anomaly option has none (it renders after them).
+  // One sub-heading per data source type. Anomaly alerts come from OpenSearch anomaly
+  // detection, so the `anomaly` option sits in the OpenSearch group, not after the last group.
   const stateOptionGroups = useMemo(
     () =>
       DATASOURCE_TYPE_ORDER.map((type) => ({
         label: datasourceTypeLabel(type),
-        options: uniqueStates.filter((k) => k.startsWith(`${type}:`)),
+        options: uniqueStates.filter(
+          (k) => k.startsWith(`${type}:`) || (type === 'opensearch' && k === 'anomaly')
+        ),
       })),
     [uniqueStates]
   );
