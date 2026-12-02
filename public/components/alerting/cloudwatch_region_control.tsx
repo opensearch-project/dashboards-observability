@@ -24,7 +24,10 @@ export interface CloudWatchRegionControlProps {
   onChange: (regions: string[]) => void;
   /** The home region, listed first and marked "This region". */
   defaultRegion?: string;
-  /** Items per region id, shown on the right of each row when given. */
+  /**
+   * Items per region id, shown on the right of each checked row when given. Unchecked rows show
+   * no count: their region isn't read, so a count there would read as "nothing in that region".
+   */
   counts?: Record<string, number>;
   /** Rows shown before the "+N more" toggle. */
   initialVisible: number;
@@ -107,7 +110,7 @@ export const CloudWatchRegionControl: React.FC<CloudWatchRegionControlProps> = (
                     compressed
                   />
                 </EuiFlexItem>
-                {counts && (
+                {counts && selected.includes(r.id) && (
                   <EuiFlexItem grow={false}>
                     <EuiText size="xs" color="subdued" className="altFacetCount">
                       ({counts[r.id] ?? 0})

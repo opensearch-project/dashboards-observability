@@ -1531,23 +1531,66 @@ describe('AlarmsPage CloudWatch regions', () => {
     refs.cloudwatchEnabled = undefined;
   });
 
-  it('passes the CloudWatch regions to both tabs', async () => {
-    await renderPage();
-    const cw = lastProps(mockDashboard).cloudWatch;
-    expect(cw).toEqual(
+  it('passes the CloudWatch regions to both tabs, each with its own per-region counts', async () => {
+    const alert = (id: string, datasourceId: string) => ({
+      id,
+      datasourceId,
+      datasourceType: datasourceId === 'os-1' ? 'opensearch' : 'cloudwatch',
+      name: id,
+      state: 'active',
+      severity: 'high',
+      message: '',
+      startTime: '2026-01-01T00:00:00Z',
+      lastUpdated: '2026-01-01T00:00:00Z',
+      labels: {},
+      annotations: {},
+    });
+    mockUseAlerts.mockReturnValue({
+      ...emptyHookResult,
+      data: {
+        results: [
+          alert('a1', 'cloudwatch'),
+          alert('a2', 'cloudwatch'),
+          alert('a3', 'cloudwatch_eu-west-1'),
+          alert('a4', 'os-1'),
+        ],
+        datasourceStatus: [],
+        totalDatasources: 3,
+        completedDatasources: 3,
+        fetchedAt: '2026-01-01T00:00:00Z',
+      },
+    });
+    mockUseRulesData.mockReturnValue({
+      ...emptyRulesHookResult,
+      rules: [
+        { id: 'r1', name: 'Rule one', datasourceId: 'cloudwatch_eu-west-1' },
+        { id: 'r2', name: 'Rule two', datasourceId: 'os-1' },
+      ] as unknown as never,
+    });
+    await renderPage({ cloudWatchRegions: ['us-east-1', 'eu-west-1'] });
+    expect(lastProps(mockDashboard).cloudWatch).toEqual(
       expect.objectContaining({
         regions: targets.regions,
         defaultRegion: 'us-east-1',
-        selectedRegions: ['us-east-1'],
-        regionCounts: expect.any(Object),
+        selectedRegions: ['us-east-1', 'eu-west-1'],
       })
     );
+    // The Alerts tab counts alerts; the OpenSearch alert counts in no region.
+    expect(lastProps(mockDashboard).cloudWatch.regionCounts).toEqual({
+      'us-east-1': 2,
+      'eu-west-1': 1,
+    });
     await act(async () => {
       fireEvent.click(screen.getByTestId('alertManagerTabs-rules'));
     });
     expect(lastProps(mockMonitorsTable).cloudWatch).toEqual(
-      expect.objectContaining({ regions: targets.regions, selectedRegions: ['us-east-1'] })
+      expect.objectContaining({
+        regions: targets.regions,
+        selectedRegions: ['us-east-1', 'eu-west-1'],
+      })
     );
+    // The Rules tab counts rules, not alerts.
+    expect(lastProps(mockMonitorsTable).cloudWatch.regionCounts).toEqual({ 'eu-west-1': 1 });
   });
 
   it('selects an added region for the scopes that already have a selection', async () => {
