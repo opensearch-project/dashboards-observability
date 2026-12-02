@@ -208,7 +208,10 @@ export interface DatasourceFacetProps {
   /** Per-datasource error text keyed by datasource name. */
   errorMap?: Record<string, string>;
   cloudWatch?: DatasourceFacetCloudWatch;
-  /** Why the last selection was refused (a limit); shown at the bottom of the facet. */
+  /**
+   * Why the last selection was refused (a limit); shown at the bottom of the facet in a live
+   * region. Give a repeated refusal a new React key so the same text is announced again.
+   */
   limitMessage?: React.ReactNode;
   searchAriaLabel?: string;
   isCollapsed: boolean;
@@ -560,19 +563,22 @@ export const DatasourceFacet: React.FC<DatasourceFacetProps> = ({
               </div>
             );
           })}
-          {limitMessage && (
-            <div
-              role="status"
-              data-test-subj="datasourceFacetLimitMessage"
-              style={{ margin: '8px 4px 0', fontSize: 12, lineHeight: '16px' }}
-            >
-              {/* A plain span: a ReactNode passed straight into EuiText trips the plugin's and
-                  the host's differing @types/react. */}
-              <EuiText size="xs" color="subdued">
-                <span>{limitMessage}</span>
-              </EuiText>
-            </div>
-          )}
+          {/* The live region stays mounted so screen readers announce the message when it
+              appears; only its content changes. */}
+          <div role="status" data-test-subj="datasourceFacetLimitStatus">
+            {limitMessage && (
+              <div
+                data-test-subj="datasourceFacetLimitMessage"
+                style={{ margin: '8px 4px 0', fontSize: 12, lineHeight: '16px' }}
+              >
+                {/* A plain span: a ReactNode passed straight into EuiText trips the plugin's and
+                    the host's differing @types/react. */}
+                <EuiText size="xs" color="subdued">
+                  <span>{limitMessage}</span>
+                </EuiText>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

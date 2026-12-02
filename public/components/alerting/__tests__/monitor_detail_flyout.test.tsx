@@ -484,6 +484,19 @@ describe('MonitorDetailFlyout header and rows', () => {
     );
   });
 
+  it('puts a long rule name on its own wrapping row, above the tags', () => {
+    const longName = 'slo-burn-rate-' + 'x'.repeat(120);
+    const { getByTestId, getByRole } = renderFlyout({ ...mockMonitor, name: longName });
+    const title = getByRole('heading', { name: longName });
+    expect(title).toHaveStyle({ overflowWrap: 'anywhere' });
+    const row = getByTestId('monitorDetailHeaderRow');
+    expect(row).toHaveClass('euiFlexGroup--wrap');
+    // The tags have their own row under the title, so its length can't push them out of view.
+    expect(row).not.toContainElement(title);
+    expect(row).toContainElement(getByTestId('monitorDetailStatus'));
+    expect(row).toContainElement(getByTestId('monitorDetailSeverity'));
+    expect(row).toContainElement(getByTestId('monitorDetailDatasource'));
+  });
   it('shows a firing Prometheus rule as the red "Firing" tag', () => {
     const { getByTestId } = renderFlyout({ ...mockMonitor, datasourceType: 'prometheus' });
     expect(getByTestId('monitorDetailStatus')).toHaveTextContent('Firing');

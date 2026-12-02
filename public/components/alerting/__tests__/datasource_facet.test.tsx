@@ -168,7 +168,7 @@ describe('DatasourceFacet', () => {
     });
     const message = screen.getByTestId('datasourceFacetLimitMessage');
     expect(message).toHaveTextContent('You can select up to 5 data sources.');
-    expect(message).toHaveAttribute('role', 'status');
+    expect(screen.getByTestId('datasourceFacetLimitStatus')).toContainElement(message);
     // After the last group.
     const facet = screen.getByTestId('facetGroup-datasource');
     const all = Array.from(facet.querySelectorAll('*'));
@@ -187,6 +187,36 @@ describe('DatasourceFacet', () => {
       />
     );
     expect(screen.queryByTestId('datasourceFacetLimitMessage')).toBeNull();
+  });
+  it('keeps the limit message live region mounted, and replaces a repeated message', () => {
+    const { rerender, onChange, onCapReached } = renderFacet();
+    // Mounted and empty before any refusal, so the first message is announced.
+    const status = screen.getByRole('status');
+    expect(status).toHaveAttribute('data-test-subj', 'datasourceFacetLimitStatus');
+    expect(status).toBeEmptyDOMElement();
+    const renderWith = (limitMessage?: React.ReactNode) =>
+      rerender(
+        <DatasourceFacet
+          datasources={datasources}
+          selectedDsIds={['os-1']}
+          onChange={onChange}
+          maxDatasources={5}
+          onCapReached={onCapReached}
+          limitMessage={limitMessage}
+          isCollapsed={false}
+          onToggleCollapse={jest.fn()}
+        />
+      );
+    renderWith(<React.Fragment key={1}>Limit reached</React.Fragment>);
+    expect(screen.getByRole('status')).toBe(status);
+    const first = screen.getByText('Limit reached').firstChild;
+    // The same text under a new key (a second refused click) is new content in the region.
+    renderWith(<React.Fragment key={2}>Limit reached</React.Fragment>);
+    expect(screen.getByRole('status')).toBe(status);
+    expect(screen.getByText('Limit reached').firstChild).not.toBe(first);
+    renderWith(undefined);
+    expect(screen.getByRole('status')).toBe(status);
+    expect(status).toBeEmptyDOMElement();
   });
   it('renders a header with the type icon per group and account labels without regions', () => {
     renderFacet();
@@ -291,7 +321,7 @@ describe('DatasourceFacet', () => {
     expect(onRegionsChange).not.toHaveBeenCalled();
   });
 
-  it('marks the home region, shows region counts, and folds a long region list', () => {
+  it('marks the home region, shows counts on checked regions only, and folds a long region list', () => {
     const regions = [
       'us-west-2',
       'us-east-1',
@@ -306,7 +336,7 @@ describe('DatasourceFacet', () => {
       cloudWatch: {
         regions,
         defaultRegion: 'eu-west-1',
-        regionCounts: { 'eu-west-1': 3, 'us-west-2': 1 },
+        regionCounts: { 'us-west-2': 3, 'eu-north-1': 0 },
         selectedRegions: ['us-west-2', 'eu-north-1'],
         onRegionsChange: jest.fn(),
         onPairCapReached: jest.fn(),
@@ -320,13 +350,14 @@ describe('DatasourceFacet', () => {
     // Home first, then the checked regions, then the rest; five rows until expanded.
     expect(ids()).toEqual(['eu-west-1', 'us-west-2', 'eu-north-1', 'us-east-1', 'ap-south-1']);
     expect(within(control).getByLabelText('eu-west-1 · This region')).not.toBeChecked();
-    expect(
-      within(
-        screen
-          .getByTestId('cloudWatchRegion-eu-west-1')
-          .closest('.altFacetCheckboxRow') as HTMLElement
-      ).getByText('(3)')
-    ).toBeInTheDocument();
+    const row = (id: string) =>
+      screen.getByTestId(`cloudWatchRegion-${id}`).closest('.altFacetCheckboxRow') as HTMLElement;
+    // Checked regions show their count, zero included.
+    expect(within(row('us-west-2')).getByText('(3)')).toBeInTheDocument();
+    expect(within(row('eu-north-1')).getByText('(0)')).toBeInTheDocument();
+    // An unchecked region isn't read, so it shows no count rather than "(0)".
+    expect(row('eu-west-1').querySelector('.altFacetCount')).toBeNull();
+    expect(row('us-east-1').querySelector('.altFacetCount')).toBeNull();
     fireEvent.click(within(control).getByText('+2 more'));
     expect(ids()).toHaveLength(7);
     fireEvent.click(within(control).getByText('Show less'));

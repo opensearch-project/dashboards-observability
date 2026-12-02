@@ -114,6 +114,20 @@ describe('AnomalyDetailFlyout', () => {
     expect(screen.getAllByTestId('mockElasticChart')).toHaveLength(2);
   });
 
+  it('shows severity as the neutral outlined tag, like the other flyouts', () => {
+    render(
+      <AnomalyDetailFlyout
+        anomaly={buildAnomaly()}
+        datasources={[datasource]}
+        allAlerts={[]}
+        onClose={jest.fn()}
+      />
+    );
+    const severity = screen.getByTestId('anomalyDetailSeverity');
+    expect(severity).toHaveTextContent('Critical');
+    expect(severity).toHaveClass('euiBadge--hollow');
+    expect(severity).toHaveAttribute('data-severity', 'critical');
+  });
   it('labels the data source row "Data source"', () => {
     render(
       <AnomalyDetailFlyout
