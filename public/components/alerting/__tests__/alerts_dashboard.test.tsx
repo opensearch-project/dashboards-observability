@@ -328,7 +328,7 @@ describe('AlertsDashboard', () => {
     expect(region.queryByText('us-east-1')).toBeNull();
   });
 
-  it('shows no source logo in the Alert cell; the Data source column names the source', () => {
+  it('shows no source logo in the Alert cell; the Data source tag carries the type icon', () => {
     const cwAlert: UnifiedAlertSummary = {
       ...sampleAlert,
       id: 'cw-1',
@@ -344,7 +344,12 @@ describe('AlertsDashboard', () => {
     );
     expect(rowIcons).toEqual([undefined, undefined]);
     expect(container.querySelectorAll('.altAlertNameButton .euiButtonEmpty__icon')).toHaveLength(0);
-    expect(container.querySelector(`table img[src="${CW_LOGO}"]`)).toBeNull();
+    expect(container.querySelector(`.altAlertNameButton img[src="${CW_LOGO}"]`)).toBeNull();
+    // The Data source tag shows the type's icon, so the type isn't only in its tooltip.
+    const cwCell = screen
+      .getAllByTestId('alertsTableDatasource')
+      .find((el) => el.getAttribute('data-title') === 'CloudWatch')!;
+    expect(cwCell.querySelector(`.euiBadge__icon[src="${CW_LOGO}"]`)).not.toBeNull();
   });
   it('renders "no datasource" empty state when selection is empty', () => {
     const { getByText } = render(<AlertsDashboard {...baseProps} selectedDsIds={[]} />);

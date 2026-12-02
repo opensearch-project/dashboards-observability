@@ -102,6 +102,29 @@ describe('DatasourceTag', () => {
     expect(tag).toHaveAttribute('data-title', 'Prometheus');
   });
 
+  it("shows the type's icon on the tag and names the type for screen readers", () => {
+    render(
+      <DatasourceTag
+        ds={ds({ id: 'p-1', name: 'prom-prod', type: 'prometheus', region: 'us-west-2' })}
+        datasourceType="prometheus"
+      />
+    );
+    const badge = screen.getByTestId('datasourceTag').querySelector('.euiBadge--hollow')!;
+    expect(badge.querySelector('.euiBadge__icon')).not.toBeNull();
+    expect(badge).toHaveTextContent(/^prom-prod$/);
+    expect(screen.getByTestId('datasourceTag-srType')).toHaveTextContent(/^Prometheus$/);
+  });
+  it('names the CloudWatch account for screen readers when the datasource is gone', () => {
+    render(
+      <DatasourceTag
+        cloudWatch={{ accountId: '444455556666', region: 'eu-west-1' }}
+        datasourceType="cloudwatch"
+      />
+    );
+    expect(screen.getByTestId('datasourceTag-srType')).toHaveTextContent(
+      'CloudWatch · account 444455556666'
+    );
+  });
   it('renders no second line for OpenSearch', () => {
     render(
       <DatasourceTag
