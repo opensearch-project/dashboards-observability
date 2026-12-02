@@ -852,7 +852,29 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
 
   // The Data source filter's limit message: shown inline at the bottom of the filter
   // when a selection is refused, and cleared by the next accepted selection or region change.
-  const [datasourceLimitMessage, setDatasourceLimitMessage] = useState<React.ReactNode>();
+  // Each refusal gets a new `seq`, used as the key of the rendered message, so a repeated
+  // refusal replaces the text in the filter's live region and is announced again.
+  const [datasourceLimit, setDatasourceLimit] = useState<{
+    message: React.ReactNode;
+    seq: number;
+  }>();
+  const setDatasourceLimitMessage = useCallback((message: React.ReactNode | undefined) => {
+    setDatasourceLimit((prev) =>
+      message === undefined ? undefined : { message, seq: (prev?.seq ?? 0) + 1 }
+    );
+  }, []);
+  const datasourceLimitMessage = useMemo(
+    () =>
+      datasourceLimit ? (
+        <React.Fragment key={datasourceLimit.seq}>{datasourceLimit.message}</React.Fragment>
+      ) : undefined,
+    [datasourceLimit]
+  );
+  // The "A CloudWatch account counts once" sentence applies only when CloudWatch sources exist.
+  const hasCloudWatchDatasource = useMemo(
+    () => datasources.some((ds) => ds.type === 'cloudwatch'),
+    [datasources]
+  );
 
   // Fires when a user tries to select past `maxDatasources`. The message's "settings" link
   // opens Advanced Settings showing only the max-datasources setting.
@@ -874,23 +896,32 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
     const settingsHref = `${
       http?.basePath.get() ?? ''
     }/app/settings/${ALERT_MANAGER_MAX_DATASOURCES_SETTING.toLowerCase()}`;
+    const values = {
+      max: maxDatasources,
+      settingsLink: (
+        <EuiLink href={settingsHref} data-test-subj="alertManagerMaxDatasourcesSettingsLink">
+          {i18n.translate('observability.alerting.alarmsPage.maxDatasourcesToast.settings', {
+            defaultMessage: 'settings',
+          })}
+        </EuiLink>
+      ),
+    };
     setDatasourceLimitMessage(
-      <FormattedMessage
-        id="observability.alerting.alarmsPage.datasourceLimitMessage"
-        defaultMessage="You can select up to {max} data sources. A CloudWatch account counts once, whatever the regions. Clear one to add another, or change the limit in {settingsLink}."
-        values={{
-          max: maxDatasources,
-          settingsLink: (
-            <EuiLink href={settingsHref} data-test-subj="alertManagerMaxDatasourcesSettingsLink">
-              {i18n.translate('observability.alerting.alarmsPage.maxDatasourcesToast.settings', {
-                defaultMessage: 'settings',
-              })}
-            </EuiLink>
-          ),
-        }}
-      />
+      hasCloudWatchDatasource ? (
+        <FormattedMessage
+          id="observability.alerting.alarmsPage.datasourceLimitMessageWithCloudWatch"
+          defaultMessage="You can select up to {max} data sources. A CloudWatch account counts once, whatever the regions. Clear one to add another, or change the limit in {settingsLink}."
+          values={values}
+        />
+      ) : (
+        <FormattedMessage
+          id="observability.alerting.alarmsPage.datasourceLimitMessage"
+          defaultMessage="You can select up to {max} data sources. Clear one to add another, or change the limit in {settingsLink}."
+          values={values}
+        />
+      )
     );
-  }, [maxDatasources]);
+  }, [maxDatasources, hasCloudWatchDatasource, setDatasourceLimitMessage]);
 
   // ---- Breadcrumbs ----
 
@@ -933,7 +964,7 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
       // rest — this is a scope change, not a blanket clear).
       dropPendingOutsideDsIds(ids);
     },
-    [setSelectedDsIds, dropPendingOutsideDsIds]
+    [setSelectedDsIds, setDatasourceLimitMessage, dropPendingOutsideDsIds]
   );
 
   // Fires when a change would select more CloudWatch (account, region) datasources than one
@@ -946,7 +977,7 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
         values: { max: ALERT_MANAGER_MAX_CLOUDWATCH_PAIRS },
       })
     );
-  }, []);
+  }, [setDatasourceLimitMessage]);
 
   // A region change adds or drops the matching CloudWatch datasources in the selection: an added
   // region is selected for every account scope that already has one selected. A change past the
@@ -978,6 +1009,7 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
       if (changed) handleDatasourceChange(change.selectedDsIds);
     },
     [
+      setDatasourceLimitMessage,
       cloudWatchTargets,
       cloudWatchRegions,
       onCloudWatchRegionsChange,

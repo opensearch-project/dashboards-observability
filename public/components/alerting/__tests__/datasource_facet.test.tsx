@@ -168,7 +168,7 @@ describe('DatasourceFacet', () => {
     });
     const message = screen.getByTestId('datasourceFacetLimitMessage');
     expect(message).toHaveTextContent('You can select up to 5 data sources.');
-    expect(message).toHaveAttribute('role', 'status');
+    expect(screen.getByTestId('datasourceFacetLimitStatus')).toContainElement(message);
     // After the last group.
     const facet = screen.getByTestId('facetGroup-datasource');
     const all = Array.from(facet.querySelectorAll('*'));
@@ -187,6 +187,36 @@ describe('DatasourceFacet', () => {
       />
     );
     expect(screen.queryByTestId('datasourceFacetLimitMessage')).toBeNull();
+  });
+  it('keeps the limit message live region mounted, and replaces a repeated message', () => {
+    const { rerender, onChange, onCapReached } = renderFacet();
+    // Mounted and empty before any refusal, so the first message is announced.
+    const status = screen.getByRole('status');
+    expect(status).toHaveAttribute('data-test-subj', 'datasourceFacetLimitStatus');
+    expect(status).toBeEmptyDOMElement();
+    const renderWith = (limitMessage?: React.ReactNode) =>
+      rerender(
+        <DatasourceFacet
+          datasources={datasources}
+          selectedDsIds={['os-1']}
+          onChange={onChange}
+          maxDatasources={5}
+          onCapReached={onCapReached}
+          limitMessage={limitMessage}
+          isCollapsed={false}
+          onToggleCollapse={jest.fn()}
+        />
+      );
+    renderWith(<React.Fragment key={1}>Limit reached</React.Fragment>);
+    expect(screen.getByRole('status')).toBe(status);
+    const first = screen.getByText('Limit reached').firstChild;
+    // The same text under a new key (a second refused click) is new content in the region.
+    renderWith(<React.Fragment key={2}>Limit reached</React.Fragment>);
+    expect(screen.getByRole('status')).toBe(status);
+    expect(screen.getByText('Limit reached').firstChild).not.toBe(first);
+    renderWith(undefined);
+    expect(screen.getByRole('status')).toBe(status);
+    expect(status).toBeEmptyDOMElement();
   });
   it('renders a header with the type icon per group and account labels without regions', () => {
     renderFacet();

@@ -1811,8 +1811,9 @@ describe('AlarmsPage data source limit messages', () => {
     const message = lastProps(mockDashboard).datasourceLimitMessage;
     render(<I18nProvider>{message}</I18nProvider>);
     const body = screen.getByTestId('alertManagerMaxDatasourcesSettingsLink').parentElement!;
+    // No CloudWatch source here, so no sentence about CloudWatch accounts.
     expect(body).toHaveTextContent(
-      'You can select up to 7 data sources. A CloudWatch account counts once, whatever the regions. Clear one to add another, or change the limit in settings.'
+      'You can select up to 7 data sources. Clear one to add another, or change the limit in settings.'
     );
     const link = screen.getByTestId('alertManagerMaxDatasourcesSettingsLink');
     expect(link).toHaveTextContent(/^settings$/);
@@ -1837,9 +1838,45 @@ describe('AlarmsPage data source limit messages', () => {
     });
     act(() => lastProps(mockDashboard).cloudWatch.onPairCapReached());
     expect(refs.toasts.addWarning).not.toHaveBeenCalled();
-    expect(lastProps(mockDashboard).datasourceLimitMessage).toBe(
-      'You can select up to 20 account and region pairs for CloudWatch. Clear one to add another.'
+    render(<I18nProvider>{lastProps(mockDashboard).datasourceLimitMessage}</I18nProvider>);
+    expect(
+      screen.getByText(
+        'You can select up to 20 account and region pairs for CloudWatch. Clear one to add another.'
+      )
+    ).toBeInTheDocument();
+  });
+  it('adds the CloudWatch account sentence to the limit message only with CloudWatch sources', async () => {
+    refs.cloudwatchEnabled = true;
+    await act(async () => {
+      render(
+        <AlarmsPage
+          {...defaultProps}
+          datasources={cloudWatchDatasourcesFor(targets, ['us-east-1'])}
+          defaultDatasources={['cloudwatch']}
+          cloudWatchTargets={targets}
+          cloudWatchRegions={['us-east-1']}
+          onCloudWatchRegionsChange={jest.fn()}
+        />
+      );
+    });
+    act(() => lastProps(mockDashboard).onDatasourceCapReached());
+    render(<I18nProvider>{lastProps(mockDashboard).datasourceLimitMessage}</I18nProvider>);
+    expect(
+      screen.getByTestId('alertManagerMaxDatasourcesSettingsLink').parentElement
+    ).toHaveTextContent(
+      'You can select up to 5 data sources. A CloudWatch account counts once, whatever the regions. Clear one to add another, or change the limit in settings.'
     );
+  });
+  it('gives each refused selection a new message key, so a repeat is announced again', async () => {
+    await act(async () => {
+      render(<AlarmsPage {...defaultProps} />);
+    });
+    act(() => lastProps(mockDashboard).onDatasourceCapReached());
+    const first = lastProps(mockDashboard).datasourceLimitMessage as React.ReactElement;
+    act(() => lastProps(mockDashboard).onDatasourceCapReached());
+    const second = lastProps(mockDashboard).datasourceLimitMessage as React.ReactElement;
+    expect(first.key).not.toBeNull();
+    expect(second.key).not.toBe(first.key);
   });
   it('passes the message to the Rules tab and clears it on the next accepted change', async () => {
     refs.cloudwatchEnabled = true;
