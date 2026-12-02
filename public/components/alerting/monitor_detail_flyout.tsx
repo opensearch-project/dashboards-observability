@@ -369,47 +369,47 @@ export const MonitorDetailFlyout: React.FC<MonitorDetailFlyoutProps> = ({
     <>
       <EuiFlyout onClose={onClose} size="m" ownFocus aria-labelledby="monitorDetailTitle">
         <EuiFlyoutHeader hasBorder>
+          {/* The same layout as the alert flyout: the title on its own row, wrapping anywhere
+              (rule names can be long with no spaces, e.g. generated SLO rule names), then one
+              wrapping row with Status, Severity, Data source and Health. */}
+          <EuiTitle size="m">
+            <h2 id="monitorDetailTitle" style={{ overflowWrap: 'anywhere' }}>
+              {monitor.name}
+            </h2>
+          </EuiTitle>
+          <EuiSpacer size="s" />
           <EuiFlexGroup
-            alignItems="center"
-            justifyContent="spaceBetween"
+            gutterSize="m"
+            alignItems="flexStart"
             responsive={false}
+            wrap
             data-test-subj="monitorDetailHeaderRow"
           >
-            <EuiFlexItem>
-              <EuiTitle size="m">
-                <h2 id="monitorDetailTitle">{monitor.name}</h2>
-              </EuiTitle>
+            {/* Status in the data source's own word (a breach is the red dot), severity
+                and the data source, in the table's order and style. Health stays (spec R3). */}
+            <EuiFlexItem grow={false}>
+              <NativeStatus
+                label={getNativeRuleStatusLabel(monitor)}
+                color={getRuleStatusColor(monitor.status, monitor.datasourceType)}
+                breached={isBreachStatus('rule', monitor.datasourceType, monitor.status)}
+                data-test-subj="monitorDetailStatus"
+              />
             </EuiFlexItem>
             <EuiFlexItem grow={false}>
-              <EuiFlexGroup gutterSize="xs" alignItems="flexStart" responsive={false} wrap>
-                {/* Status in the data source's own word (a breach is the red dot), severity
-                    and the data source, in the table's order and style.
-                    Health stays (spec R3). */}
-                <EuiFlexItem grow={false}>
-                  <NativeStatus
-                    label={getNativeRuleStatusLabel(monitor)}
-                    color={getRuleStatusColor(monitor.status, monitor.datasourceType)}
-                    breached={isBreachStatus('rule', monitor.datasourceType, monitor.status)}
-                    data-test-subj="monitorDetailStatus"
-                  />
-                </EuiFlexItem>
-                <EuiFlexItem grow={false}>
-                  <SeverityTag severity={monitor.severity} data-test-subj="monitorDetailSeverity" />
-                </EuiFlexItem>
-                <EuiFlexItem grow={false} style={{ minWidth: 0 }}>
-                  <DatasourceTag
-                    ds={datasource}
-                    cloudWatch={monitor.cloudWatch}
-                    datasourceType={monitor.datasourceType}
-                    data-test-subj="monitorDetailDatasource"
-                  />
-                </EuiFlexItem>
-                <EuiFlexItem grow={false}>
-                  <EuiHealth color={HEALTH_COLORS[monitor.healthStatus]}>
-                    {getMonitorStateLabel(monitor.healthStatus)}
-                  </EuiHealth>
-                </EuiFlexItem>
-              </EuiFlexGroup>
+              <SeverityTag severity={monitor.severity} data-test-subj="monitorDetailSeverity" />
+            </EuiFlexItem>
+            <EuiFlexItem grow={false} style={{ minWidth: 0 }}>
+              <DatasourceTag
+                ds={datasource}
+                cloudWatch={monitor.cloudWatch}
+                datasourceType={monitor.datasourceType}
+                data-test-subj="monitorDetailDatasource"
+              />
+            </EuiFlexItem>
+            <EuiFlexItem grow={false}>
+              <EuiHealth color={HEALTH_COLORS[monitor.healthStatus]}>
+                {getMonitorStateLabel(monitor.healthStatus)}
+              </EuiHealth>
             </EuiFlexItem>
           </EuiFlexGroup>
           <EuiSpacer size="s" />
