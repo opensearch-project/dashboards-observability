@@ -308,12 +308,19 @@ describe('MonitorsTable', () => {
         onCreateMonitor={jest.fn()}
       />
     );
-    expect(screen.getByTestId('alertManagerRulesTimePicker')).toBeInTheDocument();
+    const picker = screen.getByTestId('alertManagerRulesTimePicker');
+    expect(picker).toBeInTheDocument();
+    // No separate "?" help icon: the picker's own tooltip carries the same text.
+    expect(screen.queryByLabelText('About the time range')).toBeNull();
+    expect(picker.querySelector('[data-euiicon-type="questionInCircle"]')).toBeNull();
+    expect(picker.querySelectorAll('[class*="ToolTipAnchor"]')).toHaveLength(1);
     // Hovering the picker says it only applies to CloudWatch alarms.
-    fireEvent.mouseOver(
-      screen.getByTestId('alertManagerRulesTimePicker').querySelector('[class*="ToolTipAnchor"]')!
-    );
-    expect(await screen.findByText(/Applies to CloudWatch alarms only/)).toBeInTheDocument();
+    fireEvent.mouseOver(picker.querySelector('[class*="ToolTipAnchor"]')!);
+    expect(
+      await screen.findByText(
+        "Applies to CloudWatch alarms only: their status, health and state history. It doesn't filter rules, and OpenSearch and Prometheus rules aren't affected."
+      )
+    ).toBeInTheDocument();
     // A lens on state, not a row filter: both rules are still listed.
     expect(screen.getByText('HighCPU')).toBeInTheDocument();
     expect(screen.getByText('checkout-errors-high')).toBeInTheDocument();
