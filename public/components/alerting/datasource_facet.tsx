@@ -189,6 +189,12 @@ export interface DatasourceFacetCloudWatch {
   defaultRegion?: string;
   /** Items of the current tab per region id, shown on each region row when given. */
   regionCounts?: Record<string, number>;
+  /**
+   * Counts a tab's items per region. Each tab calls it on its search-matched rows and passes
+   * the result as `regionCounts`, so the region counts follow the search like the other
+   * filters' counts.
+   */
+  countRegions?: (items: Array<{ datasourceId: string }>) => Record<string, number>;
   selectedRegions: string[];
   onRegionsChange: (regions: string[]) => void;
   /** Fires when a change would select too many CloudWatch (account, region) datasources. */

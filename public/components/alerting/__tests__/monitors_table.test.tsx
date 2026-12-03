@@ -68,6 +68,28 @@ describe('MonitorsTable', () => {
       within(screen.getByTestId('facetGroup-datasource')).getByTestId('datasourceFacetLimitMessage')
     ).toHaveTextContent('Limit reached');
   });
+  it('counts the region rows from the search-matched rules, like the other filters', () => {
+    const countRegions = jest.fn(() => ({}));
+    render(
+      <MonitorsTable
+        {...defaultProps}
+        rules={[sampleRule(), sampleRule({ id: 'r2', name: 'LowDisk' })]}
+        initialSearchQuery="LowDisk"
+        cloudWatch={{
+          regions: [
+            { id: 'us-east-1', name: 'us-east-1' },
+            { id: 'eu-west-1', name: 'eu-west-1' },
+          ],
+          selectedRegions: ['us-east-1'],
+          onRegionsChange: jest.fn(),
+          onPairCapReached: jest.fn(),
+          countRegions,
+        }}
+      />
+    );
+    const counted = countRegions.mock.calls[countRegions.mock.calls.length - 1] as unknown[];
+    expect((counted[0] as Array<{ id: string }>).map((r) => r.id)).toEqual(['r2']);
+  });
   it('renders the table with a rule row', () => {
     render(<MonitorsTable {...defaultProps} />);
     expect(screen.getByText('HighCPU')).toBeInTheDocument();

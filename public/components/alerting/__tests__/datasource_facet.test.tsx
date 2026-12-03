@@ -375,9 +375,19 @@ describe('DatasourceFacet', () => {
       within(control)
         .getAllByRole('checkbox')
         .map((c) => c.id.replace('datasource-cwRegion-', ''));
-    // Home first, then the checked regions, then the rest; five rows until expanded.
-    expect(ids()).toEqual(['eu-west-1', 'us-west-2', 'eu-north-1', 'us-east-1', 'ap-south-1']);
+    // Home first, then the offered order, checked or not; five rows until expanded.
+    expect(ids()).toEqual(['eu-west-1', 'us-west-2', 'us-east-1', 'ap-south-1', 'sa-east-1']);
     expect(within(control).getByLabelText('eu-west-1 · This region')).not.toBeChecked();
+    fireEvent.click(within(control).getByText('+2 more'));
+    expect(ids()).toEqual([
+      'eu-west-1',
+      'us-west-2',
+      'us-east-1',
+      'ap-south-1',
+      'sa-east-1',
+      'ca-central-1',
+      'eu-north-1',
+    ]);
     const row = (id: string) =>
       screen.getByTestId(`cloudWatchRegion-${id}`).closest('.altFacetCheckboxRow') as HTMLElement;
     // Checked regions show their count, zero included.
@@ -386,10 +396,44 @@ describe('DatasourceFacet', () => {
     // An unchecked region isn't read, so it shows no count rather than "(0)".
     expect(row('eu-west-1').querySelector('.altFacetCount')).toBeNull();
     expect(row('us-east-1').querySelector('.altFacetCount')).toBeNull();
-    fireEvent.click(within(control).getByText('+2 more'));
-    expect(ids()).toHaveLength(7);
     fireEvent.click(within(control).getByText('Show less'));
     expect(ids()).toHaveLength(5);
+  });
+
+  it('keeps every region row in place when one is checked or unchecked', () => {
+    const regions = ['us-east-1', 'us-west-2', 'eu-west-1'].map((id) => ({ id, name: id }));
+    const cloudWatch = (selectedRegions: string[]) => ({
+      regions,
+      defaultRegion: 'eu-west-1',
+      selectedRegions,
+      onRegionsChange: jest.fn(),
+      onPairCapReached: jest.fn(),
+    });
+    const { rerender, onChange, onCapReached } = renderFacet({
+      selectedDsIds: ['cloudwatch_us-west-2_prod'],
+      cloudWatch: cloudWatch(['us-west-2']),
+    });
+    const ids = () =>
+      within(screen.getByTestId('cloudWatchRegionControl'))
+        .getAllByRole('checkbox')
+        .map((c) => c.id.replace('datasource-cwRegion-', ''));
+    const before = ids();
+    // The offered order after home, though us-west-2 is the checked one.
+    expect(before).toEqual(['eu-west-1', 'us-east-1', 'us-west-2']);
+    // Checking us-east-1 moves nothing.
+    rerender(
+      <DatasourceFacet
+        datasources={datasources}
+        selectedDsIds={['cloudwatch_us-west-2_prod']}
+        onChange={onChange}
+        maxDatasources={5}
+        onCapReached={onCapReached}
+        cloudWatch={cloudWatch(['us-east-1', 'us-west-2'])}
+        isCollapsed={false}
+        onToggleCollapse={jest.fn()}
+      />
+    );
+    expect(ids()).toEqual(before);
   });
 
   it('splits the CloudWatch accounts under This account and Cross-account', () => {

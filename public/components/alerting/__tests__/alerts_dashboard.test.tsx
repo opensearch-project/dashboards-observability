@@ -1107,6 +1107,28 @@ describe('AlertsDashboard', () => {
 
   // OBS1: a deep link (`#/alerts?q=...`) seeds the search box on first render,
   // and the user can still type over it afterwards.
+  it('counts the region rows from the search-matched alerts, like the other filters', () => {
+    const countRegions = jest.fn(() => ({}));
+    render(
+      <AlertsDashboard
+        {...baseProps}
+        alerts={[sampleAlert, { ...sampleAlert, id: 'a-2', name: 'LowDisk' }]}
+        initialSearchQuery="LowDisk"
+        cloudWatch={{
+          regions: [
+            { id: 'us-east-1', name: 'us-east-1' },
+            { id: 'eu-west-1', name: 'eu-west-1' },
+          ],
+          selectedRegions: ['us-east-1'],
+          onRegionsChange: jest.fn(),
+          onPairCapReached: jest.fn(),
+          countRegions,
+        }}
+      />
+    );
+    const counted = countRegions.mock.calls[countRegions.mock.calls.length - 1] as unknown[];
+    expect((counted[0] as UnifiedAlertSummary[]).map((a) => a.id)).toEqual(['a-2']);
+  });
   it('seeds the search box from initialSearchQuery without blocking later input', () => {
     render(<AlertsDashboard {...baseProps} alerts={[sampleAlert]} initialSearchQuery="HighCPU" />);
     const searchInput = screen.getByLabelText('Search alerts') as HTMLInputElement;

@@ -1068,30 +1068,18 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
     handleCloudWatchPairCapReached,
   ]);
 
-  // Each tab's facet shows its own item count per CloudWatch region.
-  const alertsCloudWatchFacet = useMemo(
+  // Each tab counts its own search-matched rows per CloudWatch region with `countRegions`, so
+  // the region counts follow the search like the Status and Severity counts.
+  const cloudWatchFacetWithCounts = useMemo(
     () =>
       cloudWatchFacet && cloudWatchFacet.regions.length > 1
         ? {
             ...cloudWatchFacet,
-            regionCounts: countCloudWatchItemsByRegion(alerts, datasources, cloudWatchTargets),
+            countRegions: (items: Array<{ datasourceId: string }>) =>
+              countCloudWatchItemsByRegion(items, datasources, cloudWatchTargets),
           }
         : cloudWatchFacet,
-    [cloudWatchFacet, alerts, datasources, cloudWatchTargets]
-  );
-  const rulesCloudWatchFacet = useMemo(
-    () =>
-      cloudWatchFacet && cloudWatchFacet.regions.length > 1
-        ? {
-            ...cloudWatchFacet,
-            regionCounts: countCloudWatchItemsByRegion(
-              visibleRules,
-              datasources,
-              cloudWatchTargets
-            ),
-          }
-        : cloudWatchFacet,
-    [cloudWatchFacet, visibleRules, datasources, cloudWatchTargets]
+    [cloudWatchFacet, datasources, cloudWatchTargets]
   );
   // ---- Handlers ----
 
@@ -2000,7 +1988,7 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
             onRefresh={handleRefreshTime}
             datasourceErrorMap={datasourceErrorMapByName}
             unreachableDatasources={unreachableSelection}
-            cloudWatch={alertsCloudWatchFacet}
+            cloudWatch={cloudWatchFacetWithCounts}
             datasourceLimitMessage={datasourceLimitMessage}
             initialSearchQuery={linkedSearchFor('alerts')}
             initialSearchQueryKey={deepLink.seq}
@@ -2043,7 +2031,7 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
           onDatasourceCapReached={handleDatasourceCapReached}
           datasourceErrorMap={datasourceErrorMapByName}
           unreachableDatasources={unreachableSelection}
-          cloudWatch={rulesCloudWatchFacet}
+          cloudWatch={cloudWatchFacetWithCounts}
           datasourceLimitMessage={datasourceLimitMessage}
           initialSearchQuery={linkedSearchFor('rules')}
           initialSearchQueryKey={deepLink.seq}

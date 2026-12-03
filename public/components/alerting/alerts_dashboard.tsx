@@ -889,8 +889,19 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
   );
 
   // Facet counts (against search-matched but not filter-matched alerts)
+  const searchMatched = useMemo(
+    () => alerts.filter((a) => alertMatchesSearch(a, searchQuery)),
+    [alerts, searchQuery]
+  );
+  // The Regions rows count the same search-matched alerts as the other filters.
+  const cloudWatchFacet = useMemo(
+    () =>
+      cloudWatch?.countRegions
+        ? { ...cloudWatch, regionCounts: cloudWatch.countRegions(searchMatched) }
+        : cloudWatch,
+    [cloudWatch, searchMatched]
+  );
   const facetCounts = useMemo(() => {
-    const searchMatched = alerts.filter((a) => alertMatchesSearch(a, searchQuery));
     const counts: Record<string, Record<string, number>> = {
       alertKind: {},
       severity: {},
@@ -912,7 +923,7 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
       }
     }
     return { counts, labelCounts };
-  }, [alerts, searchQuery, labelKeys]);
+  }, [searchMatched, labelKeys]);
 
   const activeFilterCount = useMemo(() => {
     let count = filters.alertKind.length + filters.severity.length + filters.state.length;
@@ -1405,7 +1416,7 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
                   maxDatasources={maxDatasources}
                   onCapReached={onDatasourceCapReached}
                   errorMap={datasourceErrorMap}
-                  cloudWatch={cloudWatch}
+                  cloudWatch={cloudWatchFacet}
                   limitMessage={datasourceLimitMessage}
                   searchAriaLabel={i18n.translate(
                     'observability.alerting.alertsDashboard.searchDatasourcesAriaLabel',

@@ -442,9 +442,20 @@ export const MonitorsTable: React.FC<MonitorsTableProps> = ({
   };
 
   // Facet helper: count items per value for a given field
+  // Count against the search-matched (but not filter-matched) rules so counts update with search
+  const searchMatched = useMemo(
+    () => rules.filter((r) => matchesSearch(r, searchQuery)),
+    [rules, searchQuery]
+  );
+  // The Regions rows count the same search-matched rules as the other filters.
+  const cloudWatchFacet = useMemo(
+    () =>
+      cloudWatch?.countRegions
+        ? { ...cloudWatch, regionCounts: cloudWatch.countRegions(searchMatched) }
+        : cloudWatch,
+    [cloudWatch, searchMatched]
+  );
   const facetCounts = useMemo(() => {
-    // Count against the search-matched (but not filter-matched) rules so counts update with search
-    const searchMatched = rules.filter((r) => matchesSearch(r, searchQuery));
     const counts: Record<string, Record<string, number>> = {
       status: {},
       severity: {},
@@ -470,7 +481,7 @@ export const MonitorsTable: React.FC<MonitorsTableProps> = ({
       }
     }
     return { counts, labelCounts };
-  }, [rules, searchQuery, labelKeys]);
+  }, [searchMatched, labelKeys]);
 
   // Collapsible facet sections state (shared hook)
   const { toggleFacetCollapse, isCollapsed: isFacetCollapsed } = useFacetCollapse();
@@ -497,7 +508,7 @@ export const MonitorsTable: React.FC<MonitorsTableProps> = ({
                 maxDatasources={maxDatasources}
                 onDatasourceCapReached={onDatasourceCapReached}
                 datasourceErrorMap={datasourceErrorMap}
-                cloudWatch={cloudWatch}
+                cloudWatch={cloudWatchFacet}
                 datasourceLimitMessage={datasourceLimitMessage}
                 filters={filters}
                 activeFilterCount={activeFilterCount}
