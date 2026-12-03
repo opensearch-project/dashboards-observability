@@ -130,29 +130,6 @@ export function persistTimeRange(
   }
 }
 
-/**
- * Items per CloudWatch region: an item counts toward the region of its CloudWatch datasource
- * (the source's default region when the datasource has none). Other items are left out.
- */
-export function countCloudWatchItemsByRegion(
-  items: Array<{ datasourceId: string }>,
-  datasources: Datasource[],
-  targets?: CloudWatchTargets
-): Record<string, number> {
-  const regionById = new Map<string, string>();
-  for (const ds of datasources) {
-    if (ds.type !== 'cloudwatch') continue;
-    const region = ds.region ?? targets?.defaultRegion;
-    if (region) regionById.set(ds.id, region);
-  }
-  const counts: Record<string, number> = {};
-  for (const item of items) {
-    const region = regionById.get(item.datasourceId);
-    if (region) counts[region] = (counts[region] ?? 0) + 1;
-  }
-  return counts;
-}
-
 // =========================================================================
 // Datasource token resolution
 // =========================================================================
@@ -193,6 +170,29 @@ export function resolveDatasourceTokens(tokens: string[], datasources: Datasourc
     }
   }
   return out;
+}
+
+/**
+ * Items per CloudWatch region: an item counts toward the region of its CloudWatch datasource
+ * (the source's default region when the datasource has none). Other items are left out.
+ */
+export function countCloudWatchItemsByRegion(
+  items: Array<{ datasourceId: string }>,
+  datasources: Datasource[],
+  targets?: CloudWatchTargets
+): Record<string, number> {
+  const regionById = new Map<string, string>();
+  for (const ds of datasources) {
+    if (ds.type !== 'cloudwatch') continue;
+    const region = ds.region ?? targets?.defaultRegion;
+    if (region) regionById.set(ds.id, region);
+  }
+  const counts: Record<string, number> = {};
+  for (const item of items) {
+    const region = regionById.get(item.datasourceId);
+    if (region) counts[region] = (counts[region] ?? 0) + 1;
+  }
+  return counts;
 }
 
 // =========================================================================
