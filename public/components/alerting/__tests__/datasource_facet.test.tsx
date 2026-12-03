@@ -162,18 +162,22 @@ describe('toggleDatasourceEntry', () => {
 });
 
 describe('DatasourceFacet', () => {
-  it('shows the limit message at the bottom of the facet, and nothing without one', () => {
+  it('shows the limit message as a warning callout under the search, and nothing without one', () => {
     const { rerender, onChange, onCapReached } = renderFacet({
       limitMessage: 'You can select up to 5 data sources.',
     });
     const message = screen.getByTestId('datasourceFacetLimitMessage');
     expect(message).toHaveTextContent('You can select up to 5 data sources.');
+    expect(message.className).toMatch(/euiCallOut--warning/);
     expect(screen.getByTestId('datasourceFacetLimitStatus')).toContainElement(message);
-    // After the last group.
+    // Right after the search, before the first group, not below every group.
     const facet = screen.getByTestId('facetGroup-datasource');
     const all = Array.from(facet.querySelectorAll('*'));
     expect(all.indexOf(message)).toBeGreaterThan(
-      all.indexOf(screen.getByTestId('datasourceFacet-group-cloudwatch'))
+      all.indexOf(screen.getByTestId('facetGroup-datasource-search'))
+    );
+    expect(all.indexOf(message)).toBeLessThan(
+      all.indexOf(screen.getByTestId('datasourceFacet-group-opensearch'))
     );
     rerender(
       <DatasourceFacet
@@ -217,6 +221,30 @@ describe('DatasourceFacet', () => {
     renderWith(undefined);
     expect(screen.getByRole('status')).toBe(status);
     expect(status).toBeEmptyDOMElement();
+  });
+  it('keeps the live region mounted while the facet is collapsed', () => {
+    const { rerender, onChange, onCapReached } = renderFacet();
+    const status = screen.getByTestId('datasourceFacetLimitStatus');
+    const renderCollapsed = (isCollapsed: boolean) =>
+      rerender(
+        <DatasourceFacet
+          datasources={datasources}
+          selectedDsIds={['os-1']}
+          onChange={onChange}
+          maxDatasources={5}
+          onCapReached={onCapReached}
+          limitMessage="Limit reached"
+          isCollapsed={isCollapsed}
+          onToggleCollapse={jest.fn()}
+        />
+      );
+    renderCollapsed(true);
+    expect(screen.queryByTestId('facetGroup-datasource-search')).toBeNull();
+    expect(screen.queryByRole('region')).toBeNull();
+    expect(screen.getByTestId('datasourceFacetLimitStatus')).toBe(status);
+    renderCollapsed(false);
+    expect(screen.getByTestId('datasourceFacetLimitStatus')).toBe(status);
+    expect(status).toHaveTextContent('Limit reached');
   });
   it('renders a header with the type icon per group and account labels without regions', () => {
     renderFacet();

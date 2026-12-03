@@ -394,6 +394,28 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
     maxDatasources,
   });
 
+  // The Data source filter's limit message: shown inline under the filter's search when a
+  // selection is refused, and cleared by the next selection change (a click, a region change
+  // or a deep link).
+  // Each refusal gets a new `seq`, used as the key of the rendered message, so a repeated
+  // refusal replaces the text in the filter's live region and is announced again.
+  const [datasourceLimit, setDatasourceLimit] = useState<{
+    message: React.ReactNode;
+    seq: number;
+  }>();
+  const setDatasourceLimitMessage = useCallback((message: React.ReactNode | undefined) => {
+    setDatasourceLimit((prev) =>
+      message === undefined ? undefined : { message, seq: (prev?.seq ?? 0) + 1 }
+    );
+  }, []);
+  const datasourceLimitMessage = useMemo(
+    () =>
+      datasourceLimit ? (
+        <React.Fragment key={datasourceLimit.seq}>{datasourceLimit.message}</React.Fragment>
+      ) : undefined,
+    [datasourceLimit]
+  );
+
   // Apply the deep-link `ds` once the datasource list is hydrated so the
   // landing tab actually has rows to show. Without this, a deep-link from
   // SLO detail (BUG-12) or the alert-detail flyout (BUG-14) lands on
@@ -421,6 +443,8 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
     setSelectedDsIds((prev) =>
       prev.includes(dsId) ? prev : clampToDatasourceCap([...prev, dsId], maxDatasources)
     );
+    // The selection changed, so a refusal shown before no longer applies.
+    setDatasourceLimitMessage(undefined);
   }, [
     deepLink.ds,
     deepLink.seq,
@@ -428,6 +452,7 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
     datasourcesLoading,
     cloudWatchLoading,
     setSelectedDsIds,
+    setDatasourceLimitMessage,
     maxDatasources,
   ]);
 
@@ -850,26 +875,6 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
     ? (selectedMonitorLookup ?? 'unknown')
     : listedRuleStatus;
 
-  // The Data source filter's limit message: shown inline at the bottom of the filter
-  // when a selection is refused, and cleared by the next accepted selection or region change.
-  // Each refusal gets a new `seq`, used as the key of the rendered message, so a repeated
-  // refusal replaces the text in the filter's live region and is announced again.
-  const [datasourceLimit, setDatasourceLimit] = useState<{
-    message: React.ReactNode;
-    seq: number;
-  }>();
-  const setDatasourceLimitMessage = useCallback((message: React.ReactNode | undefined) => {
-    setDatasourceLimit((prev) =>
-      message === undefined ? undefined : { message, seq: (prev?.seq ?? 0) + 1 }
-    );
-  }, []);
-  const datasourceLimitMessage = useMemo(
-    () =>
-      datasourceLimit ? (
-        <React.Fragment key={datasourceLimit.seq}>{datasourceLimit.message}</React.Fragment>
-      ) : undefined,
-    [datasourceLimit]
-  );
   // The "A CloudWatch account counts once" sentence applies only when CloudWatch sources exist.
   const hasCloudWatchDatasource = useMemo(
     () => datasources.some((ds) => ds.type === 'cloudwatch'),

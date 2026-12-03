@@ -20,6 +20,7 @@ import React, { useMemo, useState } from 'react';
 import {
   EuiBadge,
   EuiButtonEmpty,
+  EuiCallOut,
   EuiCheckbox,
   EuiFieldSearch,
   EuiFlexGroup,
@@ -209,8 +210,9 @@ export interface DatasourceFacetProps {
   errorMap?: Record<string, string>;
   cloudWatch?: DatasourceFacetCloudWatch;
   /**
-   * Why the last selection was refused (a limit); shown at the bottom of the facet in a live
-   * region. Give a repeated refusal a new React key so the same text is announced again.
+   * Why the last selection was refused (a limit); shown under the facet's search as a warning
+   * callout, in a live region that stays mounted. Give a repeated refusal a new React key so
+   * the same text is announced again.
    */
   limitMessage?: React.ReactNode;
   searchAriaLabel?: string;
@@ -380,13 +382,15 @@ export const DatasourceFacet: React.FC<DatasourceFacetProps> = ({
           </EuiFlexItem>
         )}
       </EuiFlexGroup>
-      {!isCollapsed && (
-        <div
-          id={`facetGroup-${FACET_ID}-region`}
-          role="region"
-          aria-label={title}
-          style={{ paddingLeft: 4 }}
-        >
+      {/* The body stays mounted while collapsed, as a plain div, so the limit message's live
+          region below the search is never unmounted and re-mounted with its text. */}
+      <div
+        id={isCollapsed ? undefined : `facetGroup-${FACET_ID}-region`}
+        role={isCollapsed ? undefined : 'region'}
+        aria-label={isCollapsed ? undefined : title}
+        style={{ paddingLeft: 4 }}
+      >
+        {!isCollapsed && (
           <EuiFieldSearch
             compressed
             fullWidth
@@ -406,8 +410,28 @@ export const DatasourceFacet: React.FC<DatasourceFacetProps> = ({
             }
             data-test-subj={`facetGroup-${FACET_ID}-search`}
           />
-          <EuiSpacer size="xs" />
-          {DATASOURCE_TYPE_ORDER.map((type) => {
+        )}
+        {/* Right under the search, near the checkbox that was refused, as a warning callout so
+            it isn't missed. The `role="status"` container is always mounted; only its content
+            changes, so screen readers announce each message. */}
+        <div role="status" data-test-subj="datasourceFacetLimitStatus">
+          {!isCollapsed && limitMessage && (
+            <EuiCallOut
+              size="s"
+              color="warning"
+              iconType="alert"
+              data-test-subj="datasourceFacetLimitMessage"
+              style={{ marginTop: 4 }}
+            >
+              {/* A plain span: a ReactNode passed straight into an EUI text component trips the
+                  plugin's and the host's differing @types/react. */}
+              <span style={{ fontSize: 12, lineHeight: '16px' }}>{limitMessage}</span>
+            </EuiCallOut>
+          )}
+        </div>
+        {!isCollapsed && <EuiSpacer size="xs" />}
+        {!isCollapsed &&
+          DATASOURCE_TYPE_ORDER.map((type) => {
             const matching = visible.filter((e) => e.type === type);
             // Checked first, keeping the order within the checked and unchecked parts.
             const ordered = [
@@ -563,24 +587,7 @@ export const DatasourceFacet: React.FC<DatasourceFacetProps> = ({
               </div>
             );
           })}
-          {/* The live region stays mounted so screen readers announce the message when it
-              appears; only its content changes. */}
-          <div role="status" data-test-subj="datasourceFacetLimitStatus">
-            {limitMessage && (
-              <div
-                data-test-subj="datasourceFacetLimitMessage"
-                style={{ margin: '8px 4px 0', fontSize: 12, lineHeight: '16px' }}
-              >
-                {/* A plain span: a ReactNode passed straight into EuiText trips the plugin's and
-                    the host's differing @types/react. */}
-                <EuiText size="xs" color="subdued">
-                  <span>{limitMessage}</span>
-                </EuiText>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      </div>
     </div>
   );
 };

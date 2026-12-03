@@ -1878,6 +1878,28 @@ describe('AlarmsPage data source limit messages', () => {
     expect(first.key).not.toBeNull();
     expect(second.key).not.toBe(first.key);
   });
+  it('clears the message when a link changes the selection', async () => {
+    window.history.replaceState(null, '', '#/alerts');
+    const osDatasource = {
+      id: 'os-1',
+      name: 'local',
+      type: 'opensearch',
+      url: '',
+      enabled: true,
+    } as Datasource;
+    await act(async () => {
+      render(<AlarmsPage {...defaultProps} datasources={[osDatasource]} />);
+    });
+    act(() => lastProps(mockDashboard).onDatasourceCapReached());
+    expect(lastProps(mockDashboard).datasourceLimitMessage).toBeTruthy();
+    window.history.replaceState(null, '', '#/alerts?ds=os-1');
+    await act(async () => {
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(lastProps(mockDashboard).selectedDsIds).toContain('os-1');
+    expect(lastProps(mockDashboard).datasourceLimitMessage).toBeUndefined();
+    window.history.replaceState(null, '', '#/');
+  });
   it('passes the message to the Rules tab and clears it on the next accepted change', async () => {
     refs.cloudwatchEnabled = true;
     const onRegions = jest.fn();
