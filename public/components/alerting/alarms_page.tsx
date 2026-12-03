@@ -905,7 +905,7 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
       max: maxDatasources,
       settingsLink: (
         <EuiLink href={settingsHref} data-test-subj="alertManagerMaxDatasourcesSettingsLink">
-          {i18n.translate('observability.alerting.alarmsPage.maxDatasourcesToast.settings', {
+          {i18n.translate('observability.alerting.alarmsPage.datasourceLimitMessage.settingsLink', {
             defaultMessage: 'settings',
           })}
         </EuiLink>
