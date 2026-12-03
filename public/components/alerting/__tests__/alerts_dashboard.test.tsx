@@ -279,24 +279,37 @@ describe('AlertsDashboard', () => {
           at('a4', 'acknowledged'),
           { ...at('a5', 'pending'), datasourceType: 'prometheus' },
           { ...at('a6', 'insufficient_data'), datasourceType: 'cloudwatch' },
+          { ...at('a7', 'silenced'), datasourceType: 'prometheus' },
+          { ...at('a8', 'active'), name: 'alert-anomaly', alertKind: 'anomaly' },
         ]}
       />
     );
-    fireEvent.click(
-      within(document.querySelector('thead')!).getByRole('button', { name: /^Status/ })
-    );
+    const statusHeader = () =>
+      within(document.querySelector('thead')!).getByRole('button', { name: /^Status/ });
     const names = () =>
       Array.from(document.querySelectorAll('.altAlertNameText')).map((el) => el.textContent);
-    const order = [
+    // One click: ascending by rank. Error, silenced and the anomaly row share the last rank and
+    // keep their input order.
+    fireEvent.click(statusHeader());
+    expect(names()).toEqual([
       'alert-active',
       'alert-pending',
       'alert-insufficient_data',
       'alert-acknowledged',
       'alert-resolved',
       'alert-error',
-    ];
-    const first = names();
-    expect([order, [...order].reverse()]).toContainEqual(first);
+      'alert-silenced',
+      'alert-anomaly',
+    ]);
+    // A second click reverses the ranks.
+    fireEvent.click(statusHeader());
+    expect(names().slice(3)).toEqual([
+      'alert-resolved',
+      'alert-acknowledged',
+      'alert-insufficient_data',
+      'alert-pending',
+      'alert-active',
+    ]);
   });
   it('leaves CloudWatch account and region out of the Labels facet', () => {
     const cwAlert: UnifiedAlertSummary = {

@@ -55,6 +55,9 @@ import {
   sortBySeverity,
   isStandardOpenSearchDatasource,
   getNativeAlertStateColor,
+  alertStatusSortRank,
+  splitStatusFilterKey,
+  statusFilterKey,
 } from './shared_constants';
 import {
   EMPTY_VALUE,
@@ -437,32 +440,12 @@ function getAlertDisplayState(alert: UnifiedAlertSummary): string {
 }
 
 /**
- * The Status filter's option for an alert: `<datasourceType>:<state>`, so the same internal
- * state reads in each source's own word. The anomaly row kind stays `anomaly`.
+ * The Status filter's option for an alert (`statusFilterKey`). The anomaly row kind stays
+ * `anomaly`.
  */
 export function alertStatusKey(alert: UnifiedAlertSummary): string {
   const state = getAlertDisplayState(alert);
-  return state === 'anomaly' ? state : `${alert.datasourceType}:${state}`;
-}
-
-/** The internal state of a Status filter option (`anomaly` for the anomaly row kind). */
-function statusKeyState(key: string): string {
-  return key.slice(key.indexOf(':') + 1);
-}
-
-/**
- * The Status column's sort order: Firing, Pending, No data, then the ended states. Anomaly,
- * error, deleted and any other state sort last.
- */
-const ALERT_STATUS_SORT_RANK: Record<string, number> = {
-  active: 0,
-  pending: 1,
-  insufficient_data: 2,
-  acknowledged: 3,
-  resolved: 4,
-};
-export function alertStatusSortRank(state: string): number {
-  return ALERT_STATUS_SORT_RANK[state] ?? 5;
+  return state === 'anomaly' ? state : statusFilterKey(alert.datasourceType, state);
 }
 
 function isGroupedAnomalyRow(row: AlertTableRow): boolean {
@@ -874,8 +857,8 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
     () =>
       collectAlertUniqueValues(alerts, alertStatusKey).sort(
         (a, b) =>
-          alertStatusSortRank(statusKeyState(a)) - alertStatusSortRank(statusKeyState(b)) ||
-          a.localeCompare(b)
+          alertStatusSortRank(splitStatusFilterKey(a).status) -
+            alertStatusSortRank(splitStatusFilterKey(b).status) || a.localeCompare(b)
       ),
     [alerts]
   );
@@ -887,8 +870,8 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
   const stateFacetColorMap = useMemo(() => {
     const map: Record<string, string> = {};
     for (const key of uniqueStates) {
-      const sep = key.indexOf(':');
-      map[key] = getNativeAlertStateColor(key.slice(0, Math.max(sep, 0)), statusKeyState(key));
+      const { datasourceType, status } = splitStatusFilterKey(key);
+      map[key] = getNativeAlertStateColor(datasourceType, status);
     }
     return map;
   }, [uniqueStates]);
@@ -1000,8 +983,8 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
       Object.fromEntries(
         uniqueStates.map((key) => {
           if (key === 'anomaly') return [key, kindDisplayMap.anomaly || 'Anomaly'];
-          const sep = key.indexOf(':');
-          return [key, getNativeAlertStateLabel(key.slice(0, sep), key.slice(sep + 1))];
+          const { datasourceType, status } = splitStatusFilterKey(key);
+          return [key, getNativeAlertStateLabel(datasourceType, status)];
         })
       ),
     [uniqueStates, kindDisplayMap]

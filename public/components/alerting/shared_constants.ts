@@ -155,6 +155,60 @@ export function getNativeAlertStateColor(
 }
 
 // ============================================================================
+// Status filter keys and status order (Alerts and Rules tabs)
+// ============================================================================
+
+/**
+ * A Status filter option: `<datasourceType>:<state>`, so the same internal state reads in
+ * each source's own word, and each word is its own option ("In alarm" selects only CloudWatch
+ * rows; an OpenSearch rule's `active`, "Enabled", is not a Prometheus rule's "Firing").
+ */
+export function statusFilterKey(datasourceType: string, state: string): string {
+  return `${datasourceType}:${state}`;
+}
+
+/**
+ * The data source type and state of a `statusFilterKey` option. A key without `:` (the
+ * Alerts tab's `anomaly` row kind) is a state with no data source type.
+ */
+export function splitStatusFilterKey(key: string): { datasourceType: string; status: string } {
+  const sep = key.indexOf(':');
+  if (sep < 0) return { datasourceType: '', status: key };
+  return { datasourceType: key.slice(0, sep), status: key.slice(sep + 1) };
+}
+
+/**
+ * The Alerts tab's status order: Firing, Pending, No data, then the ended states. Anomaly,
+ * silenced, error, deleted and any other state sort last.
+ */
+export const ALERT_STATUS_SORT_RANK: Readonly<Record<string, number>> = {
+  active: 0,
+  pending: 1,
+  insufficient_data: 2,
+  acknowledged: 3,
+  resolved: 4,
+};
+export function alertStatusSortRank(state: string): number {
+  return ALERT_STATUS_SORT_RANK[state] ?? 5;
+}
+
+/**
+ * The Rules tab's status order, the Alerts tab's order in rule terms: breach first, then the
+ * waiting and quiet states. Anything else sorts last.
+ */
+export const RULE_STATUS_ORDER: Readonly<Record<string, number>> = {
+  active: 0,
+  pending: 1,
+  insufficient_data: 2,
+  ok: 3,
+  muted: 4,
+  disabled: 5,
+};
+export function ruleStatusSortRank(status: string): number {
+  return RULE_STATUS_ORDER[status] ?? 9;
+}
+
+// ============================================================================
 // Monitor health
 // ============================================================================
 

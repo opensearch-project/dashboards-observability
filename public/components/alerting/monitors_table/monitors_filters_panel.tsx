@@ -42,22 +42,18 @@ import {
   DatasourceFacetCloudWatch,
   datasourceTypeLabel,
 } from '../datasource_facet';
-import { getRuleStatusColor, HEALTH_COLORS, TYPE_LABELS } from '../shared_constants';
+import {
+  getRuleStatusColor,
+  HEALTH_COLORS,
+  ruleStatusSortRank,
+  splitStatusFilterKey,
+  TYPE_LABELS,
+} from '../shared_constants';
 import { getMonitorStateLabel, getNativeRuleStatusLabel, getSeverityLabel } from '../enum_labels';
-import { collectLabelValues, FilterState, splitRuleStatusKey } from './monitors_table_filters';
+import { collectLabelValues, FilterState } from './monitors_table_filters';
 import { INTERNAL_LABEL_KEYS, SavedSearch } from './monitors_table_helpers';
 import { SEVERITY_ICONS } from '../severity_tag';
 
-// Status options within a data source: breach first, then the waiting and quiet states
-// (the Alerts tab's order); anything else follows by name.
-const RULE_STATUS_ORDER: Record<string, number> = {
-  active: 0,
-  pending: 1,
-  insufficient_data: 2,
-  ok: 3,
-  muted: 4,
-  disabled: 5,
-};
 // Cap on label-key facets rendered before the user expands the section.
 // Mirrors the Alerts panel.
 const LABEL_KEY_INITIAL_VISIBLE = 10;
@@ -166,16 +162,17 @@ export const MonitorsFiltersPanel: React.FC<MonitorsFiltersPanelProps> = ({
   const statusOptions = useMemo(
     () =>
       [...uniqueStatuses].sort((a, b) => {
-        const sa = splitRuleStatusKey(a).status;
-        const sb = splitRuleStatusKey(b).status;
-        return (RULE_STATUS_ORDER[sa] ?? 9) - (RULE_STATUS_ORDER[sb] ?? 9) || sa.localeCompare(sb);
+        const sa = splitStatusFilterKey(a).status;
+        const sb = splitStatusFilterKey(b).status;
+        // Within a data source: `RULE_STATUS_ORDER`, then by name.
+        return ruleStatusSortRank(sa) - ruleStatusSortRank(sb) || sa.localeCompare(sb);
       }),
     [uniqueStatuses]
   );
   const statusDisplayMap = useMemo(
     () =>
       Object.fromEntries(
-        statusOptions.map((key) => [key, getNativeRuleStatusLabel(splitRuleStatusKey(key))])
+        statusOptions.map((key) => [key, getNativeRuleStatusLabel(splitStatusFilterKey(key))])
       ),
     [statusOptions]
   );
@@ -183,7 +180,7 @@ export const MonitorsFiltersPanel: React.FC<MonitorsFiltersPanelProps> = ({
     () =>
       Object.fromEntries(
         statusOptions.map((key) => {
-          const { datasourceType, status } = splitRuleStatusKey(key);
+          const { datasourceType, status } = splitStatusFilterKey(key);
           return [key, getRuleStatusColor(status, datasourceType)];
         })
       ),
@@ -193,7 +190,7 @@ export const MonitorsFiltersPanel: React.FC<MonitorsFiltersPanelProps> = ({
     () =>
       DATASOURCE_TYPE_ORDER.map((type) => ({
         label: datasourceTypeLabel(type),
-        options: statusOptions.filter((k) => splitRuleStatusKey(k).datasourceType === type),
+        options: statusOptions.filter((k) => splitStatusFilterKey(k).datasourceType === type),
       })),
     [statusOptions]
   );

@@ -8,8 +8,8 @@ import {
   matchesFilters,
   matchesSearch,
   ruleStatusKey,
-  splitRuleStatusKey,
 } from '../monitors_table_filters';
+import { splitStatusFilterKey } from '../../shared_constants';
 import type { UnifiedRuleSummary } from '../../../../../common/types/alerting';
 
 function rule(over: Partial<UnifiedRuleSummary> = {}): UnifiedRuleSummary {
@@ -68,11 +68,11 @@ describe('Status filter keys', () => {
     expect(ruleStatusKey(rule({ datasourceType: 'cloudwatch', status: 'active' }))).toBe(
       'cloudwatch:active'
     );
-    expect(splitRuleStatusKey('prometheus:muted')).toEqual({
+    expect(splitStatusFilterKey('prometheus:muted')).toEqual({
       datasourceType: 'prometheus',
       status: 'muted',
     });
-    expect(splitRuleStatusKey('active')).toEqual({ datasourceType: '', status: 'active' });
+    expect(splitStatusFilterKey('active')).toEqual({ datasourceType: '', status: 'active' });
   });
 
   it('matches only the selected source, not the same status of another source', () => {

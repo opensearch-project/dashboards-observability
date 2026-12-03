@@ -141,6 +141,38 @@ describe('monitors_table_columns native status words', () => {
     expect(queryByText(/CW:/)).toBeNull();
   });
 });
+describe('monitors_table_columns Status sort', () => {
+  it('sorts by the shown word in the Alerts tab order, not the raw status string', () => {
+    const cols = buildTableColumns({ ...baseParams, visibleColumns: new Set(['status']) });
+    const col = cols.find((c) => c.field === 'status') as {
+      sortable: (r: UnifiedRuleSummary) => number;
+    };
+    const rows = [
+      { id: 'r1', datasourceType: 'opensearch', status: 'disabled' },
+      { id: 'r2', datasourceType: 'prometheus', status: 'muted' },
+      { id: 'r3', datasourceType: 'cloudwatch', status: 'ok' },
+      { id: 'r4', datasourceType: 'prometheus', status: 'pending' },
+      { id: 'r5', datasourceType: 'cloudwatch', status: 'insufficient_data' },
+      { id: 'r6', datasourceType: 'prometheus', status: 'active' },
+      { id: 'r7', datasourceType: 'opensearch', status: 'Failed' },
+    ] as UnifiedRuleSummary[];
+    const sorted = [...rows].sort((a, b) => col.sortable(a) - col.sortable(b)).map((r) => r.id);
+    // Firing, Pending, Insufficient data, OK, Inactive, Disabled, then the rest.
+    expect(sorted).toEqual(['r6', 'r4', 'r5', 'r3', 'r2', 'r1', 'r7']);
+  });
+  it("sorts a CloudWatch row by its state at the window end when that's shown", () => {
+    const cols = buildTableColumns({
+      ...baseParams,
+      visibleColumns: new Set(['status']),
+      cloudWatchStateAt: () => ({ state: 'ALARM', atMs: 0, complete: true }),
+    });
+    const col = cols.find((c) => c.field === 'status') as {
+      sortable: (r: UnifiedRuleSummary) => number;
+    };
+    const row = { id: 'r1', datasourceType: 'cloudwatch', status: 'ok' } as UnifiedRuleSummary;
+    expect(col.sortable(row)).toBe(0);
+  });
+});
 describe('monitors_table_columns headers', () => {
   it('heads the data source column "Data source"', () => {
     const cols = buildTableColumns({ ...baseParams, visibleColumns: new Set(['datasource']) });
