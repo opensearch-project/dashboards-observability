@@ -34,6 +34,17 @@ function unescapeJsonString(value: string): string {
   }
 }
 
+/** The index of the first `}` outside a JSON string, or -1 (a cut-off object). */
+function closingBraceIndex(text: string): number {
+  let inString = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inString && c === '\\') i++;
+    else if (c === '"') inString = !inString;
+    else if (!inString && c === '}') return i;
+  }
+  return -1;
+}
 /** `index_not_found_exception` → "Index not found". */
 export function humanizeErrorType(type: string): string {
   const words = type
@@ -49,9 +60,10 @@ export function parseAlertErrorCause(message: string | undefined | null): AlertE
   const firstLine = text.split(/\r?\n/, 1)[0].trim();
   const start = text.search(ROOT_CAUSE);
   if (start >= 0) {
-    // Only the first root cause object: up to its closing brace, or the rest when it is cut off.
+    // Only the first root cause object: up to its closing brace (a `}` inside a quoted value
+    // doesn't count), or the rest when it is cut off.
     const fromCause = text.slice(start).replace(ROOT_CAUSE, '');
-    const end = fromCause.indexOf('}');
+    const end = closingBraceIndex(fromCause);
     const cause = end >= 0 ? fromCause.slice(0, end) : fromCause;
     const typeMatch = cause.match(TYPE_FIELD);
     const reasonMatch = cause.match(REASON_FIELD);

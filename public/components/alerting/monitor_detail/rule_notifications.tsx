@@ -6,7 +6,7 @@
  * The rule flyout's Notifications section for an OpenSearch monitor: one block per trigger,
  * then one row per action with its name, channel and subject, and the message template in a
  * copyable code block. The channel is named from the notification channels when they can be
- * read, else shown by its id.
+ * read (only this rule's channels are read), else shown by its id.
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -67,13 +67,18 @@ export const RuleNotifications: React.FC<RuleNotificationsProps> = ({
 }) => {
   const service = useMemo(() => new AlertingOpenSearchService(), []);
   const [channelNames, setChannelNames] = useState<Record<string, string>>({});
-  const hasChannels = notifications.some((n) => !!n.destinationId);
+  // The rule's distinct channel ids, as a stable key for the effect.
+  const channelIdsKey = Array.from(
+    new Set(notifications.map((n) => n.destinationId).filter((id): id is string => !!id))
+  )
+    .sort()
+    .join('\n');
   useEffect(() => {
-    if (!hasChannels) return;
+    if (!channelIdsKey) return;
     let cancelled = false;
-    // Best effort: without the channel list the row shows the channel id.
+    // Best effort: without the channel names the row shows the channel id.
     Promise.resolve()
-      .then(() => service.getNotificationConfigs(datasourceId))
+      .then(() => service.getNotificationConfigs(datasourceId, channelIdsKey.split('\n')))
       .then(
         (result) => {
           if (cancelled) return;
@@ -86,7 +91,7 @@ export const RuleNotifications: React.FC<RuleNotificationsProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [hasChannels, service, datasourceId]);
+  }, [channelIdsKey, service, datasourceId]);
 
   // Group the actions by trigger, keeping the order.
   const byTrigger: Array<{ triggerName: string; actions: UnifiedRuleNotification[] }> = [];

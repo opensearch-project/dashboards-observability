@@ -630,6 +630,11 @@ describe('MonitorDetailFlyout header and rows', () => {
     expect(actions[0]).toHaveTextContent('Errors high');
     // The channel by name once the channel list loads; an unknown one by its id.
     expect(await findByText('On-call channel')).toBeInTheDocument();
+    // Only this rule's distinct channels are read, not every channel.
+    expect(mockGetNotificationConfigs).toHaveBeenLastCalledWith(expect.any(String), [
+      'channel-1',
+      'channel-2',
+    ]);
     expect(actions[1]).toHaveTextContent('channel-2');
     expect(actions[2]).not.toHaveTextContent('Channel');
     expect(

@@ -25,6 +25,15 @@ describe('parseAlertErrorCause', () => {
     });
   });
 
+  it('reads past a brace inside a quoted reason to the type after it', () => {
+    const message =
+      'Failed: {"error":{"root_cause":[{"reason":"script failed at { doc[\'ts\'] } \\"x\\"","type":"script_exception"},{"type":"other_exception"}]}}';
+    expect(parseAlertErrorCause(message)).toEqual({
+      type: 'script_exception',
+      reason: 'script failed at { doc[\'ts\'] } "x"',
+      summary: 'Script: script failed at { doc[\'ts\'] } "x"',
+    });
+  });
   it('falls back to the first line of a message without a root cause', () => {
     expect(parseAlertErrorCause('Monitor timed out\n  at runner.kt:10\n  at x')).toEqual({
       summary: 'Monitor timed out',
