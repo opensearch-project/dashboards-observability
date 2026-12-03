@@ -32,6 +32,7 @@ import { i18n } from '@osd/i18n';
 import { FormattedMessage } from '@osd/i18n/react';
 import { UnifiedAlert, UnifiedAlertSummary, Datasource } from '../../../common/types/alerting';
 import { observabilityApmSloID } from '../../../common/constants/apm';
+import { parseAlertErrorCause } from '../../../common/services/alerting/alert_error_cause';
 import { navigateToAppHash, sloDetailPath } from './slo_navigation';
 import { AnomalyDetailContent } from './anomaly_detail_flyout';
 import { AlertingOpenSearchService } from './query_services/alerting_opensearch_service';
@@ -301,6 +302,8 @@ export const AlertDetailFlyout: React.FC<AlertDetailFlyoutProps> = ({
   // its message. It is shown once, in a danger callout in the body, not as the header line.
   const osErrorMessage =
     alert.datasourceType === 'opensearch' && alert.state === 'error' ? alert.message : undefined;
+  // The callout leads with a one-line cause; the raw message stays behind "Error details".
+  const osErrorCause = osErrorMessage ? parseAlertErrorCause(osErrorMessage).summary : undefined;
   const relatedAnomaly = alertData.relatedAnomaly;
   const anomalyContext = useMemo(() => {
     if (!relatedAnomaly) return [];
@@ -391,8 +394,31 @@ export const AlertDetailFlyout: React.FC<AlertDetailFlyoutProps> = ({
                 style={{ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}
                 data-test-subj="alertDetailErrorMessage"
               >
-                {osErrorMessage}
+                {osErrorCause}
               </p>
+              {osErrorCause !== osErrorMessage.trim() && (
+                <EuiAccordion
+                  id={`alertErrorDetails-${alert.id}`}
+                  data-test-subj="alertDetailErrorDetails"
+                  buttonContent={i18n.translate(
+                    'observability.alerting.alertDetailFlyout.errorDetails',
+                    { defaultMessage: 'Error details' }
+                  )}
+                  initialIsOpen={false}
+                  paddingSize="s"
+                >
+                  <EuiCodeBlock
+                    fontSize="s"
+                    paddingSize="s"
+                    whiteSpace="pre-wrap"
+                    overflowHeight={200}
+                    isCopyable
+                    data-test-subj="alertDetailErrorRaw"
+                  >
+                    {osErrorMessage}
+                  </EuiCodeBlock>
+                </EuiAccordion>
+              )}
             </EuiCallOut>
             <EuiSpacer size="m" />
           </>

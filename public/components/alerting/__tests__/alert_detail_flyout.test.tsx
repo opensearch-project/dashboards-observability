@@ -680,15 +680,33 @@ describe('AlertDetailFlyout', () => {
       const callout = getByTestId('alertDetailErrorCallout');
       expect(callout).toHaveClass('euiCallOut--danger');
       expect(callout).toHaveTextContent('Error');
+      // A one-line cause first, not the raw exception.
       const text = getByTestId('alertDetailErrorMessage');
-      expect(text).toHaveTextContent(osErrorMessage);
+      expect(text).toHaveTextContent(/^Index not found: no such index \[logs-s007-index\]$/);
       expect(text).toHaveStyle({ overflowWrap: 'anywhere' });
       expect(callout.closest('.euiFlyoutBody')).not.toBeNull();
       const header = container.ownerDocument.querySelector('.euiFlyoutHeader');
       expect(header).not.toBeNull();
       expect(header).not.toHaveTextContent(osErrorMessage);
       expect(header).not.toHaveTextContent('Not available');
+      // The raw message once, copyable, in a closed "Error details" accordion.
+      const details = getByTestId('alertDetailErrorDetails');
+      expect(details).toHaveTextContent('Error details');
+      expect(details).not.toHaveClass('euiAccordion-isOpen');
+      expect(getByTestId('alertDetailErrorRaw')).toHaveTextContent(osErrorMessage);
       expect(getAllByText(osErrorMessage)).toHaveLength(1);
+    });
+    it('shows a one-line error without an Error details section', () => {
+      const { getByTestId, queryByTestId } = render(
+        <AlertDetailFlyout
+          alert={{ ...baseAlert, state: 'error', message: 'Monitor timed out' }}
+          datasources={datasources}
+          onClose={jest.fn()}
+          onAcknowledge={jest.fn()}
+        />
+      );
+      expect(getByTestId('alertDetailErrorMessage')).toHaveTextContent('Monitor timed out');
+      expect(queryByTestId('alertDetailErrorDetails')).toBeNull();
     });
     it('keeps the message of an active OpenSearch alert in the header, with no error callout', () => {
       const { container, queryByTestId } = render(
