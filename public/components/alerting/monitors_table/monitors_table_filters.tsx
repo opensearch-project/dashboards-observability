@@ -18,13 +18,15 @@
  *   - `collectUniqueValues` — unique-value collector over a projection
  */
 import {
+  CloudWatchAlarmState,
   MonitorHealthStatus,
+  MonitorStatus,
   MonitorType,
   UnifiedAlertSeverity,
   UnifiedRuleSummary,
 } from '../../../../common/types/alerting';
 import { facetLabels } from '../../../../common/services/alerting/facet_labels';
-import { statusFilterKey } from '../shared_constants';
+import { cloudWatchStateToStatus, statusFilterKey } from '../shared_constants';
 
 // ============================================================================
 // Types
@@ -52,12 +54,31 @@ export const emptyFilters = (): FilterState => ({
 });
 
 /**
+ * A CloudWatch row's state at the end of the Rules tab's window, when the Status column shows
+ * that instead of the current state (`useCloudWatchStatesAt`).
+ */
+export type RuleStateAt = (
+  rule: UnifiedRuleSummary
+) => { state?: CloudWatchAlarmState | null } | undefined;
+
+/**
+ * The status the Status column shows for a rule: a CloudWatch row's state at the window end
+ * when there is one, else the rule's current status. The cell, the sort, the filter options,
+ * their counts and the filter match all use it, so they agree on what a row says.
+ */
+export function ruleShownStatus(rule: UnifiedRuleSummary, stateAt?: RuleStateAt): MonitorStatus {
+  const atState = stateAt?.(rule)?.state;
+  return atState ? cloudWatchStateToStatus(atState) : rule.status;
+}
+
+/**
  * The Status filter's option for a rule: `<datasourceType>:<status>`, so each source's own
  * word is its own option: CloudWatch "In alarm" selects only CloudWatch rules, and an
  * OpenSearch rule's `active` ("Enabled") is not a Prometheus rule's `active` ("Firing").
+ * The status is the one the row shows (`ruleShownStatus`).
  */
-export function ruleStatusKey(rule: Pick<UnifiedRuleSummary, 'datasourceType' | 'status'>): string {
-  return statusFilterKey(rule.datasourceType, rule.status);
+export function ruleStatusKey(rule: UnifiedRuleSummary, stateAt?: RuleStateAt): string {
+  return statusFilterKey(rule.datasourceType, ruleShownStatus(rule, stateAt));
 }
 
 // ============================================================================
@@ -109,8 +130,13 @@ export function matchesSearch(rule: UnifiedRuleSummary, query: string): boolean 
   });
 }
 
-export function matchesFilters(rule: UnifiedRuleSummary, filters: FilterState): boolean {
-  if (filters.status.length > 0 && !filters.status.includes(ruleStatusKey(rule))) return false;
+export function matchesFilters(
+  rule: UnifiedRuleSummary,
+  filters: FilterState,
+  stateAt?: RuleStateAt
+): boolean {
+  if (filters.status.length > 0 && !filters.status.includes(ruleStatusKey(rule, stateAt)))
+    return false;
   if (filters.severity.length > 0 && !filters.severity.includes(rule.severity)) return false;
   if (filters.monitorType.length > 0 && !filters.monitorType.includes(rule.monitorType))
     return false;

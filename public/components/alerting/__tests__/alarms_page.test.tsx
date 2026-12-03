@@ -1595,6 +1595,44 @@ describe('AlarmsPage CloudWatch regions', () => {
     expect(rulesTab.cloudWatch.countRegions(rulesTab.rules)).toEqual({ 'eu-west-1': 1 });
   });
 
+  it('tells each tab which regions failed to read, and when its items are still loading', async () => {
+    mockUseAlerts.mockReturnValue({
+      ...emptyHookResult,
+      isLoading: true,
+      data: {
+        results: [],
+        datasourceStatus: [
+          {
+            datasourceId: 'cloudwatch_eu-west-1',
+            datasourceName: 'cloudwatch_eu-west-1',
+            datasourceType: 'cloudwatch',
+            status: 'error',
+            data: [],
+            durationMs: 10,
+            error: 'timeout',
+          },
+        ],
+        totalDatasources: 2,
+        completedDatasources: 2,
+        fetchedAt: '2026-01-01T00:00:00Z',
+      },
+    });
+    await renderPage({
+      defaultDatasources: ['os-1', 'cloudwatch', 'cloudwatch_eu-west-1'],
+      cloudWatchRegions: ['us-east-1', 'eu-west-1'],
+    });
+    const alertsFacet = lastProps(mockDashboard).cloudWatch;
+    expect(alertsFacet.unreadRegions).toEqual(['eu-west-1']);
+    expect(alertsFacet.regionErrors).toEqual({ 'eu-west-1': expect.stringContaining('timeout') });
+    expect(alertsFacet.regionsLoading).toBe(true);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('alertManagerTabs-rules'));
+    });
+    // The Rules tab's own loading flag: its rules have loaded.
+    expect(lastProps(mockMonitorsTable).cloudWatch.regionsLoading).toBe(false);
+    expect(lastProps(mockMonitorsTable).cloudWatch.unreadRegions).toEqual(['eu-west-1']);
+  });
+
   it('selects an added region for the scopes that already have a selection', async () => {
     const onRegions = await renderPage();
     expect(lastProps(mockDashboard).selectedDsIds).toEqual(['os-1', 'cloudwatch']);

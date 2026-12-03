@@ -56,12 +56,16 @@ import { navigateToSloDetail } from './slo_navigation';
 import { coreRefs } from '../../framework/core_refs';
 import { isPending } from './monitors_table/pending_rules';
 
-import { getNativeAlertStateColor, HEALTH_COLORS, getRuleStatusColor } from './shared_constants';
+import {
+  getNativeAlertStateColor,
+  HEALTH_COLORS,
+  getRuleStatusColor,
+  isBreachStatus,
+} from './shared_constants';
 import {
   getMonitorStateLabel,
   getNativeAlertStateLabel,
   getNativeRuleStatusLabel,
-  isBreachStatus,
 } from './enum_labels';
 import { NativeStatus } from './native_status';
 import { SeverityTag } from './severity_tag';
@@ -73,6 +77,8 @@ import { stateHistoryUnavailableMessage } from './alarm_time_window';
 // thousands of historical alerts would render every row, freezing the
 // flyout. The Alerts tab is the right place to drill into the full history.
 const MAX_ALERT_HISTORY_ROWS = 50;
+/** A recent-alert message longer than this may scroll in its capped box, so it takes focus. */
+const HISTORY_MESSAGE_SCROLL_CHARS = 300;
 
 // Classic alerting app that hosts the full monitor editor. Its `monitors`
 // browser app mounts the `/monitors` hash route, so a deep link of the form
@@ -364,11 +370,14 @@ export const MonitorDetailFlyout: React.FC<MonitorDetailFlyoutProps> = ({
         defaultMessage: 'Message',
       }),
       // Error messages are long and can run without spaces (e.g. "Failed fetching inputs:
-      // OpenSearchStatusException[…]"): wrap anywhere so all of it is readable.
+      // OpenSearchStatusException[…]"): wrap anywhere so all of it is readable, in a box capped
+      // at about five lines that scrolls (`.altHistoryMessage`), so each row stays short. A
+      // message long enough to scroll is focusable, so it can be scrolled from the keyboard.
       render: (message: string) => (
         <span
           data-test-subj="monitorDetailAlertHistoryMessage"
-          style={{ overflowWrap: 'anywhere' }}
+          className="altHistoryMessage"
+          tabIndex={message && message.length > HISTORY_MESSAGE_SCROLL_CHARS ? 0 : undefined}
         >
           {message}
         </span>

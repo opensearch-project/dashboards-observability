@@ -512,6 +512,20 @@ describe('MonitorDetailFlyout header and rows', () => {
     expect(queryByText('State')).toBeNull();
   });
 
+  it('caps a long recent-alert message in a scroll box that the keyboard can reach', async () => {
+    const message = `Failed fetching inputs: ${'OpenSearchStatusException[reason=timeout] '.repeat(
+      50
+    )}`;
+    mockGetRuleDetail.mockResolvedValue({
+      ...mockMonitor,
+      alertHistory: [{ timestamp: new Date().toISOString(), state: 'error', value: '1', message }],
+      conditionPreviewData: [],
+    } as unknown as UnifiedRule);
+    const { findByTestId } = renderFlyout(mockMonitor);
+    const cell = await findByTestId('monitorDetailAlertHistoryMessage');
+    expect(cell).toHaveClass('altHistoryMessage');
+    expect(cell).toHaveAttribute('tabindex', '0');
+  });
   it('shows the full message of a recent alert, wrapped instead of truncated', async () => {
     const message =
       'Failed fetching inputs: OpenSearchStatusException[OpenSearch exception [type=index_not_found_exception, reason=no such index [app-logs-2026.11.01]]]';
@@ -523,8 +537,11 @@ describe('MonitorDetailFlyout header and rows', () => {
     const { findByTestId, getByText } = renderFlyout(mockMonitor);
     const cell = await findByTestId('monitorDetailAlertHistoryMessage');
     expect(cell).toHaveTextContent(message);
-    expect(cell).toHaveStyle({ overflowWrap: 'anywhere' });
+    // `.altHistoryMessage` wraps anywhere and caps the height (alerting.scss).
+    expect(cell).toHaveClass('altHistoryMessage');
     expect(cell.closest('.euiTableCellContent--truncateText')).toBeNull();
+    // A short message isn't a scroll box, so it takes no tab stop.
+    expect(cell).not.toHaveAttribute('tabindex');
     // The other columns stay.
     for (const column of ['Time', 'Status', 'Value', 'Message']) {
       expect(getByText(column, { selector: '.euiTableCellContent__text' })).toBeInTheDocument();

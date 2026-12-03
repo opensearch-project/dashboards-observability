@@ -5,7 +5,8 @@
 
 import React from 'react';
 import { render, screen } from '@testing-library/react';
-import { SEVERITY_ICONS, SeverityTag } from '../severity_tag';
+import { SeverityTag } from '../severity_tag';
+import { SEVERITY_ICONS } from '../shared_constants';
 
 describe('SeverityTag', () => {
   it.each(['critical', 'high', 'medium', 'low', 'info'])(

@@ -41,8 +41,9 @@ import {
   canAcknowledgeAlert,
   formatDatasourceType,
   getNativeAlertStateColor,
+  isBreachStatus,
 } from './shared_constants';
-import { EMPTY_VALUE, getNativeAlertStateLabel, isBreachStatus } from './enum_labels';
+import { EMPTY_VALUE, getNativeAlertStateLabel } from './enum_labels';
 import { NativeStatus } from './native_status';
 import { SeverityTag } from './severity_tag';
 import { DatasourceTag } from './datasource_tag';

@@ -58,15 +58,12 @@ import {
   alertStatusSortRank,
   splitStatusFilterKey,
   statusFilterKey,
-} from './shared_constants';
-import {
-  EMPTY_VALUE,
-  getNativeAlertStateLabel,
-  getSeverityLabel,
   isBreachStatus,
-} from './enum_labels';
+  SEVERITY_ICONS,
+} from './shared_constants';
+import { EMPTY_VALUE, getNativeAlertStateLabel, getSeverityLabel } from './enum_labels';
 import { NativeStatus } from './native_status';
-import { SEVERITY_ICONS, SeverityTag } from './severity_tag';
+import { SeverityTag } from './severity_tag';
 import { formatTimestamp } from './time_format';
 import { ALERT_KIND_HEX } from './alert_colors';
 import { INTERNAL_LABEL_KEYS } from './monitors_table/monitors_table_helpers';
@@ -1052,8 +1049,9 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
         sortable: (alert: AlertTableRow) => alertStatusSortRank(getAlertDisplayState(alert)),
         // One status per row in the data source's own word: In alarm,
         // Firing, Active, ... A breach is the red dot. The
-        // `anomaly` row kind and any unmapped state (error, deleted) keep
-        // their word with a neutral gray dot and are never a breach.
+        // `anomaly` row kind and any unmapped state keep their word and are
+        // never a breach: an error has the warning yellow dot, a deleted rule
+        // the neutral gray one.
         render: (_state: string, alert: AlertTableRow) => {
           const state = getAlertDisplayState(alert);
           return (

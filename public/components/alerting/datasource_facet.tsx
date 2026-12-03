@@ -195,6 +195,12 @@ export interface DatasourceFacetCloudWatch {
    * filters' counts.
    */
   countRegions?: (items: Array<{ datasourceId: string }>) => Record<string, number>;
+  /** Error text per selected region whose read failed; the row shows the error indicator. */
+  regionErrors?: Record<string, string>;
+  /** Selected regions whose read failed, shown in `regionErrors` or not; no count on them. */
+  unreadRegions?: string[];
+  /** True while the current tab's items load; the region rows show no count meanwhile. */
+  regionsLoading?: boolean;
   selectedRegions: string[];
   onRegionsChange: (regions: string[]) => void;
   /** Fires when a change would select too many CloudWatch (account, region) datasources. */
@@ -413,7 +419,7 @@ export const DatasourceFacet: React.FC<DatasourceFacetProps> = ({
         id={isCollapsed ? undefined : `facetGroup-${FACET_ID}-region`}
         role={isCollapsed ? undefined : 'region'}
         aria-label={isCollapsed ? undefined : title}
-        style={{ paddingLeft: 4 }}
+        style={isCollapsed ? undefined : { paddingLeft: 4 }}
       >
         {!isCollapsed && (
           <EuiFieldSearch
@@ -605,6 +611,9 @@ export const DatasourceFacet: React.FC<DatasourceFacetProps> = ({
                       onChange={cloudWatch.onRegionsChange}
                       defaultRegion={cloudWatch.defaultRegion}
                       counts={cloudWatch.regionCounts}
+                      errors={cloudWatch.regionErrors}
+                      unread={cloudWatch.unreadRegions}
+                      loading={cloudWatch.regionsLoading}
                       initialVisible={DATASOURCE_FACET_INITIAL_VISIBLE}
                     />
                   </div>

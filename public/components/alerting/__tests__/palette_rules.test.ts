@@ -7,6 +7,7 @@ import { euiPaletteGray } from '@elastic/eui';
 import { euiThemeVars } from '@osd/ui-shared-deps/theme';
 import { SEVERITY_HEX, STATE_HEX, UNKNOWN_HEX } from '../alert_colors';
 import {
+  HEALTH_COLORS,
   STATE_COLORS,
   STATUS_COLORS,
   getCloudWatchStateHealthColor,
@@ -124,6 +125,9 @@ describe('alerting palette rules', () => {
     ]) {
       expect(getRuleStatusColor(status, 'opensearch')).toBe('warning');
     }
+    // A failing monitor's health is not a breach either: the same warning, not red.
+    expect(HEALTH_COLORS.failing).toBe('warning');
+    expect(HEALTH_COLORS.failing).toBe(getRuleStatusColor('Failed', 'opensearch'));
   });
   it('one word, one color: "Inactive" is the same gray for a Prometheus alert and rule', () => {
     expect(getNativeAlertStateColor('prometheus', 'resolved')).toBe(

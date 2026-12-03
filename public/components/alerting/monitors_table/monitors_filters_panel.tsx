@@ -46,13 +46,13 @@ import {
   getRuleStatusColor,
   HEALTH_COLORS,
   ruleStatusSortRank,
+  SEVERITY_ICONS,
   splitStatusFilterKey,
   TYPE_LABELS,
 } from '../shared_constants';
 import { getMonitorStateLabel, getNativeRuleStatusLabel, getSeverityLabel } from '../enum_labels';
 import { collectLabelValues, FilterState } from './monitors_table_filters';
 import { INTERNAL_LABEL_KEYS, SavedSearch } from './monitors_table_helpers';
-import { SEVERITY_ICONS } from '../severity_tag';
 
 // Cap on label-key facets rendered before the user expands the section.
 // Mirrors the Alerts panel.
@@ -162,10 +162,13 @@ export const MonitorsFiltersPanel: React.FC<MonitorsFiltersPanelProps> = ({
   const statusOptions = useMemo(
     () =>
       [...uniqueStatuses].sort((a, b) => {
-        const sa = splitStatusFilterKey(a).status;
-        const sb = splitStatusFilterKey(b).status;
+        const ka = splitStatusFilterKey(a);
+        const kb = splitStatusFilterKey(b);
         // Within a data source: `RULE_STATUS_ORDER`, then by name.
-        return ruleStatusSortRank(sa) - ruleStatusSortRank(sb) || sa.localeCompare(sb);
+        return (
+          ruleStatusSortRank(ka.status, ka.datasourceType) -
+            ruleStatusSortRank(kb.status, kb.datasourceType) || ka.status.localeCompare(kb.status)
+        );
       }),
     [uniqueStatuses]
   );

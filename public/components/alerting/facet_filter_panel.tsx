@@ -90,7 +90,8 @@ export interface FacetGroupConfig {
   /**
    * Fires when the user attempts to add an option while `maxSelected` is already reached.
    * When provided, the inline "Maximum N ..." helper text is suppressed — the consumer
-   * is expected to surface the feedback another way (e.g., a toast with a link to settings).
+   * is expected to surface the feedback another way (e.g., an inline limit message with a link
+   * to settings).
    */
   onCapReached?: () => void;
   /**
@@ -248,7 +249,7 @@ export const FacetFilterGroup: React.FC<FacetFilterGroupProps> = ({
     // Checked items always remain interactive so the user can uncheck to free a slot.
     // When a consumer provided `onCapReached`, the option stays enabled (clickable)
     // and the click fires the callback instead of mutating selection — this lets
-    // the consumer surface the cap feedback as a toast rather than greyed-out rows.
+    // the consumer surface the cap feedback (an inline limit message) rather than greyed-out rows.
     const isDisabled = capReached && !isActive && !onCapReached;
 
     const labelContent = (

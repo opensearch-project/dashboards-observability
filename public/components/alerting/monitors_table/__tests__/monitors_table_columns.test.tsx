@@ -155,10 +155,22 @@ describe('monitors_table_columns Status sort', () => {
       { id: 'r5', datasourceType: 'cloudwatch', status: 'insufficient_data' },
       { id: 'r6', datasourceType: 'prometheus', status: 'active' },
       { id: 'r7', datasourceType: 'opensearch', status: 'Failed' },
+      { id: 'r8', datasourceType: 'opensearch', status: 'active' },
     ] as UnifiedRuleSummary[];
     const sorted = [...rows].sort((a, b) => col.sortable(a) - col.sortable(b)).map((r) => r.id);
-    // Firing, Pending, Insufficient data, OK, Inactive, Disabled, then the rest.
-    expect(sorted).toEqual(['r6', 'r4', 'r5', 'r3', 'r2', 'r1', 'r7']);
+    // Firing, Pending, Insufficient data, OK and Enabled, Inactive, Disabled, then the rest.
+    expect(sorted).toEqual(['r6', 'r4', 'r5', 'r3', 'r8', 'r2', 'r1', 'r7']);
+  });
+  it('sorts an enabled OpenSearch rule (active, not a breach) with OK, not with the breaches', () => {
+    const cols = buildTableColumns({ ...baseParams, visibleColumns: new Set(['status']) });
+    const col = cols.find((c) => c.field === 'status') as {
+      sortable: (r: UnifiedRuleSummary) => number;
+    };
+    const rank = (datasourceType: string, status: string) =>
+      col.sortable({ id: 'r', datasourceType, status } as UnifiedRuleSummary);
+    expect(rank('opensearch', 'active')).toBe(rank('cloudwatch', 'ok'));
+    expect(rank('opensearch', 'active')).toBeGreaterThan(rank('prometheus', 'pending'));
+    expect(rank('prometheus', 'active')).toBeLessThan(rank('prometheus', 'pending'));
   });
   it("sorts a CloudWatch row by its state at the window end when that's shown", () => {
     const cols = buildTableColumns({
