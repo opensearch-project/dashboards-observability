@@ -19,6 +19,7 @@ import {
   adForecasterToUnifiedRuleSummary,
   extractADAnomalyResultIdsFromMonitor,
   osAlertToUnified,
+  osMonitorNotifications,
   osMonitorToUnifiedRuleSummary,
   promAlertToUnified,
   promEpisodeToUnified,
@@ -300,6 +301,82 @@ describe('osAlertToUnified', () => {
 // other OpenSearch monitor — per-query, per-bucket, per-document — is surfaced
 // under a single "Log" type (the old apm/log/metric index-name heuristic was
 // removed because it guessed a data domain rather than the monitor mechanism).
+
+describe('osMonitorNotifications', () => {
+  const action = (name: string, template: string, extra: Record<string, unknown> = {}) => ({
+    id: `a-${name}`,
+    name,
+    destination_id: `channel-${name}`,
+    message_template: { source: template },
+    throttle_enabled: false,
+    ...extra,
+  });
+  it('lists every action of every trigger in order, not only the first', () => {
+    const monitor = {
+      id: 'mon-1',
+      type: 'monitor',
+      monitor_type: 'query_level_monitor',
+      name: 'm',
+      enabled: true,
+      schedule: { period: { interval: 1, unit: 'MINUTES' } },
+      inputs: [],
+      triggers: [
+        {
+          id: 't1',
+          name: 'High errors',
+          severity: '1',
+          condition: { script: { source: 'true', lang: 'painless' } },
+          actions: [
+            action('page', 'Errors at {{ctx.periodEnd}}', {
+              subject_template: { source: 'Errors high' },
+            }),
+            action('chat', 'See {{ctx.monitor.name}}'),
+          ],
+        },
+        {
+          id: 't2',
+          name: 'No data',
+          severity: '3',
+          condition: { script: { source: 'true', lang: 'painless' } },
+          actions: [action('mail', 'No data for {{ctx.monitor.name}}', { destination_id: '' })],
+        },
+      ],
+      last_update_time: 1700000000000,
+    } as unknown as OSMonitor;
+    expect(osMonitorNotifications(monitor)).toEqual([
+      {
+        triggerName: 'High errors',
+        actionName: 'page',
+        destinationId: 'channel-page',
+        subject: 'Errors high',
+        messageTemplate: 'Errors at {{ctx.periodEnd}}',
+      },
+      {
+        triggerName: 'High errors',
+        actionName: 'chat',
+        destinationId: 'channel-chat',
+        subject: undefined,
+        messageTemplate: 'See {{ctx.monitor.name}}',
+      },
+      {
+        triggerName: 'No data',
+        actionName: 'mail',
+        destinationId: undefined,
+        subject: undefined,
+        messageTemplate: 'No data for {{ctx.monitor.name}}',
+      },
+    ]);
+  });
+  it('reads a PPL trigger, and returns none for a monitor without actions', () => {
+    const ppl = {
+      triggers: [{ ppl_trigger: { name: 'Rows', severity: '2', actions: [action('hook', 'x')] } }],
+    } as unknown as OSMonitor;
+    expect(osMonitorNotifications(ppl).map((n) => [n.triggerName, n.actionName])).toEqual([
+      ['Rows', 'hook'],
+    ]);
+    expect(osMonitorNotifications({ triggers: [] } as unknown as OSMonitor)).toEqual([]);
+  });
+});
 
 describe('osMonitorToUnifiedRuleSummary — monitorType derivation', () => {
   function buildMonitor(indices: string[]): OSMonitor {

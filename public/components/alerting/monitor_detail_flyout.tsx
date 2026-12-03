@@ -48,6 +48,7 @@ import {
 import { DeleteModal } from '../common/helpers/delete_modal';
 import { useMonitorDetail } from './hooks/use_monitor_detail';
 import { ConditionPreviewGraph } from './monitor_detail/condition_preview_graph';
+import { RuleNotifications } from './monitor_detail/rule_notifications';
 import { humanizeCondition } from './monitor_detail/humanize_condition';
 import { normalizeDuration } from './utils/duration';
 import { observabilityAlertingID } from '../../../common/constants/shared';
@@ -189,14 +190,21 @@ export const MonitorDetailFlyout: React.FC<MonitorDetailFlyoutProps> = ({
   const alertHistory = detail?.alertHistory ?? [];
   const conditionPreviewData = detail?.conditionPreviewData ?? [];
   const description = detail?.description ?? '';
-  // An OpenSearch rule's first action message template is also its `annotations.summary`. It is
-  // shown in its own "Notification message" section, so the description paragraph is skipped
-  // when it is that same template.
-  const notificationMessage =
-    monitor.datasourceType === 'opensearch'
-      ? (detail?.annotations?.summary ?? monitor.annotations?.summary ?? '')
-      : '';
-  const showDescription = !!description && description !== notificationMessage;
+  // An OpenSearch rule's notifications: every trigger's actions from the detail, or the first
+  // action's template (`annotations.summary`) until the detail loads. They are shown in their
+  // own Notifications section, so the description paragraph is skipped when it is one of
+  // those templates (compared trimmed).
+  const isOpenSearchRule = monitor.datasourceType === 'opensearch';
+  const notifications = (isOpenSearchRule && detail?.notifications) || [];
+  const notificationMessage = isOpenSearchRule
+    ? (detail?.annotations?.summary ?? monitor.annotations?.summary ?? '')
+    : '';
+  const notificationTemplates = new Set(
+    [notificationMessage, ...notifications.map((n) => n.messageTemplate)]
+      .map((t) => t.trim())
+      .filter(Boolean)
+  );
+  const showDescription = !!description && !notificationTemplates.has(description.trim());
   const evaluationInterval = detail?.evaluationInterval ?? monitor.evaluationInterval ?? '—';
   const pendingPeriod = detail?.pendingPeriod ?? monitor.pendingPeriod ?? '—';
 
@@ -903,35 +911,15 @@ export const MonitorDetailFlyout: React.FC<MonitorDetailFlyoutProps> = ({
 
               <EuiSpacer size="m" />
 
-              {/* Notification message: an OpenSearch rule's action message template */}
-              {notificationMessage && (
+              {/* Notifications: an OpenSearch rule's actions, per trigger */}
+              {(notifications.length > 0 || notificationMessage) && (
                 <>
-                  <EuiAccordion
-                    id={`notificationMessage-${monitor.id}`}
-                    data-test-subj="monitorDetailNotificationMessage"
-                    buttonContent={
-                      <strong>
-                        <FormattedMessage
-                          id="observability.alerting.monitorDetailFlyout.notificationMessageHeader"
-                          defaultMessage="Notification message"
-                        />
-                      </strong>
-                    }
-                    initialIsOpen={true}
-                    paddingSize="m"
-                  >
-                    <div className="altWrapAnywhere">
-                      <EuiCodeBlock
-                        fontSize="s"
-                        paddingSize="s"
-                        whiteSpace="pre-wrap"
-                        isCopyable
-                        data-test-subj="monitorDetailNotificationMessageText"
-                      >
-                        {notificationMessage}
-                      </EuiCodeBlock>
-                    </div>
-                  </EuiAccordion>
+                  <RuleNotifications
+                    ruleId={monitor.id}
+                    datasourceId={monitor.datasourceId}
+                    notifications={notifications}
+                    fallbackTemplate={notificationMessage}
+                  />
                   <EuiSpacer size="m" />
                 </>
               )}

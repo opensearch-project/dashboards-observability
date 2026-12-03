@@ -45,6 +45,7 @@ import {
   UnifiedAlertState,
   UnifiedAlertSummary,
   UnifiedCloudWatchMeta,
+  UnifiedRuleNotification,
   UnifiedRuleSummary,
 } from '../../../common/types/alerting';
 
@@ -772,6 +773,27 @@ function isPplTrigger(
   t: OSMonitor['triggers'][number]
 ): t is Extract<OSMonitor['triggers'][number], { ppl_trigger: unknown }> {
   return !!t && typeof t === 'object' && 'ppl_trigger' in t;
+}
+
+/**
+ * Every notification a monitor sends: one entry per action of every trigger, in order. The
+ * summary's `annotations.summary` holds only the first action's template.
+ */
+export function osMonitorNotifications(m: OSMonitor): UnifiedRuleNotification[] {
+  const notifications: UnifiedRuleNotification[] = [];
+  for (const t of m.triggers ?? []) {
+    const body = isPplTrigger(t) ? t.ppl_trigger : t;
+    for (const action of body?.actions ?? []) {
+      notifications.push({
+        triggerName: body.name ?? '',
+        actionName: action.name ?? '',
+        destinationId: action.destination_id || undefined,
+        subject: action.subject_template?.source || undefined,
+        messageTemplate: action.message_template?.source ?? '',
+      });
+    }
+  }
+  return notifications;
 }
 
 export function osMonitorToUnifiedRuleSummary(m: OSMonitor, dsId: string): UnifiedRuleSummary {

@@ -28,9 +28,11 @@ global.ResizeObserver = jest.fn().mockImplementation(() => ({
 // (exercises the structured bucket view), or reject (exercises the
 // detail-unavailable / suppressed-error-banner branches).
 const mockGetRuleDetail = jest.fn();
+const mockGetNotificationConfigs = jest.fn();
 jest.mock('../query_services/alerting_opensearch_service', () => ({
   AlertingOpenSearchService: jest.fn().mockImplementation(() => ({
     getRuleDetail: mockGetRuleDetail,
+    getNotificationConfigs: mockGetNotificationConfigs,
   })),
 }));
 
@@ -559,7 +561,8 @@ describe('MonitorDetailFlyout header and rows', () => {
     } as unknown as UnifiedRule);
     const { findByTestId, getByTestId, getAllByText, getByText } = renderFlyout(monitor);
     const section = await findByTestId('monitorDetailNotificationMessage');
-    expect(section).toHaveTextContent('Notification message');
+    expect(section).toHaveTextContent('Notifications');
+    expect(section).toHaveTextContent('Message template');
     expect(getByTestId('monitorDetailNotificationMessageText')).toHaveTextContent(template);
     expect(getAllByText(template)).toHaveLength(1);
     const conditions = getByText('Conditions & Evaluation');
@@ -567,6 +570,56 @@ describe('MonitorDetailFlyout header and rows', () => {
     const conditionsIndex = sections.findIndex((el) => el.contains(conditions));
     expect(conditionsIndex).toBeGreaterThanOrEqual(0);
     expect(sections.indexOf(section)).toBeGreaterThan(conditionsIndex);
+  });
+  it('lists every trigger and action, with the channel name, subject and template', async () => {
+    mockGetNotificationConfigs.mockResolvedValue({
+      destinations: [{ id: 'channel-1', name: 'On-call channel', type: 'slack' }],
+      totalDestinations: 1,
+      truncated: false,
+    });
+    const monitor = { ...mockMonitor, annotations: { summary: 'First {{ctx.monitor.name}}' } };
+    mockGetRuleDetail.mockResolvedValue({
+      ...monitor,
+      // The server's description is the first template; a trailing newline isn't a new text.
+      description: 'First {{ctx.monitor.name}}\n',
+      notifications: [
+        {
+          triggerName: 'High errors',
+          actionName: 'page',
+          destinationId: 'channel-1',
+          subject: 'Errors high',
+          messageTemplate: 'First {{ctx.monitor.name}}',
+        },
+        {
+          triggerName: 'High errors',
+          actionName: 'chat',
+          destinationId: 'channel-2',
+          messageTemplate: 'Second',
+        },
+        { triggerName: 'No data', actionName: 'mail', messageTemplate: 'Third' },
+      ],
+      alertHistory: [],
+      conditionPreviewData: [],
+    } as unknown as UnifiedRule);
+    const { findAllByTestId, getAllByTestId, findByText, queryByText } = renderFlyout(monitor);
+    const triggers = await findAllByTestId('monitorDetailNotificationTrigger');
+    expect(triggers.map((t) => t.querySelector('h4')?.textContent)).toEqual([
+      'Trigger: High errors',
+      'Trigger: No data',
+    ]);
+    const actions = getAllByTestId('monitorDetailNotificationAction');
+    expect(actions).toHaveLength(3);
+    expect(actions[0]).toHaveTextContent('page');
+    expect(actions[0]).toHaveTextContent('Errors high');
+    // The channel by name once the channel list loads; an unknown one by its id.
+    expect(await findByText('On-call channel')).toBeInTheDocument();
+    expect(actions[1]).toHaveTextContent('channel-2');
+    expect(actions[2]).not.toHaveTextContent('Channel');
+    expect(
+      getAllByTestId('monitorDetailNotificationMessageText').map((el) => el.textContent)
+    ).toEqual(['First {{ctx.monitor.name}}', 'Second', 'Third']);
+    // The description equals the first template once trimmed, so it isn't shown twice.
+    expect(queryByText('First {{ctx.monitor.name}}', { selector: 'p' })).toBeNull();
   });
   it('keeps the generated description of an OpenSearch rule with no action', async () => {
     const description = 'Bucket aggregation monitor targeting logs-*';
