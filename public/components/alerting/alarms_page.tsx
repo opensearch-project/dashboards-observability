@@ -86,6 +86,8 @@ import { isAdResourceRunning, isDetectorRule, isForecasterRule } from './shared_
 import './alerting.scss';
 import type { OpenSearchFormState } from './create_monitor/create_monitor_types';
 import {
+  countCloudWatchItemsByRegion,
+  cloudWatchRegionIssues,
   extractPplValidationError,
   extractServerErrorMessage,
   extractServerErrorStatus,
@@ -393,6 +395,28 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
     maxDatasources,
   });
 
+  // The Data source filter's limit message: shown inline under the filter's search when a
+  // selection is refused, and cleared by the next selection change (a click, a region change
+  // or a deep link).
+  // Each refusal gets a new `seq`, used as the key of the rendered message, so a repeated
+  // refusal replaces the text in the filter's live region and is announced again.
+  const [datasourceLimit, setDatasourceLimit] = useState<{
+    message: React.ReactNode;
+    seq: number;
+  }>();
+  const setDatasourceLimitMessage = useCallback((message: React.ReactNode | undefined) => {
+    setDatasourceLimit((prev) =>
+      message === undefined ? undefined : { message, seq: (prev?.seq ?? 0) + 1 }
+    );
+  }, []);
+  const datasourceLimitMessage = useMemo(
+    () =>
+      datasourceLimit ? (
+        <React.Fragment key={datasourceLimit.seq}>{datasourceLimit.message}</React.Fragment>
+      ) : undefined,
+    [datasourceLimit]
+  );
+
   // Apply the deep-link `ds` once the datasource list is hydrated so the
   // landing tab actually has rows to show. Without this, a deep-link from
   // SLO detail (BUG-12) or the alert-detail flyout (BUG-14) lands on
@@ -420,6 +444,8 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
     setSelectedDsIds((prev) =>
       prev.includes(dsId) ? prev : clampToDatasourceCap([...prev, dsId], maxDatasources)
     );
+    // The selection changed, so a refusal shown before no longer applies.
+    setDatasourceLimitMessage(undefined);
   }, [
     deepLink.ds,
     deepLink.seq,
@@ -427,6 +453,7 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
     datasourcesLoading,
     cloudWatchLoading,
     setSelectedDsIds,
+    setDatasourceLimitMessage,
     maxDatasources,
   ]);
 
@@ -849,11 +876,14 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
     ? (selectedMonitorLookup ?? 'unknown')
     : listedRuleStatus;
 
-  // Fires when a user tries to select past `maxDatasources`. Pops a warning
-  // toast whose "settings" link opens Advanced Settings showing only the
-  // max-datasources setting. Uses the core toasts API directly (not the shared
-  // `useToast` wrapper) because the wrapper only accepts plain strings, and we
-  // need a React body to render the link.
+  // The "A CloudWatch account counts once" sentence applies only when CloudWatch sources exist.
+  const hasCloudWatchDatasource = useMemo(
+    () => datasources.some((ds) => ds.type === 'cloudwatch'),
+    [datasources]
+  );
+
+  // Fires when a user tries to select past `maxDatasources`. The message's "settings" link
+  // opens Advanced Settings showing only the max-datasources setting.
   //
   // The link is a plain same-tab href (a full page load, like the
   // `window.location.assign` workaround in trace_analytics
@@ -862,9 +892,7 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
   // includes the workspace prefix (`/w/<id>`), so the link stays in the
   // current workspace.
   const handleDatasourceCapReached = useCallback(() => {
-    const toasts = coreRefs.toasts;
     const http = coreRefs.http;
-    if (!toasts) return;
     // Advanced Settings' `/:query` route pre-fills its search bar, so the page
     // lists only the matching setting. A `#<key>-group` hash doesn't work: the
     // page looks for the row once while it still shows its loading spinner and
@@ -874,29 +902,32 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
     const settingsHref = `${
       http?.basePath.get() ?? ''
     }/app/settings/${ALERT_MANAGER_MAX_DATASOURCES_SETTING.toLowerCase()}`;
-    toasts.addWarning({
-      title: i18n.translate('observability.alerting.alarmsPage.maxDatasourcesToast.title', {
-        defaultMessage: 'Maximum {maxDatasources} datasources can be selected',
-        values: { maxDatasources },
-      }),
-      text: toMountPoint(
-        <FormattedMessage
-          id="observability.alerting.alarmsPage.maxDatasourcesToast.text"
-          defaultMessage="The limit is {max} datasources. Clear one to add another, or change it in {settingsLink}."
-          values={{
-            max: maxDatasources,
-            settingsLink: (
-              <EuiLink href={settingsHref} data-test-subj="alertManagerMaxDatasourcesSettingsLink">
-                {i18n.translate('observability.alerting.alarmsPage.maxDatasourcesToast.settings', {
-                  defaultMessage: 'settings',
-                })}
-              </EuiLink>
-            ),
-          }}
-        />
+    const values = {
+      max: maxDatasources,
+      settingsLink: (
+        <EuiLink href={settingsHref} data-test-subj="alertManagerMaxDatasourcesSettingsLink">
+          {i18n.translate('observability.alerting.alarmsPage.datasourceLimitMessage.settingsLink', {
+            defaultMessage: 'settings',
+          })}
+        </EuiLink>
       ),
-    });
-  }, [maxDatasources]);
+    };
+    setDatasourceLimitMessage(
+      hasCloudWatchDatasource ? (
+        <FormattedMessage
+          id="observability.alerting.alarmsPage.datasourceLimitMessageWithCloudWatch"
+          defaultMessage="You can select up to {max} data sources. A CloudWatch account counts once, whatever the regions. Clear one to add another, or change the limit in {settingsLink}."
+          values={values}
+        />
+      ) : (
+        <FormattedMessage
+          id="observability.alerting.alarmsPage.datasourceLimitMessage"
+          defaultMessage="You can select up to {max} data sources. Clear one to add another, or change the limit in {settingsLink}."
+          values={values}
+        />
+      )
+    );
+  }, [maxDatasources, hasCloudWatchDatasource, setDatasourceLimitMessage]);
 
   // ---- Breadcrumbs ----
 
@@ -933,28 +964,26 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
   const handleDatasourceChange = useCallback(
     (ids: string[]) => {
       setSelectedDsIds(ids);
+      setDatasourceLimitMessage(undefined);
       setDeletedRuleIds(new Set());
       // Drop pending rows whose datasource is no longer selected (but keep the
       // rest — this is a scope change, not a blanket clear).
       dropPendingOutsideDsIds(ids);
     },
-    [setSelectedDsIds, dropPendingOutsideDsIds]
+    [setSelectedDsIds, setDatasourceLimitMessage, dropPendingOutsideDsIds]
   );
 
   // Fires when a change would select more CloudWatch (account, region) datasources than one
   // request reads (the cap counts accounts, so this bounds the AWS calls instead).
   const handleCloudWatchPairCapReached = useCallback(() => {
-    coreRefs.toasts?.addWarning({
-      title: i18n.translate('observability.alerting.cloudwatch.pairCapToast.title', {
-        defaultMessage: 'Too many CloudWatch account and region combinations',
-      }),
-      text: i18n.translate('observability.alerting.cloudwatch.pairCapToast.text', {
+    setDatasourceLimitMessage(
+      i18n.translate('observability.alerting.cloudwatch.pairLimitMessage', {
         defaultMessage:
-          'CloudWatch is limited to {max} account and region combinations. Clear an account or a region to add another.',
+          'You can select up to {max} account and region pairs for CloudWatch. Clear one to add another.',
         values: { max: ALERT_MANAGER_MAX_CLOUDWATCH_PAIRS },
-      }),
-    });
-  }, []);
+      })
+    );
+  }, [setDatasourceLimitMessage]);
 
   // A region change adds or drops the matching CloudWatch datasources in the selection: an added
   // region is selected for every account scope that already has one selected. A change past the
@@ -979,12 +1008,14 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
         return;
       }
       onCloudWatchRegionsChange(nextRegions);
+      setDatasourceLimitMessage(undefined);
       const changed =
         change.selectedDsIds.length !== selectedDsIds.length ||
         change.selectedDsIds.some((id, i) => id !== selectedDsIds[i]);
       if (changed) handleDatasourceChange(change.selectedDsIds);
     },
     [
+      setDatasourceLimitMessage,
       cloudWatchTargets,
       cloudWatchRegions,
       onCloudWatchRegionsChange,
@@ -1022,6 +1053,7 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
     return cloudWatchTargets
       ? {
           regions: cloudWatchTargets.regions,
+          defaultRegion: cloudWatchTargets.defaultRegion,
           selectedRegions: cloudWatchRegions ?? [],
           onRegionsChange: handleCloudWatchRegionsChange,
           onPairCapReached: handleCloudWatchPairCapReached,
@@ -1037,6 +1069,19 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
     handleCloudWatchPairCapReached,
   ]);
 
+  // Each tab counts its own search-matched rows per CloudWatch region with `countRegions`, so
+  // the region counts follow the search like the Status and Severity counts.
+  const cloudWatchFacetWithCounts = useMemo(
+    () =>
+      cloudWatchFacet && cloudWatchFacet.regions.length > 1
+        ? {
+            ...cloudWatchFacet,
+            countRegions: (items: Array<{ datasourceId: string }>) =>
+              countCloudWatchItemsByRegion(items, datasources, cloudWatchTargets),
+          }
+        : cloudWatchFacet,
+    [cloudWatchFacet, datasources, cloudWatchTargets]
+  );
   // ---- Handlers ----
 
   const handleAcknowledgeAlert = async (alertId: string) => {
@@ -1944,7 +1989,8 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
             onRefresh={handleRefreshTime}
             datasourceErrorMap={datasourceErrorMapByName}
             unreachableDatasources={unreachableSelection}
-            cloudWatch={cloudWatchFacet}
+            cloudWatch={alertsCloudWatchFacet}
+            datasourceLimitMessage={datasourceLimitMessage}
             initialSearchQuery={linkedSearchFor('alerts')}
             initialSearchQueryKey={deepLink.seq}
             onInitialSearchQueryEdited={handleLinkedSearchEdited}
@@ -1986,7 +2032,8 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
           onDatasourceCapReached={handleDatasourceCapReached}
           datasourceErrorMap={datasourceErrorMapByName}
           unreachableDatasources={unreachableSelection}
-          cloudWatch={cloudWatchFacet}
+          cloudWatch={rulesCloudWatchFacet}
+          datasourceLimitMessage={datasourceLimitMessage}
           initialSearchQuery={linkedSearchFor('rules')}
           initialSearchQueryKey={deepLink.seq}
           onInitialSearchQueryEdited={handleLinkedSearchEdited}
@@ -2148,6 +2195,41 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
     return issues.map((i) => ({ name: i!.datasourceName, error: datasourceIssueText(i!) }));
   }, [selectedDsIds, datasourceIssues, datasourceIssueText]);
 
+  // The Regions rows of each tab: a region whose read failed shows the error indicator (or, for
+  // missing permissions, stays quiet) and no count, and no row shows a count while the tab's
+  // items load, so "(0)" only ever means "nothing there".
+  const cloudWatchRegionState = useMemo(
+    () =>
+      cloudWatchRegionIssues(
+        selectedDsIds,
+        datasources,
+        cloudWatchTargets,
+        datasourceIssues,
+        datasourceIssueText
+      ),
+    [selectedDsIds, datasources, cloudWatchTargets, datasourceIssues, datasourceIssueText]
+  );
+  const cloudWatchFacetFor = useCallback(
+    (regionsLoading: boolean): DatasourceFacetCloudWatch | undefined =>
+      cloudWatchFacetWithCounts?.countRegions
+        ? {
+            ...cloudWatchFacetWithCounts,
+            regionErrors: cloudWatchRegionState.errors,
+            unreadRegions: cloudWatchRegionState.unread,
+            regionsLoading,
+          }
+        : cloudWatchFacetWithCounts,
+    [cloudWatchFacetWithCounts, cloudWatchRegionState]
+  );
+  const alertsCloudWatchFacet = useMemo(
+    () => cloudWatchFacetFor(alertsLoading),
+    [cloudWatchFacetFor, alertsLoading]
+  );
+  const rulesCloudWatchFacet = useMemo(
+    () => cloudWatchFacetFor(dataLoading),
+    [cloudWatchFacetFor, dataLoading]
+  );
+
   // Fire toasts on transitions for the fetch errors, the missing alerting
   // plugin, result truncation and the Prometheus legacy fallback.
   // Per-datasource connection failures raise no toast. See the hook for the
@@ -2294,7 +2376,11 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
         />
       )}
       {selectedAlert && selectedAlert.alertKind !== 'anomaly' && selectedAlert.cloudWatch && (
-        <CloudWatchAlarmDetailFlyout rule={selectedAlert} onClose={() => setSelectedAlert(null)} />
+        <CloudWatchAlarmDetailFlyout
+          rule={selectedAlert}
+          datasource={datasources.find((d) => d.id === selectedAlert.datasourceId)}
+          onClose={() => setSelectedAlert(null)}
+        />
       )}
       {selectedAlert && selectedAlert.alertKind !== 'anomaly' && !selectedAlert.cloudWatch && (
         <AlertDetailFlyout

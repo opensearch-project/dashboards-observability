@@ -54,6 +54,7 @@ import type {
   CloudWatchMetricPreview,
   CloudWatchRelationshipGraph,
   CloudWatchRelationshipNode,
+  Datasource,
   MonitorType,
   UnifiedCloudWatchMeta,
   UnifiedAlertSeverity,
@@ -64,18 +65,15 @@ import { useCloudWatchAlarmDetail } from './hooks/use_cloudwatch_alarm_detail';
 import { AlertingOpenSearchService } from './query_services/alerting_opensearch_service';
 import {
   CLOUDWATCH_STATE_TO_UNIFIED,
-  SEVERITY_COLORS,
-  getCloudWatchStateBadgeColor,
   getCloudWatchStateHealthColor,
+  isBreachStatus,
 } from './shared_constants';
 import { getStateHex } from './alert_colors';
 import { formatTimestamp, localizeTimestampsInText } from './time_format';
-import {
-  getCloudWatchStateLabel,
-  getMonitorStateLabel,
-  getSeverityLabel,
-  getStateLabel,
-} from './enum_labels';
+import { getCloudWatchStateLabel } from './enum_labels';
+import { NativeStatus } from './native_status';
+import { SeverityTag } from './severity_tag';
+import { DatasourceTag, datasourceTagParts } from './datasource_tag';
 import {
   AlarmTimeWindow,
   defaultAlarmTimeWindow,
@@ -104,6 +102,8 @@ export interface CloudWatchAlarmFlyoutRow {
 
 export interface CloudWatchAlarmDetailFlyoutProps {
   rule: CloudWatchAlarmFlyoutRow;
+  /** The alarm's data source, when it is listed: the header's Data source tag names it. */
+  datasource?: Datasource;
   onClose: () => void;
   /**
    * The window that scopes the state timeline, metric preview and state history (the Rules
@@ -614,6 +614,7 @@ const SectionTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => 
 
 export const CloudWatchAlarmDetailFlyout: React.FC<CloudWatchAlarmDetailFlyoutProps> = ({
   rule,
+  datasource,
   onClose,
   timeRange,
 }) => {
@@ -671,55 +672,29 @@ export const CloudWatchAlarmDetailFlyout: React.FC<CloudWatchAlarmDetailFlyoutPr
     (current.monitorType === 'composite' ? 'composite' : 'metric');
   const state = detail?.alarm.stateValue || current.cloudWatch?.state;
   const cw = { accountId: detail?.alarm.accountId, region: detail?.alarm.region };
+  const tagCloudWatch = {
+    accountId: cw.accountId ?? current.cloudWatch?.accountId,
+    region: cw.region ?? current.cloudWatch?.region,
+  };
+  // The Data source tag shows the region on its second line. The account line below it stays
+  // only when the tag's text doesn't already show the account id (a named cross-account scope).
+  const tagLabel = datasourceTagParts({
+    ds: datasource,
+    cloudWatch: tagCloudWatch,
+    datasourceType: 'cloudwatch',
+  }).label;
+  const headerAccount = cw.accountId && !tagLabel.includes(cw.accountId) ? cw.accountId : undefined;
 
-  const headerState = (
-    <EuiText size="s">
-      <EuiFlexGroup gutterSize="l" responsive={false} wrap alignItems="center">
-        <EuiFlexItem grow={false}>
-          <EuiTextColor color="subdued">
-            {i18n.translate('observability.alerting.cloudwatch.stateLabel', {
-              defaultMessage: 'CloudWatch state',
-            })}
-          </EuiTextColor>{' '}
-          {state ? (
-            <EuiBadge color={getCloudWatchStateBadgeColor(state)}>
-              {getCloudWatchStateLabel(state)}
-            </EuiBadge>
-          ) : (
-            '—'
-          )}
-        </EuiFlexItem>
-        {cw?.accountId && (
-          <EuiFlexItem grow={false}>
-            <EuiTextColor color="subdued">
-              {i18n.translate('observability.alerting.cloudwatch.accountLabel', {
-                defaultMessage: 'Account',
-              })}
-            </EuiTextColor>{' '}
-            {cw.accountId}
-          </EuiFlexItem>
-        )}
-        {cw?.region && (
-          <EuiFlexItem grow={false}>
-            <EuiTextColor color="subdued">
-              {i18n.translate('observability.alerting.cloudwatch.regionLabel', {
-                defaultMessage: 'Region',
-              })}
-            </EuiTextColor>{' '}
-            {cw.region}
-          </EuiFlexItem>
-        )}
-        <EuiFlexItem grow={false}>
-          <EuiTextColor color="subdued">
-            {i18n.translate('observability.alerting.cloudwatch.sourceLabel', {
-              defaultMessage: 'Source',
-            })}
-          </EuiTextColor>{' '}
-          CloudWatch
-        </EuiFlexItem>
-      </EuiFlexGroup>
+  const headerState = headerAccount ? (
+    <EuiText size="s" data-test-subj="cwAlarmHeaderAccount">
+      <EuiTextColor color="subdued">
+        {i18n.translate('observability.alerting.cloudwatch.accountLabel', {
+          defaultMessage: 'Account',
+        })}
+      </EuiTextColor>{' '}
+      {headerAccount}
     </EuiText>
-  );
+  ) : null;
 
   return (
     <EuiFlyout onClose={onClose} size="m" aria-labelledby="cwAlarmFlyoutTitle" ownFocus>
@@ -744,42 +719,51 @@ export const CloudWatchAlarmDetailFlyout: React.FC<CloudWatchAlarmDetailFlyoutPr
             <EuiSpacer size="xs" />
           </>
         )}
-        <EuiFlexGroup justifyContent="spaceBetween" alignItems="flexStart" gutterSize="s">
-          <EuiFlexItem>
-            <EuiTitle size="m">
-              {/* Alarm names can be 255 chars with no spaces — force wrapping
-                  so the title never overflows the flyout header. */}
-              <h2 id="cwAlarmFlyoutTitle" style={{ overflowWrap: 'anywhere' }}>
-                {displayName}
-              </h2>
-            </EuiTitle>
-          </EuiFlexItem>
+        <EuiTitle size="m">
+          {/* Alarm names can be 255 chars with no spaces — force wrapping
+              so the title never overflows the flyout header. */}
+          <h2 id="cwAlarmFlyoutTitle" style={{ overflowWrap: 'anywhere' }}>
+            {displayName}
+          </h2>
+        </EuiTitle>
+        <EuiSpacer size="s" />
+        {/* One status in CloudWatch's own word (In alarm is the red dot), then severity
+            and the data source, in the table's order and style. */}
+        <EuiFlexGroup
+          gutterSize="s"
+          alignItems="flexStart"
+          responsive={false}
+          wrap
+          data-test-subj="cwAlarmHeaderTags"
+        >
+          {state && (
+            <EuiFlexItem grow={false}>
+              <NativeStatus
+                label={getCloudWatchStateLabel(state)}
+                color={getCloudWatchStateHealthColor(state)}
+                breached={isBreachStatus('alert', 'cloudwatch', CLOUDWATCH_STATE_TO_UNIFIED[state])}
+                data-test-subj="cwAlarmStatus"
+              />
+            </EuiFlexItem>
+          )}
           <EuiFlexItem grow={false}>
-            <EuiFlexGroup gutterSize="xs" responsive={false} wrap>
-              {state && (
-                <EuiFlexItem grow={false}>
-                  <EuiHealth color={getCloudWatchStateHealthColor(state)}>
-                    {state === 'ALARM'
-                      ? getStateLabel('active')
-                      : state === 'INSUFFICIENT_DATA'
-                        ? getStateLabel('insufficient_data')
-                        : getMonitorStateLabel('ok')}
-                  </EuiHealth>
-                </EuiFlexItem>
-              )}
-              <EuiFlexItem grow={false}>
-                <EuiBadge color={SEVERITY_COLORS[severity] || 'default'}>
-                  {getSeverityLabel(severity)}
-                </EuiBadge>
-              </EuiFlexItem>
-              <EuiFlexItem grow={false}>
-                <AlarmTypeBadge alarmType={alarmType} />
-              </EuiFlexItem>
-            </EuiFlexGroup>
+            <SeverityTag severity={severity} data-test-subj="cwAlarmSeverity" />
+          </EuiFlexItem>
+          <EuiFlexItem grow={false} style={{ minWidth: 0 }}>
+            <DatasourceTag
+              ds={datasource}
+              cloudWatch={tagCloudWatch}
+              datasourceType="cloudwatch"
+              data-test-subj="cwAlarmDatasource"
+            />
           </EuiFlexItem>
         </EuiFlexGroup>
-        <EuiSpacer size="s" />
-        {headerState}
+        {headerState && (
+          <>
+            <EuiSpacer size="s" />
+            {headerState}
+          </>
+        )}
       </EuiFlyoutHeader>
 
       <EuiFlyoutBody>

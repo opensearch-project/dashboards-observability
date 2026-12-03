@@ -7,8 +7,10 @@
  * The Datasource facet of the Alerts and Rules tabs, grouped by type (OpenSearch, Prometheus,
  * CloudWatch), each group headed by its type icon. An entry is one source: an OpenSearch
  * cluster, a Prometheus workspace, or a CloudWatch account scope. A CloudWatch account stands
- * for its (account, region) datasources in the selected regions; the group's "Regions" control
- * (shown once an account is checked) picks those regions for every checked account.
+ * for its (account, region) datasources in the selected regions; the group's "Regions" checkboxes
+ * (shown once an account is checked) pick those regions for every checked account. When the
+ * group has cross-account entries, the accounts sit under "This account" and "Cross-account"
+ * sub-headings.
  *
  * Within each group, checked entries come first and the first
  * `DATASOURCE_FACET_INITIAL_VISIBLE` entries show, with a "+N more" toggle; a search shows every
@@ -18,6 +20,7 @@ import React, { useMemo, useState } from 'react';
 import {
   EuiBadge,
   EuiButtonEmpty,
+  EuiCallOut,
   EuiCheckbox,
   EuiFieldSearch,
   EuiFlexGroup,
@@ -182,6 +185,22 @@ function entryError(
 export interface DatasourceFacetCloudWatch {
   /** The regions the source offers. */
   regions: Array<{ id: string; name: string }>;
+  /** The home region: listed first in the Regions section and marked "This region". */
+  defaultRegion?: string;
+  /** Items of the current tab per region id, shown on each region row when given. */
+  regionCounts?: Record<string, number>;
+  /**
+   * Counts a tab's items per region. Each tab calls it on its search-matched rows and passes
+   * the result as `regionCounts`, so the region counts follow the search like the other
+   * filters' counts.
+   */
+  countRegions?: (items: Array<{ datasourceId: string }>) => Record<string, number>;
+  /** Error text per selected region whose read failed; the row shows the error indicator. */
+  regionErrors?: Record<string, string>;
+  /** Selected regions whose read failed, shown in `regionErrors` or not; no count on them. */
+  unreadRegions?: string[];
+  /** True while the current tab's items load; the region rows show no count meanwhile. */
+  regionsLoading?: boolean;
   selectedRegions: string[];
   onRegionsChange: (regions: string[]) => void;
   /** Fires when a change would select too many CloudWatch (account, region) datasources. */
@@ -202,6 +221,12 @@ export interface DatasourceFacetProps {
   /** Per-datasource error text keyed by datasource name. */
   errorMap?: Record<string, string>;
   cloudWatch?: DatasourceFacetCloudWatch;
+  /**
+   * Why the last selection was refused (a limit); shown under the facet's search as a warning
+   * callout, in a live region that stays mounted. Give a repeated refusal a new React key so
+   * the same text is announced again.
+   */
+  limitMessage?: React.ReactNode;
   searchAriaLabel?: string;
   isCollapsed: boolean;
   onToggleCollapse: (id: string) => void;
@@ -215,6 +240,7 @@ export const DatasourceFacet: React.FC<DatasourceFacetProps> = ({
   onCapReached,
   errorMap,
   cloudWatch,
+  limitMessage,
   searchAriaLabel,
   isCollapsed,
   onToggleCollapse,
@@ -223,7 +249,7 @@ export const DatasourceFacet: React.FC<DatasourceFacetProps> = ({
   const [expandedTypes, setExpandedTypes] = useState<Set<DatasourceType>>(() => new Set());
   const cloudWatchIconType = useCloudWatchIconType();
   const title = i18n.translate('observability.alerting.datasourceFacet.title', {
-    defaultMessage: 'Datasource',
+    defaultMessage: 'Data source',
   });
 
   const entries = useMemo(() => buildDatasourceFacetEntries(datasources), [datasources]);
@@ -280,6 +306,65 @@ export const DatasourceFacet: React.FC<DatasourceFacetProps> = ({
     );
   };
 
+  const renderSubHeading = (text: string, testSubj: string, id: string) => (
+    <EuiText
+      size="xs"
+      color="subdued"
+      style={{ marginTop: 2, marginBottom: 2 }}
+      data-test-subj={testSubj}
+    >
+      <span id={id}>{text}</span>
+    </EuiText>
+  );
+  const ownHeadingId = `${FACET_ID}-cloudwatch-ownHeading`;
+  const crossHeadingId = `${FACET_ID}-cloudwatch-crossHeading`;
+  // The CloudWatch accounts, under "This account" (the caller's own scope) and "Cross-account"
+  // (connection scopes) once any cross-account entry shows; a section without entries is left out.
+  const renderCloudWatchAccounts = (shown: DatasourceFacetEntry[]) => {
+    const isOwn = (e: DatasourceFacetEntry) => e.datasources[0]?.cloudWatchScope === undefined;
+    const own = shown.filter(isOwn);
+    const cross = shown.filter((e) => !isOwn(e));
+    if (cross.length === 0) return <div style={{ paddingLeft: 4 }}>{own.map(renderEntry)}</div>;
+    return (
+      <div style={{ paddingLeft: 4 }}>
+        {own.length > 0 && (
+          <>
+            {renderSubHeading(
+              i18n.translate('observability.alerting.cloudwatch.accountsSection.own', {
+                defaultMessage: 'This account',
+              }),
+              'datasourceFacet-cloudwatch-ownHeading',
+              ownHeadingId
+            )}
+            {/* Named by its heading, so each checkbox is heard with "This account". */}
+            <div
+              role="group"
+              aria-labelledby={ownHeadingId}
+              data-test-subj="datasourceFacet-cloudwatch-ownGroup"
+              style={{ paddingLeft: 8 }}
+            >
+              {own.map(renderEntry)}
+            </div>
+          </>
+        )}
+        {renderSubHeading(
+          i18n.translate('observability.alerting.cloudwatch.accountsSection.crossAccount', {
+            defaultMessage: 'Cross-account',
+          }),
+          'datasourceFacet-cloudwatch-crossHeading',
+          crossHeadingId
+        )}
+        <div
+          role="group"
+          aria-labelledby={crossHeadingId}
+          data-test-subj="datasourceFacet-cloudwatch-crossGroup"
+          style={{ paddingLeft: 8 }}
+        >
+          {cross.map(renderEntry)}
+        </div>
+      </div>
+    );
+  };
   return (
     <div style={{ marginBottom: 12 }} data-test-subj={`facetGroup-${FACET_ID}`}>
       <EuiFlexGroup
@@ -328,20 +413,22 @@ export const DatasourceFacet: React.FC<DatasourceFacetProps> = ({
           </EuiFlexItem>
         )}
       </EuiFlexGroup>
-      {!isCollapsed && (
-        <div
-          id={`facetGroup-${FACET_ID}-region`}
-          role="region"
-          aria-label={title}
-          style={{ paddingLeft: 4 }}
-        >
+      {/* The body stays mounted while collapsed, as a plain div, so the limit message's live
+          region below the search is never unmounted and re-mounted with its text. */}
+      <div
+        id={isCollapsed ? undefined : `facetGroup-${FACET_ID}-region`}
+        role={isCollapsed ? undefined : 'region'}
+        aria-label={isCollapsed ? undefined : title}
+        style={isCollapsed ? undefined : { paddingLeft: 4 }}
+      >
+        {!isCollapsed && (
           <EuiFieldSearch
             compressed
             fullWidth
             placeholder={i18n.translate(
               'observability.alerting.datasourceFacet.searchPlaceholder',
               {
-                defaultMessage: 'Search datasource',
+                defaultMessage: 'Search data sources',
               }
             )}
             value={searchTerm}
@@ -349,13 +436,33 @@ export const DatasourceFacet: React.FC<DatasourceFacetProps> = ({
             aria-label={
               searchAriaLabel ||
               i18n.translate('observability.alerting.datasourceFacet.searchAriaLabel', {
-                defaultMessage: 'Search datasources',
+                defaultMessage: 'Search data sources',
               })
             }
             data-test-subj={`facetGroup-${FACET_ID}-search`}
           />
-          <EuiSpacer size="xs" />
-          {DATASOURCE_TYPE_ORDER.map((type) => {
+        )}
+        {/* Right under the search, near the checkbox that was refused, as a warning callout so
+            it isn't missed. The `role="status"` container is always mounted; only its content
+            changes, so screen readers announce each message. */}
+        <div role="status" data-test-subj="datasourceFacetLimitStatus">
+          {!isCollapsed && limitMessage && (
+            <EuiCallOut
+              size="s"
+              color="warning"
+              iconType="alert"
+              data-test-subj="datasourceFacetLimitMessage"
+              style={{ marginTop: 4 }}
+            >
+              {/* A plain span: a ReactNode passed straight into an EUI text component trips the
+                  plugin's and the host's differing @types/react. */}
+              <span style={{ fontSize: 12, lineHeight: '16px' }}>{limitMessage}</span>
+            </EuiCallOut>
+          )}
+        </div>
+        {!isCollapsed && <EuiSpacer size="xs" />}
+        {!isCollapsed &&
+          DATASOURCE_TYPE_ORDER.map((type) => {
             const matching = visible.filter((e) => e.type === type);
             // Checked first, keeping the order within the checked and unchecked parts.
             const ordered = [
@@ -403,7 +510,11 @@ export const DatasourceFacet: React.FC<DatasourceFacetProps> = ({
                     </EuiText>
                   </EuiFlexItem>
                 </EuiFlexGroup>
-                <div style={{ paddingLeft: 4 }}>{ofType.map(renderEntry)}</div>
+                {type === 'cloudwatch' ? (
+                  renderCloudWatchAccounts(ofType)
+                ) : (
+                  <div style={{ paddingLeft: 4 }}>{ofType.map(renderEntry)}</div>
+                )}
                 {showLoading && (
                   <EuiFlexGroup
                     gutterSize="xs"
@@ -498,14 +609,19 @@ export const DatasourceFacet: React.FC<DatasourceFacetProps> = ({
                       regions={cloudWatch.regions}
                       selected={cloudWatch.selectedRegions}
                       onChange={cloudWatch.onRegionsChange}
+                      defaultRegion={cloudWatch.defaultRegion}
+                      counts={cloudWatch.regionCounts}
+                      errors={cloudWatch.regionErrors}
+                      unread={cloudWatch.unreadRegions}
+                      loading={cloudWatch.regionsLoading}
+                      initialVisible={DATASOURCE_FACET_INITIAL_VISIBLE}
                     />
                   </div>
                 )}
               </div>
             );
           })}
-        </div>
-      )}
+      </div>
     </div>
   );
 };

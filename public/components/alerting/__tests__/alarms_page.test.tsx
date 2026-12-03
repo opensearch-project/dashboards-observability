@@ -1531,18 +1531,106 @@ describe('AlarmsPage CloudWatch regions', () => {
     refs.cloudwatchEnabled = undefined;
   });
 
-  it('passes the CloudWatch regions to both tabs', async () => {
-    await renderPage();
-    const cw = lastProps(mockDashboard).cloudWatch;
-    expect(cw).toEqual(
-      expect.objectContaining({ regions: targets.regions, selectedRegions: ['us-east-1'] })
+  it('passes the CloudWatch regions to both tabs, with a per-region counter for their rows', async () => {
+    const alert = (id: string, datasourceId: string) => ({
+      id,
+      datasourceId,
+      datasourceType: datasourceId === 'os-1' ? 'opensearch' : 'cloudwatch',
+      name: id,
+      state: 'active',
+      severity: 'high',
+      message: '',
+      startTime: '2026-01-01T00:00:00Z',
+      lastUpdated: '2026-01-01T00:00:00Z',
+      labels: {},
+      annotations: {},
+    });
+    mockUseAlerts.mockReturnValue({
+      ...emptyHookResult,
+      data: {
+        results: [
+          alert('a1', 'cloudwatch'),
+          alert('a2', 'cloudwatch'),
+          alert('a3', 'cloudwatch_eu-west-1'),
+          alert('a4', 'os-1'),
+        ],
+        datasourceStatus: [],
+        totalDatasources: 3,
+        completedDatasources: 3,
+        fetchedAt: '2026-01-01T00:00:00Z',
+      },
+    });
+    mockUseRulesData.mockReturnValue({
+      ...emptyRulesHookResult,
+      rules: [
+        { id: 'r1', name: 'Rule one', datasourceId: 'cloudwatch_eu-west-1' },
+        { id: 'r2', name: 'Rule two', datasourceId: 'os-1' },
+      ] as unknown as never,
+    });
+    await renderPage({ cloudWatchRegions: ['us-east-1', 'eu-west-1'] });
+    expect(lastProps(mockDashboard).cloudWatch).toEqual(
+      expect.objectContaining({
+        regions: targets.regions,
+        defaultRegion: 'us-east-1',
+        selectedRegions: ['us-east-1', 'eu-west-1'],
+      })
     );
+    // Each tab counts its own (search-matched) rows; the OpenSearch alert counts in no region.
+    const dashboard = lastProps(mockDashboard);
+    expect(dashboard.cloudWatch.countRegions(dashboard.alerts)).toEqual({
+      'us-east-1': 2,
+      'eu-west-1': 1,
+    });
     await act(async () => {
       fireEvent.click(screen.getByTestId('alertManagerTabs-rules'));
     });
     expect(lastProps(mockMonitorsTable).cloudWatch).toEqual(
-      expect.objectContaining({ regions: targets.regions, selectedRegions: ['us-east-1'] })
+      expect.objectContaining({
+        regions: targets.regions,
+        selectedRegions: ['us-east-1', 'eu-west-1'],
+      })
     );
+    // The Rules tab counts rules, not alerts.
+    const rulesTab = lastProps(mockMonitorsTable);
+    expect(rulesTab.cloudWatch.countRegions(rulesTab.rules)).toEqual({ 'eu-west-1': 1 });
+  });
+
+  it('tells each tab which regions failed to read, and when its items are still loading', async () => {
+    mockUseAlerts.mockReturnValue({
+      ...emptyHookResult,
+      isLoading: true,
+      data: {
+        results: [],
+        datasourceStatus: [
+          {
+            datasourceId: 'cloudwatch_eu-west-1',
+            datasourceName: 'cloudwatch_eu-west-1',
+            datasourceType: 'cloudwatch',
+            status: 'error',
+            data: [],
+            durationMs: 10,
+            error: 'timeout',
+          },
+        ],
+        totalDatasources: 2,
+        completedDatasources: 2,
+        fetchedAt: '2026-01-01T00:00:00Z',
+      },
+    });
+    await renderPage({
+      defaultDatasources: ['os-1', 'cloudwatch', 'cloudwatch_eu-west-1'],
+      cloudWatchRegions: ['us-east-1', 'eu-west-1'],
+    });
+    const alertsFacet = lastProps(mockDashboard).cloudWatch;
+    expect(alertsFacet.unreadRegions).toEqual(['eu-west-1']);
+    expect(alertsFacet.regionErrors).toEqual({ 'eu-west-1': expect.stringContaining('timeout') });
+    expect(alertsFacet.regionsLoading).toBe(true);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('alertManagerTabs-rules'));
+    });
+    // The Rules tab's own loading flag: its rules have loaded.
+    expect(lastProps(mockMonitorsTable).cloudWatch.regionsLoading).toBe(false);
+    expect(lastProps(mockMonitorsTable).cloudWatch.unreadRegions).toEqual(['eu-west-1']);
   });
 
   it('selects an added region for the scopes that already have a selection', async () => {
@@ -1730,7 +1818,7 @@ describe('AlarmsPage CloudWatch regions', () => {
     });
   });
 });
-describe('AlarmsPage cap toasts', () => {
+describe('AlarmsPage data source limit messages', () => {
   const lastProps = (mock: jest.Mock) => mock.mock.calls[mock.mock.calls.length - 1][0];
   const refs = coreRefs as unknown as {
     cloudwatchEnabled?: boolean;
@@ -1745,8 +1833,6 @@ describe('AlarmsPage cap toasts', () => {
     defaultRegion: 'us-east-1',
     scopes: [{ label: 'CloudWatch', relation: 'own' }],
   };
-  const lastToast = () =>
-    refs.toasts.addWarning.mock.calls[refs.toasts.addWarning.mock.calls.length - 1][0];
   beforeEach(() => {
     refs.toasts.addWarning.mockClear();
   });
@@ -1759,13 +1845,15 @@ describe('AlarmsPage cap toasts', () => {
     await act(async () => {
       render(<AlarmsPage {...defaultProps} maxDatasources={7} />);
     });
+    expect(lastProps(mockDashboard).datasourceLimitMessage).toBeUndefined();
     act(() => lastProps(mockDashboard).onDatasourceCapReached());
-    const toast = lastToast();
-    expect(toast.title).toBe('Maximum 7 datasources can be selected');
-    render(<I18nProvider>{toast.text}</I18nProvider>);
+    expect(refs.toasts.addWarning).not.toHaveBeenCalled();
+    const message = lastProps(mockDashboard).datasourceLimitMessage;
+    render(<I18nProvider>{message}</I18nProvider>);
     const body = screen.getByTestId('alertManagerMaxDatasourcesSettingsLink').parentElement!;
+    // No CloudWatch source here, so no sentence about CloudWatch accounts.
     expect(body).toHaveTextContent(
-      'The limit is 7 datasources. Clear one to add another, or change it in settings.'
+      'You can select up to 7 data sources. Clear one to add another, or change the limit in settings.'
     );
     const link = screen.getByTestId('alertManagerMaxDatasourcesSettingsLink');
     expect(link).toHaveTextContent(/^settings$/);
@@ -1789,10 +1877,99 @@ describe('AlarmsPage cap toasts', () => {
       );
     });
     act(() => lastProps(mockDashboard).cloudWatch.onPairCapReached());
-    const toast = lastToast();
-    expect(toast.text).toBe(
-      'CloudWatch is limited to 20 account and region combinations. Clear an account or a region to add another.'
+    expect(refs.toasts.addWarning).not.toHaveBeenCalled();
+    render(<I18nProvider>{lastProps(mockDashboard).datasourceLimitMessage}</I18nProvider>);
+    expect(
+      screen.getByText(
+        'You can select up to 20 account and region pairs for CloudWatch. Clear one to add another.'
+      )
+    ).toBeInTheDocument();
+  });
+  it('adds the CloudWatch account sentence to the limit message only with CloudWatch sources', async () => {
+    refs.cloudwatchEnabled = true;
+    await act(async () => {
+      render(
+        <AlarmsPage
+          {...defaultProps}
+          datasources={cloudWatchDatasourcesFor(targets, ['us-east-1'])}
+          defaultDatasources={['cloudwatch']}
+          cloudWatchTargets={targets}
+          cloudWatchRegions={['us-east-1']}
+          onCloudWatchRegionsChange={jest.fn()}
+        />
+      );
+    });
+    act(() => lastProps(mockDashboard).onDatasourceCapReached());
+    render(<I18nProvider>{lastProps(mockDashboard).datasourceLimitMessage}</I18nProvider>);
+    expect(
+      screen.getByTestId('alertManagerMaxDatasourcesSettingsLink').parentElement
+    ).toHaveTextContent(
+      'You can select up to 5 data sources. A CloudWatch account counts once, whatever the regions. Clear one to add another, or change the limit in settings.'
     );
-    expect(typeof toast.text).toBe('string');
+  });
+  it('gives each refused selection a new message key, so a repeat is announced again', async () => {
+    await act(async () => {
+      render(<AlarmsPage {...defaultProps} />);
+    });
+    act(() => lastProps(mockDashboard).onDatasourceCapReached());
+    const first = lastProps(mockDashboard).datasourceLimitMessage as React.ReactElement;
+    act(() => lastProps(mockDashboard).onDatasourceCapReached());
+    const second = lastProps(mockDashboard).datasourceLimitMessage as React.ReactElement;
+    expect(first.key).not.toBeNull();
+    expect(second.key).not.toBe(first.key);
+  });
+  it('clears the message when a link changes the selection', async () => {
+    window.history.replaceState(null, '', '#/alerts');
+    const osDatasource = {
+      id: 'os-1',
+      name: 'local',
+      type: 'opensearch',
+      url: '',
+      enabled: true,
+    } as Datasource;
+    await act(async () => {
+      render(<AlarmsPage {...defaultProps} datasources={[osDatasource]} />);
+    });
+    act(() => lastProps(mockDashboard).onDatasourceCapReached());
+    expect(lastProps(mockDashboard).datasourceLimitMessage).toBeTruthy();
+    window.history.replaceState(null, '', '#/alerts?ds=os-1');
+    await act(async () => {
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(lastProps(mockDashboard).selectedDsIds).toContain('os-1');
+    expect(lastProps(mockDashboard).datasourceLimitMessage).toBeUndefined();
+    window.history.replaceState(null, '', '#/');
+  });
+  it('passes the message to the Rules tab and clears it on the next accepted change', async () => {
+    refs.cloudwatchEnabled = true;
+    const onRegions = jest.fn();
+    await act(async () => {
+      render(
+        <AlarmsPage
+          {...defaultProps}
+          datasources={cloudWatchDatasourcesFor(targets, ['us-east-1', 'eu-west-1'])}
+          defaultDatasources={['cloudwatch']}
+          cloudWatchTargets={targets}
+          cloudWatchRegions={['us-east-1']}
+          onCloudWatchRegionsChange={onRegions}
+        />
+      );
+    });
+    act(() => lastProps(mockDashboard).onDatasourceCapReached());
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('alertManagerTabs-rules'));
+    });
+    expect(lastProps(mockMonitorsTable).datasourceLimitMessage).toBeTruthy();
+    // An accepted region change clears it.
+    await act(async () => {
+      lastProps(mockMonitorsTable).cloudWatch.onRegionsChange(['us-east-1', 'eu-west-1']);
+    });
+    expect(onRegions).toHaveBeenCalledWith(['us-east-1', 'eu-west-1']);
+    expect(lastProps(mockMonitorsTable).datasourceLimitMessage).toBeUndefined();
+    // So does an accepted data source change.
+    act(() => lastProps(mockMonitorsTable).cloudWatch.onPairCapReached());
+    expect(lastProps(mockMonitorsTable).datasourceLimitMessage).toBeTruthy();
+    act(() => lastProps(mockMonitorsTable).onDatasourceChange([]));
+    expect(lastProps(mockMonitorsTable).datasourceLimitMessage).toBeUndefined();
   });
 });

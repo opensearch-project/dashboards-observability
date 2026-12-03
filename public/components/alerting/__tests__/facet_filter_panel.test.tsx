@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { act, render, fireEvent } from '@testing-library/react';
+import { act, render, fireEvent, within } from '@testing-library/react';
 import { FacetFilterGroup, FacetFilterGroupProps, useFacetCollapse } from '../facet_filter_panel';
 
 const defaultProps: FacetFilterGroupProps = {
@@ -300,28 +300,75 @@ describe('FacetFilterGroup — search matches both display label and raw value',
   });
 });
 
-describe('FacetFilterGroup — color styles', () => {
-  it('renders a swatch in the given color instead of a health dot for colorStyle="swatch"', () => {
-    const { getByTestId, container } = render(
-      <FacetFilterGroup
-        {...defaultProps}
-        id="severity"
-        options={['critical']}
-        counts={{ critical: 1 }}
-        colorMap={{ critical: '#E7664C' }}
-        colorStyle="swatch"
-      />
-    );
-    expect(getByTestId('facetGroup-severity-swatch-critical')).toHaveStyle({
-      backgroundColor: '#E7664C',
-    });
-    expect(container.querySelector('.euiHealth')).toBeNull();
-  });
-
-  it('keeps the health dot by default', () => {
+describe('FacetFilterGroup — color map', () => {
+  it('renders the health dot for a colored option', () => {
     const { container } = render(
       <FacetFilterGroup {...defaultProps} colorMap={{ active: 'primary' }} />
     );
     expect(container.querySelector('.euiHealth')).not.toBeNull();
+  });
+});
+
+describe('FacetFilterGroup optionGroups', () => {
+  const props: FacetFilterGroupProps = {
+    ...defaultProps,
+    options: ['opensearch:active', 'cloudwatch:active', 'cloudwatch:resolved', 'anomaly'],
+    displayMap: {
+      'opensearch:active': 'Active',
+      'cloudwatch:active': 'In alarm',
+      'cloudwatch:resolved': 'OK',
+      anomaly: 'Anomaly',
+    },
+    counts: {
+      'opensearch:active': 1,
+      'cloudwatch:active': 2,
+      'cloudwatch:resolved': 3,
+      anomaly: 4,
+    },
+    optionGroups: [
+      { label: 'OpenSearch', options: ['opensearch:active'] },
+      { label: 'Prometheus', options: [] },
+      { label: 'CloudWatch', options: ['cloudwatch:active', 'cloudwatch:resolved'] },
+    ],
+  };
+
+  it('heads each non-empty group and lists ungrouped options last, with no heading', () => {
+    const { getAllByTestId, container } = render(<FacetFilterGroup {...props} />);
+    expect(getAllByTestId('facetOptionGroupHeading').map((h) => h.textContent)).toEqual([
+      'OpenSearch',
+      'CloudWatch',
+    ]);
+    const order = Array.from(container.querySelectorAll('.euiCheckbox input')).map((i) => i.id);
+    expect(order).toEqual([
+      'status-opensearch:active',
+      'status-cloudwatch:active',
+      'status-cloudwatch:resolved',
+      'status-anomaly',
+    ]);
+    const groups = getAllByTestId('facetGroup-status-optionGroup');
+    expect(groups[1].textContent).toContain('In alarm');
+    expect(groups.some((g) => g.textContent?.includes('Anomaly'))).toBe(false);
+  });
+
+  it('names each group by its heading, so a checkbox is heard with its data source', () => {
+    const { getByRole } = render(<FacetFilterGroup {...props} />);
+    const cloudWatch = getByRole('group', { name: 'CloudWatch' });
+    expect(within(cloudWatch).getByRole('checkbox', { name: /OK/ })).toBeInTheDocument();
+    expect(within(cloudWatch).getByRole('checkbox', { name: /In alarm/ })).toBeInTheDocument();
+    const openSearch = getByRole('group', { name: 'OpenSearch' });
+    expect(within(openSearch).getByRole('checkbox', { name: /Active/ })).toBeInTheDocument();
+    expect(within(openSearch).queryByRole('checkbox', { name: /OK/ })).toBeNull();
+  });
+
+  it('keeps selection, counts and Clear working', () => {
+    const onChange = jest.fn();
+    const { getByLabelText, getByText, getByTestId } = render(
+      <FacetFilterGroup {...props} selected={['anomaly']} onChange={onChange} />
+    );
+    expect(getByText('(2)')).toBeInTheDocument();
+    fireEvent.click(getByLabelText(/In alarm/));
+    expect(onChange).toHaveBeenLastCalledWith(['anomaly', 'cloudwatch:active']);
+    fireEvent.click(getByTestId('facetGroup-status-clear'));
+    expect(onChange).toHaveBeenLastCalledWith([]);
   });
 });

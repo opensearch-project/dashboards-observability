@@ -4,6 +4,8 @@
  */
 
 import {
+  cloudWatchRegionIssues,
+  countCloudWatchItemsByRegion,
   ALERT_MANAGER_END_TIME_KEY,
   ALERT_MANAGER_START_TIME_KEY,
   DEFAULT_END_TIME,
@@ -291,6 +293,84 @@ describe('alarms_page_helpers', () => {
   });
 });
 
+describe('countCloudWatchItemsByRegion', () => {
+  const targets: CloudWatchTargets = {
+    regions: [
+      { id: 'us-east-1', name: 'us-east-1' },
+      { id: 'eu-west-1', name: 'eu-west-1' },
+    ],
+    defaultRegion: 'us-east-1',
+    scopes: [
+      { label: 'CloudWatch', relation: 'own' },
+      { id: 'b', label: 'Shared', relation: 'other' },
+    ],
+  };
+  it('counts CloudWatch items per region and leaves other items out', () => {
+    const datasources: Datasource[] = [
+      { id: 'os-1', name: 'Local', type: 'opensearch', url: '', enabled: true },
+      { id: 'cloudwatch', name: 'CloudWatch', type: 'cloudwatch', url: '', enabled: true },
+      ...cloudWatchDatasourcesFor(targets, ['us-east-1', 'eu-west-1']).filter(
+        (d) => d.id !== 'cloudwatch'
+      ),
+    ];
+    const items = ['os-1', 'cloudwatch', 'cloudwatch_eu-west-1', 'cloudwatch_eu-west-1_b'].map(
+      (datasourceId) => ({ datasourceId })
+    );
+    expect(countCloudWatchItemsByRegion(items, datasources, targets)).toEqual({
+      'us-east-1': 1,
+      'eu-west-1': 2,
+    });
+  });
+});
+describe('cloudWatchRegionIssues', () => {
+  const targets: CloudWatchTargets = {
+    regions: [
+      { id: 'us-east-1', name: 'us-east-1' },
+      { id: 'eu-west-1', name: 'eu-west-1' },
+      { id: 'ap-south-1', name: 'ap-south-1' },
+    ],
+    defaultRegion: 'us-east-1',
+    scopes: [
+      { label: 'CloudWatch', relation: 'own' },
+      { id: 'b', label: 'Shared', relation: 'other' },
+    ],
+  };
+  const datasources = cloudWatchDatasourcesFor(targets, ['us-east-1', 'eu-west-1', 'ap-south-1']);
+  const selected = datasources.map((d) => d.id);
+  const byRegion = (region: string) =>
+    datasources.filter((d) => (d.region ?? targets.defaultRegion) === region).map((d) => d.id);
+  const text = (i: { error: string }) => i.error;
+  it('marks a region failed only when every selected account in it failed', () => {
+    const [euOwn, euShared] = byRegion('eu-west-1');
+    const issues = [
+      { datasourceId: euOwn, error: 'timeout' },
+      { datasourceId: euShared, error: 'timeout' },
+      // One account of us-east-1 answered: the region was read.
+      { datasourceId: byRegion('us-east-1')[1], error: 'refused' },
+    ];
+    expect(cloudWatchRegionIssues(selected, datasources, targets, issues, text)).toEqual({
+      errors: { 'eu-west-1': 'timeout' },
+      unread: ['eu-west-1'],
+    });
+  });
+  it('keeps a region the caller may not read quiet, but without a count', () => {
+    const issues = byRegion('ap-south-1').map((datasourceId) => ({
+      datasourceId,
+      error: 'denied',
+      errorDetail: { category: 'PERMISSION_DENIED' },
+    }));
+    expect(cloudWatchRegionIssues(selected, datasources, targets, issues, text)).toEqual({
+      errors: {},
+      unread: ['ap-south-1'],
+    });
+  });
+  it('ignores issues of datasources that are not selected', () => {
+    const issues = byRegion('eu-west-1').map((datasourceId) => ({ datasourceId, error: 'x' }));
+    expect(
+      cloudWatchRegionIssues(byRegion('us-east-1'), datasources, targets, issues, text)
+    ).toEqual({ errors: {}, unread: [] });
+  });
+});
 describe('rangeCoveringActiveAlerts', () => {
   const DAY = 24 * 60 * 60 * 1000;
   const now = Date.UTC(2026, 9, 22, 12);

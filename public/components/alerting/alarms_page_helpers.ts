@@ -24,7 +24,7 @@
  *
  * Constants are exported so the page can import them by name.
  */
-import type { Datasource, UnifiedRule } from '../../../common/types/alerting';
+import type { CloudWatchTargets, Datasource, UnifiedRule } from '../../../common/types/alerting';
 import type { MonitorFormState } from './create_monitor';
 
 // =========================================================================
@@ -170,6 +170,67 @@ export function resolveDatasourceTokens(tokens: string[], datasources: Datasourc
     }
   }
   return out;
+}
+
+/**
+ * Items per CloudWatch region: an item counts toward the region of its CloudWatch datasource
+ * (the source's default region when the datasource has none). Other items are left out.
+ */
+export function countCloudWatchItemsByRegion(
+  items: Array<{ datasourceId: string }>,
+  datasources: Datasource[],
+  targets?: CloudWatchTargets
+): Record<string, number> {
+  const regionById = new Map<string, string>();
+  for (const ds of datasources) {
+    if (ds.type !== 'cloudwatch') continue;
+    const region = ds.region ?? targets?.defaultRegion;
+    if (region) regionById.set(ds.id, region);
+  }
+  const counts: Record<string, number> = {};
+  for (const item of items) {
+    const region = regionById.get(item.datasourceId);
+    if (region) counts[region] = (counts[region] ?? 0) + 1;
+  }
+  return counts;
+}
+
+/**
+ * The selected CloudWatch regions whose read failed: every selected CloudWatch datasource in
+ * the region has an issue. `unread` lists them all, so their rows show no count. `errors` gives
+ * the error text for those with a failure other than missing permissions; like the account rows,
+ * a region the caller may not read stays quiet (it just contributes no rows).
+ */
+export function cloudWatchRegionIssues<
+  I extends { datasourceId: string; errorDetail?: { category?: string } },
+>(
+  selectedDsIds: string[],
+  datasources: Datasource[],
+  targets: CloudWatchTargets | undefined,
+  issues: I[],
+  issueText: (issue: I) => string
+): { errors: Record<string, string>; unread: string[] } {
+  const issueById = new Map(issues.map((i) => [i.datasourceId, i]));
+  const selected = new Set(selectedDsIds);
+  const idsByRegion = new Map<string, string[]>();
+  for (const ds of datasources) {
+    if (ds.type !== 'cloudwatch' || !selected.has(ds.id)) continue;
+    const region = ds.region ?? targets?.defaultRegion;
+    if (!region) continue;
+    idsByRegion.set(region, [...(idsByRegion.get(region) ?? []), ds.id]);
+  }
+  const errors: Record<string, string> = {};
+  const unread: string[] = [];
+  idsByRegion.forEach((ids, region) => {
+    const regionIssues = ids.map((id) => issueById.get(id));
+    if (regionIssues.some((i) => !i)) return;
+    unread.push(region);
+    const shown = (regionIssues as I[]).filter(
+      (i) => i.errorDetail?.category !== 'PERMISSION_DENIED'
+    );
+    if (shown.length > 0) errors[region] = Array.from(new Set(shown.map(issueText))).join('\n');
+  });
+  return { errors, unread };
 }
 
 // =========================================================================
