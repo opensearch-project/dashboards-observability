@@ -412,6 +412,58 @@ describe('DatasourceFacet', () => {
     expect(onRegionsChange).not.toHaveBeenCalled();
   });
 
+  it('disables the last checked region with a tooltip saying why, and only that one', async () => {
+    const hint = 'At least one region stays selected';
+    // The parent keeps the selection, as the Alerts and Rules tabs do.
+    const Harness = () => {
+      const [selectedRegions, setSelectedRegions] = React.useState(['us-west-2', 'us-east-1']);
+      return (
+        <DatasourceFacet
+          datasources={datasources}
+          selectedDsIds={['cloudwatch_us-west-2_prod']}
+          onChange={jest.fn()}
+          maxDatasources={5}
+          onCapReached={jest.fn()}
+          cloudWatch={{
+            regions: targets.regions,
+            defaultRegion: targets.defaultRegion,
+            selectedRegions,
+            onRegionsChange: setSelectedRegions,
+            onPairCapReached: jest.fn(),
+          }}
+          isCollapsed={false}
+          onToggleCollapse={jest.fn()}
+        />
+      );
+    };
+    render(<Harness />);
+    // Two checked: both can be unchecked, and there's no hint.
+    expect(screen.getByTestId('cloudWatchRegion-us-west-2')).toBeEnabled();
+    expect(screen.getByTestId('cloudWatchRegion-us-east-1')).toBeEnabled();
+    expect(screen.queryByText(hint)).toBeNull();
+
+    // Unchecking down to one disables that one; its description is the hint.
+    fireEvent.click(screen.getByTestId('cloudWatchRegion-us-west-2'));
+    const last = screen.getByTestId('cloudWatchRegion-us-east-1');
+    expect(last).toBeChecked();
+    expect(last).toBeDisabled();
+    expect(last).toHaveAccessibleDescription(hint);
+    expect(screen.getByTestId('cloudWatchRegion-us-west-2')).toBeEnabled();
+    expect(screen.getByTestId('cloudWatchRegion-eu-west-1')).toBeEnabled();
+
+    // Hovering the row shows the tooltip with the same text.
+    const row = last.closest('.altFacetCheckboxRow') as HTMLElement;
+    fireEvent.mouseOver(row.querySelector('label') as HTMLElement);
+    expect(
+      await screen.findByTestId('cloudWatchRegion-us-east-1-lastRegionTooltip')
+    ).toHaveTextContent(hint);
+
+    // Checking a second region enables the first again.
+    fireEvent.click(screen.getByTestId('cloudWatchRegion-eu-west-1'));
+    expect(screen.getByTestId('cloudWatchRegion-us-east-1')).toBeEnabled();
+    expect(screen.getByTestId('cloudWatchRegion-us-east-1')).not.toHaveAccessibleDescription(hint);
+  });
+
   it('marks the home region, shows counts on checked regions only, and folds a long region list, keeping checked rows in view', () => {
     const regions = [
       'us-west-2',
