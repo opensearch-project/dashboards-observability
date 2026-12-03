@@ -63,10 +63,14 @@ import { EchartsRender } from './echarts_render';
 import { ClassifiedErrorCallout } from '../common/error';
 import { useCloudWatchAlarmDetail } from './hooks/use_cloudwatch_alarm_detail';
 import { AlertingOpenSearchService } from './query_services/alerting_opensearch_service';
-import { CLOUDWATCH_STATE_TO_UNIFIED, getCloudWatchStateHealthColor } from './shared_constants';
+import {
+  CLOUDWATCH_STATE_TO_UNIFIED,
+  getCloudWatchStateHealthColor,
+  isBreachStatus,
+} from './shared_constants';
 import { getStateHex } from './alert_colors';
 import { formatTimestamp, localizeTimestampsInText } from './time_format';
-import { getCloudWatchStateLabel, isBreachStatus } from './enum_labels';
+import { getCloudWatchStateLabel } from './enum_labels';
 import { NativeStatus } from './native_status';
 import { SeverityTag } from './severity_tag';
 import { DatasourceTag, datasourceTagParts } from './datasource_tag';

@@ -256,10 +256,24 @@ export const MonitorsTable: React.FC<MonitorsTableProps> = ({
     return () => document.removeEventListener('mousedown', handler);
   }, []);
 
+  // The Rules tab's own window (picker in the main panel). For CloudWatch rows the Status and
+  // Health columns show the state at its end; other rules have no state history. The Status
+  // filter's options, counts and matches use the same shown status.
+  const rulesTime = useTimeRange({ startKey: RULES_START_TIME_KEY, endKey: RULES_END_TIME_KEY });
+  const { stateAt: cloudWatchStateAt } = useCloudWatchStatesAt({
+    rules,
+    endMs: rulesTime.endMs,
+    refreshToken: rulesTime.refreshToken,
+    disabled: rulesTime.isInvalid,
+  });
+
   // Filter (sorting is handled by EuiInMemoryTable via the column `sortable` keys)
   const filtered = useMemo(
-    () => rules.filter((r) => matchesSearch(r, searchQuery) && matchesFilters(r, filters)),
-    [rules, searchQuery, filters]
+    () =>
+      rules.filter(
+        (r) => matchesSearch(r, searchQuery) && matchesFilters(r, filters, cloudWatchStateAt)
+      ),
+    [rules, searchQuery, filters, cloudWatchStateAt]
   );
   // Pending (optimistic, unconfirmed) rows carry a synthetic id the backend
   // doesn't know yet, so they must not be checkbox-selectable — a bulk delete
@@ -353,16 +367,6 @@ export const MonitorsTable: React.FC<MonitorsTableProps> = ({
     [lifecycleActionPending]
   );
 
-  // The Rules tab's own window (picker in the main panel). For CloudWatch rows the Status and
-  // Health columns show the state at its end; other rules have no state history.
-  const rulesTime = useTimeRange({ startKey: RULES_START_TIME_KEY, endKey: RULES_END_TIME_KEY });
-  const { stateAt: cloudWatchStateAt } = useCloudWatchStatesAt({
-    rules,
-    endMs: rulesTime.endMs,
-    refreshToken: rulesTime.refreshToken,
-    disabled: rulesTime.isInvalid,
-  });
-
   const cloudWatchIconType = useCloudWatchIconType();
   // Build table columns from visible set
   const tableColumns = useMemo(() => {
@@ -399,7 +403,10 @@ export const MonitorsTable: React.FC<MonitorsTableProps> = ({
   useResizableColumns(tableWrapperRef, columnWidths, setColumnWidths, visibleColumns);
 
   // Unique values for filter dropdowns
-  const uniqueStatuses = useMemo(() => collectUniqueValues(rules, ruleStatusKey), [rules]);
+  const uniqueStatuses = useMemo(
+    () => collectUniqueValues(rules, (r) => ruleStatusKey(r, cloudWatchStateAt)),
+    [rules, cloudWatchStateAt]
+  );
   const uniqueSeverities = useMemo(
     () => sortBySeverity(collectUniqueValues(rules, (r) => r.severity)),
     [rules]
@@ -464,7 +471,7 @@ export const MonitorsTable: React.FC<MonitorsTableProps> = ({
       createdBy: {},
     };
     for (const r of searchMatched) {
-      const statusKey = ruleStatusKey(r);
+      const statusKey = ruleStatusKey(r, cloudWatchStateAt);
       counts.status[statusKey] = (counts.status[statusKey] || 0) + 1;
       counts.severity[r.severity] = (counts.severity[r.severity] || 0) + 1;
       counts.monitorType[r.monitorType] = (counts.monitorType[r.monitorType] || 0) + 1;
@@ -481,7 +488,7 @@ export const MonitorsTable: React.FC<MonitorsTableProps> = ({
       }
     }
     return { counts, labelCounts };
-  }, [searchMatched, labelKeys]);
+  }, [searchMatched, labelKeys, cloudWatchStateAt]);
 
   // Collapsible facet sections state (shared hook)
   const { toggleFacetCollapse, isCollapsed: isFacetCollapsed } = useFacetCollapse();

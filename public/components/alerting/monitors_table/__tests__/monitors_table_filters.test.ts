@@ -87,4 +87,18 @@ describe('Status filter keys', () => {
       false
     );
   });
+  it('keys and matches a CloudWatch row by the state it shows at the window end', () => {
+    // OK now, but in ALARM at the window end: the row reads "In alarm".
+    const alarm = rule({ datasourceType: 'cloudwatch', status: 'ok' });
+    const stateAt = () => ({ state: 'ALARM' as const });
+    expect(ruleStatusKey(alarm, stateAt)).toBe('cloudwatch:active');
+    const inAlarm = { ...emptyFilters(), status: ['cloudwatch:active'] };
+    expect(matchesFilters(alarm, inAlarm, stateAt)).toBe(true);
+    expect(matchesFilters(alarm, { ...emptyFilters(), status: ['cloudwatch:ok'] }, stateAt)).toBe(
+      false
+    );
+    // With no state at the window end, the current status.
+    expect(ruleStatusKey(alarm, () => ({}))).toBe('cloudwatch:ok');
+    expect(ruleStatusKey(alarm)).toBe('cloudwatch:ok');
+  });
 });

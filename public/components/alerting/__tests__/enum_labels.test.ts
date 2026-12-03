@@ -13,8 +13,8 @@ import {
   getStateLabel,
   getNativeAlertStateLabel,
   getNativeRuleStatusLabel,
-  isBreachStatus,
 } from '../enum_labels';
+import { isBreachStatus } from '../shared_constants';
 import type {
   MonitorHealthStatus,
   UnifiedAlertSeverity,

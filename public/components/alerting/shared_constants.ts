@@ -41,6 +41,38 @@ export function sortBySeverity(values: string[]): string[] {
   );
 }
 
+/**
+ * The non-color severity cue: an icon before the word for the two highest levels, so a long
+ * list can be scanned by severity while red stays for the status. `SeverityTag` and the
+ * Severity filters on both tabs use it.
+ */
+export const SEVERITY_ICONS: Readonly<Record<string, string>> = {
+  critical: 'alert',
+  high: 'warning',
+};
+
+// ============================================================================
+// Breach rule
+// ============================================================================
+
+/**
+ * Whether a status means "breached" (red means breached, for every data
+ * source). An alert breaches when it is `active` (In alarm, Firing, Active). A
+ * rule breaches when it is `active` on Prometheus or CloudWatch; an OpenSearch
+ * rule's `active` only means enabled. Anomaly rows, errors and every other
+ * state are never a breach. The red dot (`getRuleStatusColor`), the
+ * `data-breached` marker and the Rules status sort (`ruleStatusSortRank`) all
+ * use this rule.
+ */
+export function isBreachStatus(
+  kind: 'alert' | 'rule',
+  datasourceType: string | undefined,
+  status?: string | null
+): boolean {
+  if (status !== 'active') return false;
+  return kind === 'alert' || (!!datasourceType && datasourceType !== 'opensearch');
+}
+
 // ============================================================================
 // Alert state
 // ============================================================================
@@ -57,7 +89,8 @@ export const STATE_COLORS: Record<string, string> = {
   acknowledged: 'primary',
   silenced: 'default',
   resolved: 'success',
-  // A monitor that fails to run needs attention but is not a breach: warning, not red.
+  // A monitor that fails to run needs attention but is not a breach: the warning yellow
+  // (shared with Pending), not red and not the neutral gray.
   error: 'warning',
   deleted: 'subdued',
 };
@@ -120,13 +153,11 @@ export const STATUS_COLORS: Record<string, string> = {
  * Rule status color. Red never means healthy or enabled, but it does mean an
  * alarm condition. `active` is both: an enabled OpenSearch monitor (healthy,
  * so primary), or a firing Prometheus rule / CloudWatch alarm in ALARM (an
- * alarm, so danger, as CloudWatch shows it). Every other status uses
- * `STATUS_COLORS`. For `EuiHealth`.
+ * alarm, so danger, as CloudWatch shows it; see `isBreachStatus`). Every other
+ * status uses `STATUS_COLORS`. For `EuiHealth`.
  */
 export function getRuleStatusColor(status?: string | null, datasourceType?: string): string {
-  if (status === 'active' && datasourceType && datasourceType !== 'opensearch') {
-    return 'danger';
-  }
+  if (isBreachStatus('rule', datasourceType, status)) return 'danger';
   return (status && STATUS_COLORS[status]) || 'subdued';
 }
 
@@ -181,7 +212,7 @@ export function splitStatusFilterKey(key: string): { datasourceType: string; sta
  * The Alerts tab's status order: Firing, Pending, No data, then the ended states. Anomaly,
  * silenced, error, deleted and any other state sort last.
  */
-export const ALERT_STATUS_SORT_RANK: Readonly<Record<string, number>> = {
+const ALERT_STATUS_SORT_RANK: Readonly<Record<string, number>> = {
   active: 0,
   pending: 1,
   insufficient_data: 2,
@@ -204,7 +235,15 @@ export const RULE_STATUS_ORDER: Readonly<Record<string, number>> = {
   muted: 4,
   disabled: 5,
 };
-export function ruleStatusSortRank(status: string): number {
+/**
+ * A rule status's place in `RULE_STATUS_ORDER`. `active` sorts with the breaches only when it
+ * is one (`isBreachStatus`): an OpenSearch rule's `active` ("Enabled") is healthy, so it
+ * sorts with `ok`.
+ */
+export function ruleStatusSortRank(status: string, datasourceType?: string): number {
+  if (status === 'active' && !isBreachStatus('rule', datasourceType, status)) {
+    return RULE_STATUS_ORDER.ok;
+  }
   return RULE_STATUS_ORDER[status] ?? 9;
 }
 
@@ -213,11 +252,12 @@ export function ruleStatusSortRank(status: string): number {
 // ============================================================================
 
 /**
- * Maps MonitorHealthStatus values to OUI semantic Health color names.
+ * Maps MonitorHealthStatus values to OUI semantic Health color names. A failing monitor needs
+ * attention but is not a breach, so it takes the warning color like a failed status, not red.
  */
 export const HEALTH_COLORS: Record<string, string> = {
   healthy: 'success',
-  failing: 'danger',
+  failing: 'warning',
   no_data: 'subdued',
 };
 
@@ -273,6 +313,12 @@ export function cloudWatchStateToStatus(state: CloudWatchAlarmState): MonitorSta
   if (state === 'INSUFFICIENT_DATA') return 'insufficient_data';
   return 'ok';
 }
+/** The inverse of `cloudWatchStateToStatus`: the alarm state a CloudWatch rule status stands for. */
+export const CLOUDWATCH_STATE_FOR_RULE_STATUS: Readonly<Record<string, CloudWatchAlarmState>> = {
+  active: 'ALARM',
+  ok: 'OK',
+  insufficient_data: 'INSUFFICIENT_DATA',
+};
 export function cloudWatchStateToHealth(state: CloudWatchAlarmState): MonitorHealthStatus {
   return state === 'INSUFFICIENT_DATA' ? 'no_data' : 'healthy';
 }

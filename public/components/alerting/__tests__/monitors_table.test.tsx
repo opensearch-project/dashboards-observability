@@ -19,6 +19,18 @@ jest.mock('../forecaster_detail_flyout', () => ({
   ForecasterDetailFlyout: () => <div data-test-subj="forecasterFlyout" />,
 }));
 
+// A CloudWatch row's state at the window end, when a test sets one.
+let mockStateAt:
+  | ((rule: { id: string }) => { state?: string; atMs: number; complete: boolean } | undefined)
+  | undefined;
+jest.mock('../hooks/use_cloudwatch_states_at', () => {
+  const actual = jest.requireActual('../hooks/use_cloudwatch_states_at');
+  return {
+    ...actual,
+    useCloudWatchStatesAt: (params: unknown) =>
+      mockStateAt ? { stateAt: mockStateAt, loading: false } : actual.useCloudWatchStatesAt(params),
+  };
+});
 // monitors_table.tsx was moved to monitors_table/index.tsx;
 // `../monitors_table` still resolves via TS's implicit index.tsx resolution.
 import { MonitorsTable } from '../monitors_table';
@@ -89,6 +101,37 @@ describe('MonitorsTable', () => {
     );
     const counted = countRegions.mock.calls[countRegions.mock.calls.length - 1] as unknown[];
     expect((counted[0] as Array<{ id: string }>).map((r) => r.id)).toEqual(['r2']);
+  });
+  it('filters and counts a CloudWatch row by the state it shows at the window end', () => {
+    // OK now, in ALARM at the window end: the row reads "In alarm".
+    mockStateAt = (r) =>
+      r.id === 'cw-1'
+        ? { state: 'ALARM', atMs: Date.parse('2026-01-01T00:00:00Z'), complete: true }
+        : undefined;
+    try {
+      render(
+        <MonitorsTable
+          {...defaultProps}
+          rules={[
+            sampleRule({
+              id: 'cw-1',
+              name: 'checkout-errors',
+              datasourceId: 'cloudwatch',
+              datasourceType: 'cloudwatch',
+              status: 'ok',
+            }),
+          ]}
+        />
+      );
+      const status = within(screen.getByTestId('facetGroup-status'));
+      expect(status.queryByText('OK')).toBeNull();
+      const inAlarm = status.getByLabelText(/In alarm/);
+      expect(inAlarm.closest('.altFacetCheckboxRow')).toHaveTextContent('(1)');
+      fireEvent.click(inAlarm);
+      expect(screen.getByText('checkout-errors')).toBeInTheDocument();
+    } finally {
+      mockStateAt = undefined;
+    }
   });
   it('renders the table with a rule row', () => {
     render(<MonitorsTable {...defaultProps} />);

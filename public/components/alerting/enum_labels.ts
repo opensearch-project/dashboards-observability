@@ -9,6 +9,7 @@ import type {
   UnifiedAlertSeverity,
   UnifiedAlertState,
 } from '../../../common/types/alerting';
+import { CLOUDWATCH_STATE_FOR_RULE_STATUS } from './shared_constants';
 
 /**
  * Human-readable, translatable labels for the raw alert enums.
@@ -233,11 +234,6 @@ export function getNativeAlertStateLabel(
     (datasourceType && NATIVE_ALERT_STATE_LABELS[datasourceType]?.[state]) || getStateLabel(state)
   );
 }
-const CLOUDWATCH_STATE_FOR_RULE_STATUS: Record<string, CloudWatchAlarmState> = {
-  active: 'ALARM',
-  ok: 'OK',
-  insufficient_data: 'INSUFFICIENT_DATA',
-};
 const PROMETHEUS_RULE_STATUS_LABELS: Record<string, string> = {
   active: PROMETHEUS_FIRING,
   pending: STATE_LABELS.pending,
@@ -277,19 +273,4 @@ export function getNativeRuleStatusLabel(
     });
   }
   return getMonitorStateLabel(status);
-}
-/**
- * Whether a status means "breached" (red means breached, for every data
- * source). An alert breaches when it is `active` (In alarm, Firing, Active). A
- * rule breaches when it is `active` on Prometheus or CloudWatch; an OpenSearch
- * rule's `active` only means enabled. Anomaly rows, errors and every other
- * state are never a breach.
- */
-export function isBreachStatus(
-  kind: 'alert' | 'rule',
-  datasourceType: string | undefined,
-  status?: string | null
-): boolean {
-  if (status !== 'active') return false;
-  return kind === 'alert' || (!!datasourceType && datasourceType !== 'opensearch');
 }

@@ -6,21 +6,12 @@
 import React from 'react';
 import { EuiBadge } from '@elastic/eui';
 import { getSeverityLabel } from './enum_labels';
+import { SEVERITY_ICONS } from './shared_constants';
 
 export interface SeverityTagProps {
   severity?: string | null;
   'data-test-subj'?: string;
 }
-
-/**
- * The non-color severity cue: an icon before the word for the two highest levels, so a long
- * list can be scanned by severity while red stays for the status. The Severity filters show
- * the same icons.
- */
-export const SEVERITY_ICONS: Readonly<Record<string, string>> = {
-  critical: 'alert',
-  high: 'warning',
-};
 
 /**
  * Severity as an outlined neutral tag with the word, the same in the tables and

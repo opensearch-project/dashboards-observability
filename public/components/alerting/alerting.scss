@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-@import "../common/styles/standard_table_rows";
+@import '../common/styles/standard_table_rows';
 
 /* 3-letter prefix `alt` scopes these rules to the Alert Manager UI. */
 
@@ -370,6 +370,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* A recent-alert message in the rule flyout: wraps anywhere, capped at about five lines and
+   scrolled past that, so a long exception doesn't make the history row that tall. */
+.altHistoryMessage {
+  display: block;
+  max-height: 90px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
 }
 
 .altVizRow {

@@ -45,14 +45,16 @@ import {
   isDetectorRule,
   isForecasterRule,
   getRuleStatusColor,
+  isBreachStatus,
   ruleStatusSortRank,
   TYPE_LABELS,
 } from '../shared_constants';
-import { getMonitorStateLabel, getNativeRuleStatusLabel, isBreachStatus } from '../enum_labels';
+import { getMonitorStateLabel, getNativeRuleStatusLabel } from '../enum_labels';
 import { NativeStatus } from '../native_status';
 import { SeverityTag } from '../severity_tag';
 import { DEFAULT_WIDTHS } from './resizable_columns';
 import { isPending } from './pending_rules';
+import { ruleShownStatus } from './monitors_table_filters';
 import type { CloudWatchWindowState } from '../hooks/use_cloudwatch_states_at';
 import { CLOUDWATCH_ICON_FALLBACK } from '../cloudwatch_icon';
 
@@ -257,10 +259,8 @@ export function buildTableColumns({
         }),
         // By the shown word's rank (Firing, Pending, ..., as on the Alerts tab), not the raw
         // status string; a CloudWatch row sorts by its state at the window end when shown.
-        sortable: (r: UnifiedRuleSummary) => {
-          const atState = cloudWatchStateAt?.(r)?.state;
-          return ruleStatusSortRank(atState ? cloudWatchStateToStatus(atState) : r.status);
-        },
+        sortable: (r: UnifiedRuleSummary) =>
+          ruleStatusSortRank(ruleShownStatus(r, cloudWatchStateAt), r.datasourceType),
         width: w('status'),
         render: (s: MonitorStatus, item: UnifiedRuleSummary) => {
           // Optimistic rows we injected while the querier catches up render a
