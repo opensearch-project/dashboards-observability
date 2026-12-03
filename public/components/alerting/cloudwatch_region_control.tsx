@@ -6,7 +6,8 @@
  * The "Regions" section of the Datasource facet's CloudWatch group: one checkbox per region the
  * source offers, the regions every checked CloudWatch account is read in. Rendered only inside
  * that group, only when the source offers more than one region. At least one region stays
- * selected.
+ * selected: the last checked region's checkbox is disabled, with a tooltip that says why (also
+ * read by screen readers as the checkbox's description).
  *
  * Rows are labelled with the region code and, below it, the region's name; the home region (the
  * source's default region) reads "<code> · This region" and comes first, then the regions in
@@ -15,7 +16,15 @@
  * "+N more" toggle; a checked region past them shows too, so every region being read is in view.
  */
 import React, { useMemo, useState } from 'react';
-import { EuiCheckbox, EuiFlexGroup, EuiFlexItem, EuiLink, EuiText } from '@elastic/eui';
+import {
+  EuiCheckbox,
+  EuiFlexGroup,
+  EuiFlexItem,
+  EuiLink,
+  EuiScreenReaderOnly,
+  EuiText,
+  EuiToolTip,
+} from '@elastic/eui';
 import { i18n } from '@osd/i18n';
 import { FormattedMessage } from '@osd/i18n/react';
 import { FacetErrorIndicator } from './facet_filter_panel';
@@ -74,9 +83,14 @@ export const CloudWatchRegionControl: React.FC<CloudWatchRegionControlProps> = (
   const folded = ordered.filter((r, i) => i < initialVisible || selected.includes(r.id));
   const shown = hasOverflow && !expanded ? folded : ordered;
   const hiddenCount = ordered.length - folded.length;
+  const lastRegionHint = i18n.translate(
+    'observability.alerting.cloudwatch.regionControl.lastRegionTooltip',
+    { defaultMessage: 'At least one region stays selected' }
+  );
   const toggle = (id: string) => {
     if (selected.includes(id)) {
-      // Unchecking the last region would leave the checked accounts with no region to read.
+      // Unchecking the last region would leave the checked accounts with no region to read
+      // (its checkbox is disabled; this guards a change that arrives anyway).
       if (selected.length <= 1) return;
       onChange(selected.filter((r) => r !== id));
     } else {
@@ -108,63 +122,88 @@ export const CloudWatchRegionControl: React.FC<CloudWatchRegionControlProps> = (
                 })
               : r.id;
           const checked = selected.includes(r.id);
+          // The last checked region can't be unchecked: disabled, with the reason as a tooltip.
+          const isLastChecked = checked && selected.length === 1;
+          const checkboxId = `datasource-cwRegion-${safeRegionId(r.id)}`;
+          const hintId = `${checkboxId}-lastRegionHint`;
           const error = checked ? errors?.[r.id] : undefined;
           // A count only for a checked region that was read and has answered.
           const showCount = !!counts && checked && !error && !loading && !unread?.includes(r.id);
+          const checkbox = (
+            <EuiCheckbox
+              id={checkboxId}
+              data-test-subj={cloudWatchRegionTestSubj(r.id)}
+              label={
+                // The name and the count are part of the label, so a screen reader hears
+                // them with the checkbox, as in the other filters.
+                <span
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '4px',
+                    width: '100%',
+                    justifyContent: 'space-between',
+                    minWidth: 0,
+                  }}
+                >
+                  <span style={{ minWidth: 0 }}>
+                    <span
+                      style={{
+                        display: 'block',
+                        fontSize: 12,
+                        lineHeight: '18px',
+                        overflowWrap: 'anywhere',
+                      }}
+                    >
+                      {label}
+                    </span>
+                    {r.name && r.name !== r.id && (
+                      <EuiText
+                        size="xs"
+                        color="subdued"
+                        data-test-subj={`${cloudWatchRegionTestSubj(r.id)}-name`}
+                      >
+                        <span style={{ fontSize: 11, overflowWrap: 'anywhere' }}>{r.name}</span>
+                      </EuiText>
+                    )}
+                  </span>
+                  {showCount && (
+                    <EuiText size="xs" color="subdued" className="altFacetCount">
+                      ({counts?.[r.id] ?? 0})
+                    </EuiText>
+                  )}
+                </span>
+              }
+              checked={checked}
+              onChange={() => toggle(r.id)}
+              disabled={isLastChecked}
+              aria-describedby={isLastChecked ? hintId : undefined}
+              compressed
+            />
+          );
           return (
             <div key={r.id} className="altFacetCheckboxRow">
               <EuiFlexGroup gutterSize="xs" alignItems="center" responsive={false}>
                 <EuiFlexItem grow={true} style={{ minWidth: 0 }}>
-                  <EuiCheckbox
-                    id={`datasource-cwRegion-${safeRegionId(r.id)}`}
-                    data-test-subj={cloudWatchRegionTestSubj(r.id)}
-                    label={
-                      // The name and the count are part of the label, so a screen reader hears
-                      // them with the checkbox, as in the other filters.
-                      <span
-                        style={{
-                          display: 'flex',
-                          alignItems: 'flex-start',
-                          gap: '4px',
-                          width: '100%',
-                          justifyContent: 'space-between',
-                          minWidth: 0,
-                        }}
+                  {isLastChecked ? (
+                    // A disabled input takes no focus or pointer events, so the tooltip anchors
+                    // on the wrapper (hovering the row shows it), and a screen reader gets the
+                    // same text as the checkbox's description.
+                    <>
+                      <EuiToolTip
+                        content={lastRegionHint}
+                        display="block"
+                        data-test-subj={`${cloudWatchRegionTestSubj(r.id)}-lastRegionTooltip`}
                       >
-                        <span style={{ minWidth: 0 }}>
-                          <span
-                            style={{
-                              display: 'block',
-                              fontSize: 12,
-                              lineHeight: '18px',
-                              overflowWrap: 'anywhere',
-                            }}
-                          >
-                            {label}
-                          </span>
-                          {r.name && r.name !== r.id && (
-                            <EuiText
-                              size="xs"
-                              color="subdued"
-                              data-test-subj={`${cloudWatchRegionTestSubj(r.id)}-name`}
-                            >
-                              <span style={{ fontSize: 11, overflowWrap: 'anywhere' }}>
-                                {r.name}
-                              </span>
-                            </EuiText>
-                          )}
-                        </span>
-                        {showCount && (
-                          <EuiText size="xs" color="subdued" className="altFacetCount">
-                            ({counts?.[r.id] ?? 0})
-                          </EuiText>
-                        )}
-                      </span>
-                    }
-                    checked={checked}
-                    onChange={() => toggle(r.id)}
-                    compressed
-                  />
+                        {checkbox}
+                      </EuiToolTip>
+                      <EuiScreenReaderOnly>
+                        <span id={hintId}>{lastRegionHint}</span>
+                      </EuiScreenReaderOnly>
+                    </>
+                  ) : (
+                    checkbox
+                  )}
                 </EuiFlexItem>
                 {error && (
                   // A sibling of the checkbox, not inside its label (no button in a label).
