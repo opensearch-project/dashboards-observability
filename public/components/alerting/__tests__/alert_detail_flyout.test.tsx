@@ -683,7 +683,7 @@ describe('AlertDetailFlyout', () => {
       // A one-line cause first, not the raw exception.
       const text = getByTestId('alertDetailErrorMessage');
       expect(text).toHaveTextContent(/^Index not found: no such index \[logs-s007-index\]$/);
-      expect(text).toHaveStyle({ overflowWrap: 'anywhere' });
+      expect(text).toHaveClass('altWrapAnywhere');
       expect(callout.closest('.euiFlyoutBody')).not.toBeNull();
       const header = container.ownerDocument.querySelector('.euiFlyoutHeader');
       expect(header).not.toBeNull();

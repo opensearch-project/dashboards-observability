@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-@import "../common/styles/standard_table_rows";
+@import '../common/styles/standard_table_rows';
 
 /* 3-letter prefix `alt` scopes these rules to the Alert Manager UI. */
 
@@ -546,4 +546,12 @@
   &__columnTypeTag {
     color: $euiColorMediumShade;
   }
+}
+
+// Long text with no break points (exception messages, message templates) wraps anywhere and
+// keeps its line breaks, in the alert flyout's error callout and the rule flyout's message
+// template.
+.altWrapAnywhere {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }

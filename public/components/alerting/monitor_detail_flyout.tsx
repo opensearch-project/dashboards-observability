@@ -920,7 +920,7 @@ export const MonitorDetailFlyout: React.FC<MonitorDetailFlyoutProps> = ({
                     initialIsOpen={true}
                     paddingSize="m"
                   >
-                    <div style={{ overflowWrap: 'anywhere' }}>
+                    <div className="altWrapAnywhere">
                       <EuiCodeBlock
                         fontSize="s"
                         paddingSize="s"

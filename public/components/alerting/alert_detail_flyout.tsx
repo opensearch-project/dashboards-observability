@@ -390,10 +390,7 @@ export const AlertDetailFlyout: React.FC<AlertDetailFlyoutProps> = ({
               size="s"
               data-test-subj="alertDetailErrorCallout"
             >
-              <p
-                style={{ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}
-                data-test-subj="alertDetailErrorMessage"
-              >
+              <p className="altWrapAnywhere" data-test-subj="alertDetailErrorMessage">
                 {osErrorCause}
               </p>
               {osErrorCause !== osErrorMessage.trim() && (
