@@ -42,6 +42,7 @@
  */
 
 import { i18n } from '@osd/i18n';
+import { escapePromQLLabel } from '../../query_services/query_requests/escape_utils';
 import {
   DEFAULT_MWMBR_TIERS,
   perRangeBoundsUnder,
@@ -449,7 +450,7 @@ function apmDrafts(input: ServiceDiscoveryInput, out: Suggestion[]): void {
     if (!svc.serviceName) continue;
     if (withSpanMetrics && !withSpanMetrics.has(svc.serviceName)) continue;
     const service = svc.serviceName;
-    const serverSelector = `service="${service}",remoteService="",namespace="span_derived"`;
+    const serverSelector = `service="${escapePromQLLabel(service)}",remoteService="",namespace="span_derived"`;
     const detected: Record<string, string> = { service };
     if (svc.environment) detected.environment = svc.environment;
 
@@ -557,7 +558,7 @@ function resolveOtelServiceSelector(
   if (!values) return null;
   if (values.service_name?.includes(service)) {
     return {
-      selector: `service_name="${service}"`,
+      selector: `service_name="${escapePromQLLabel(service)}"`,
       dimension: { name: 'service_name', value: service },
     };
   }

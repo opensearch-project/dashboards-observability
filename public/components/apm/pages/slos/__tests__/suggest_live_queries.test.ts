@@ -72,6 +72,46 @@ describe('liveKindFor', () => {
 });
 
 describe('buildLiveQueries', () => {
+  describe('label escaping', () => {
+    // A service name with a quote and a backslash must stay inside its label value.
+    const hostile = 'we"ird\\svc';
+    const escaped = 'we\\"ird\\\\svc';
+
+    it('escapes the service in the span-derived selector', () => {
+      const [ratio, samples, p99] = buildLiveQueries(
+        'apm-availability',
+        fakeSuggestion('apm-availability', { service: hostile }),
+        '24h'
+      );
+      [ratio, samples, p99].forEach((q) => expect(q).toContain(`service="${escaped}"`));
+      expect(ratio).not.toContain(`service="${hostile}"`);
+    });
+
+    it('escapes the service in the rpc selector', () => {
+      const [ratio] = buildLiveQueries(
+        'rpc-availability',
+        fakeSuggestion('rpc-availability', { service: hostile }),
+        '1h'
+      );
+      expect(ratio).toContain(`rpc_service="${escaped}"`);
+    });
+
+    it('escapes dimension values and the service_name fallback', () => {
+      const [, , withDims] = buildLiveQueries(
+        'http-latency',
+        fakeSuggestion('http-latency', { dimensions: [{ name: 'job', value: hostile }] }),
+        '1h'
+      );
+      expect(withDims).toContain(`job="${escaped}"`);
+      const [, , fallback] = buildLiveQueries(
+        'http-latency',
+        fakeSuggestion('http-latency', { service: hostile }),
+        '1h'
+      );
+      expect(fallback).toContain(`service_name="${escaped}"`);
+    });
+  });
+
   it('apm-availability returns ratio + samples + p99 over the span-derived selector', () => {
     const [ratio, samples, p99] = buildLiveQueries(
       'apm-availability',
