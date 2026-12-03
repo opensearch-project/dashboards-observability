@@ -723,7 +723,7 @@ describe('AlertDetailFlyout', () => {
       expect(queryByTestId('alertDetailHeaderRow')).not.toHaveTextContent('OpenSearch');
     });
 
-    it('lists Started, Rule, SLO and Account in the body; the rest in a collapsed More details', () => {
+    it('lists Started, Rule and SLO in the body; the rest in a collapsed More details', () => {
       const { getByTestId } = render(
         <AlertDetailFlyout
           alert={{
@@ -733,12 +733,6 @@ describe('AlertDetailFlyout', () => {
               monitor_name: 'Errors',
               slo_id: 'slo-1',
               slo_name: 'Checkout availability',
-            },
-            cloudWatch: {
-              state: 'ALARM',
-              alarmType: 'metric',
-              accountId: '123456789012',
-              region: 'us-east-1',
             },
           }}
           datasources={datasources}
@@ -750,8 +744,7 @@ describe('AlertDetailFlyout', () => {
       const titles = Array.from(summary.querySelectorAll('.euiDescriptionList__title')).map(
         (el) => el.textContent
       );
-      expect(titles).toEqual(['Started', 'Rule', 'SLO', 'Account']);
-      expect(summary).toHaveTextContent('123456789012');
+      expect(titles).toEqual(['Started', 'Rule', 'SLO']);
       const more = getByTestId('alertDetailMoreDetails');
       expect(more).toHaveTextContent('More details');
       expect(more.querySelector('.euiAccordion-isOpen')).toBeNull();

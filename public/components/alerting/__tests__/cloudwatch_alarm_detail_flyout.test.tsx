@@ -251,10 +251,41 @@ describe('CloudWatchAlarmDetailFlyout header', () => {
     expect(screen.queryByText('CloudWatch state')).toBeNull();
     expect(screen.queryByText('Source')).toBeNull();
     expect(screen.getByTestId('cwAlarmHeaderTags')).not.toHaveTextContent('Metric');
-    // Account and Region stay.
-    expect(screen.getByText('Account')).toBeInTheDocument();
-    expect(screen.getByText('123456789012')).toBeInTheDocument();
-    expect(screen.getByText('Region')).toBeInTheDocument();
+    // The region is on the tag's second line only, not repeated under it. The tag text
+    // ("This account") doesn't show the account id, so the Account line stays.
+    expect(screen.queryByText('Region')).toBeNull();
+    expect(screen.getAllByText('us-east-1')).toHaveLength(1);
+    expect(screen.getByTestId('cwAlarmHeaderAccount')).toHaveTextContent('Account 123456789012');
+  });
+
+  it('drops the Account line when the tag already shows the account id', () => {
+    mockHook({
+      detail: {
+        ...detailFixture(),
+        alarm: { ...detailFixture().alarm, accountId: '123456789012' },
+      },
+    });
+    render(
+      <I18nProvider>
+        <CloudWatchAlarmDetailFlyout
+          rule={row}
+          datasource={{
+            id: 'cloudwatch',
+            name: 'prod-account',
+            type: 'cloudwatch',
+            url: '',
+            enabled: true,
+            accountId: '123456789012',
+          }}
+          onClose={jest.fn()}
+        />
+      </I18nProvider>
+    );
+    expect(screen.getByTestId('cwAlarmDatasource')).toHaveTextContent(
+      'This account (123456789012)'
+    );
+    expect(screen.queryByTestId('cwAlarmHeaderAccount')).toBeNull();
+    expect(screen.queryByText('Region')).toBeNull();
   });
 
   it('shows OK as a dot, not a breach', () => {
