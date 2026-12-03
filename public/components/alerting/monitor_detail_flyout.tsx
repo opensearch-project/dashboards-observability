@@ -55,7 +55,7 @@ import { observabilityApmSloID } from '../../../common/constants/apm';
 import { coreRefs } from '../../framework/core_refs';
 import { isPending } from './monitors_table/pending_rules';
 
-import { STATE_COLORS, HEALTH_COLORS, getRuleStatusColor } from './shared_constants';
+import { getNativeAlertStateColor, HEALTH_COLORS, getRuleStatusColor } from './shared_constants';
 import {
   getMonitorStateLabel,
   getNativeAlertStateLabel,
@@ -335,7 +335,7 @@ export const MonitorDetailFlyout: React.FC<MonitorDetailFlyoutProps> = ({
         defaultMessage: 'Status',
       }),
       render: (s: string) => (
-        <EuiHealth color={STATE_COLORS[s] || 'subdued'}>
+        <EuiHealth color={getNativeAlertStateColor(monitor.datasourceType, s)}>
           {getNativeAlertStateLabel(monitor.datasourceType, s)}
         </EuiHealth>
       ),

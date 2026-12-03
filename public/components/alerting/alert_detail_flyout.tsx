@@ -36,7 +36,11 @@ import { coreRefs } from '../../framework/core_refs';
 import { AnomalyDetailContent } from './anomaly_detail_flyout';
 import { AlertingOpenSearchService } from './query_services/alerting_opensearch_service';
 import { LinkifyAnnotation } from './linkify_annotation';
-import { canAcknowledgeAlert, formatDatasourceType, STATE_COLORS } from './shared_constants';
+import {
+  canAcknowledgeAlert,
+  formatDatasourceType,
+  getNativeAlertStateColor,
+} from './shared_constants';
 import { EMPTY_VALUE, getNativeAlertStateLabel, isBreachStatus } from './enum_labels';
 import { NativeStatus } from './native_status';
 import { SeverityTag } from './severity_tag';
@@ -359,7 +363,7 @@ export const AlertDetailFlyout: React.FC<AlertDetailFlyoutProps> = ({
           <EuiFlexItem grow={false}>
             <NativeStatus
               label={getNativeAlertStateLabel(alert.datasourceType, alert.state)}
-              color={STATE_COLORS[alert.state] || 'subdued'}
+              color={getNativeAlertStateColor(alert.datasourceType, alert.state)}
               breached={isBreachStatus('alert', alert.datasourceType, alert.state)}
               data-test-subj="alertDetailStatus"
             />

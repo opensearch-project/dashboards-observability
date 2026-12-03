@@ -702,6 +702,10 @@ describe('AlertDetailFlyout', () => {
       );
       expect(getByTestId('alertDetailStatus')).toHaveTextContent('Inactive');
       expect(getByTestId('alertDetailStatus')).not.toHaveAttribute('data-breached');
+      // The gray of an inactive Prometheus rule, not the resolved green.
+      const dot = getByTestId('alertDetailStatus').querySelector('[class*="Icon--"]');
+      expect(dot?.getAttribute('class')).not.toMatch(/Icon--success/);
+      expect(dot?.getAttribute('class')).not.toMatch(/Icon--danger/);
     });
 
     it('drops the source-type chip and the "Open rule" button', () => {

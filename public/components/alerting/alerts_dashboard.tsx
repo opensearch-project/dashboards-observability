@@ -54,7 +54,7 @@ import {
   SEVERITY_SORT_ORDER,
   sortBySeverity,
   isStandardOpenSearchDatasource,
-  STATE_COLORS,
+  getNativeAlertStateColor,
 } from './shared_constants';
 import {
   EMPTY_VALUE,
@@ -886,7 +886,10 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
   // and unmapped states.
   const stateFacetColorMap = useMemo(() => {
     const map: Record<string, string> = {};
-    for (const key of uniqueStates) map[key] = STATE_COLORS[statusKeyState(key)] || 'subdued';
+    for (const key of uniqueStates) {
+      const sep = key.indexOf(':');
+      map[key] = getNativeAlertStateColor(key.slice(0, Math.max(sep, 0)), statusKeyState(key));
+    }
     return map;
   }, [uniqueStates]);
   // One sub-heading per data source type. Anomaly alerts come from OpenSearch anomaly
@@ -1061,7 +1064,7 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
           return (
             <NativeStatus
               label={getNativeAlertStateLabel(alert.datasourceType, state)}
-              color={STATE_COLORS[state] || 'subdued'}
+              color={getNativeAlertStateColor(alert.datasourceType, state)}
               breached={isBreachStatus('alert', alert.datasourceType, state)}
               data-test-subj="alertsTableStatus"
             />

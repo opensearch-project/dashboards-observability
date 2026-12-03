@@ -5,8 +5,7 @@
 
 import React from 'react';
 import { render, screen } from '@testing-library/react';
-import { euiThemeVars } from '@osd/ui-shared-deps/theme';
-import { BREACH_DOT_COLOR, NativeStatus } from '../native_status';
+import { NativeStatus } from '../native_status';
 
 describe('NativeStatus', () => {
   it("renders a breach as the theme's danger-red dot with the word in bold", () => {
@@ -17,7 +16,9 @@ describe('NativeStatus', () => {
     expect(screen.getByText('In alarm')).toHaveStyle({ fontWeight: 600 });
     expect(st.className).toMatch(/euiHealth/);
     expect(st.className).not.toMatch(/euiBadge/);
-    expect(BREACH_DOT_COLOR).toBe(euiThemeVars.euiColorDanger);
+    // The theme's named danger color, not a hex override.
+    expect(st.querySelector('[class*="Icon--danger"]')).not.toBeNull();
+    expect(st.querySelector('svg')?.getAttribute('style') ?? '').not.toMatch(/fill/);
   });
 
   it('renders any other status as a dot with the word, also in bold', () => {

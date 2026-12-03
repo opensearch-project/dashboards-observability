@@ -6,7 +6,18 @@
 import React from 'react';
 import { render, within } from '@testing-library/react';
 import { buildTableColumns } from '../monitors_table_columns';
-import type { Datasource, UnifiedRuleSummary } from '../../../../../common/types/alerting';
+import type {
+  Datasource,
+  MonitorStatus,
+  UnifiedRuleSummary,
+} from '../../../../../common/types/alerting';
+// The named color of an `EuiHealth` dot (`default` has no color class).
+const dotColor = (el: HTMLElement) =>
+  el
+    .querySelector('[class*="Icon--"]')
+    ?.getAttribute('class')
+    ?.match(/Icon--(primary|secondary|success|accent|warning|danger|text|subdued|ghost)\b/)?.[1] ??
+  'default';
 
 const baseParams = {
   filtered: [] as UnifiedRuleSummary[],
@@ -104,6 +115,21 @@ describe('monitors_table_columns native status words', () => {
     const inactive = statusCell({ datasourceType: 'prometheus', status: 'muted' });
     expect(inactive.getByText('Inactive')).toBeInTheDocument();
     expect(inactive.queryByText('Muted')).toBeNull();
+    // The same gray as a resolved Prometheus alert, which also reads "Inactive".
+    expect(dotColor(inactive.getByTestId('rulesTableStatus'))).toBe('default');
+  });
+  it('shows a detector or forecaster that failed with the warning dot, not the breach red', () => {
+    const failed: MonitorStatus[] = ['Failed', 'Initialization failure', 'Unexpected failure'];
+    for (const status of failed) {
+      const cell = statusCell({ datasourceType: 'opensearch', status });
+      const dot = cell.getByTestId('rulesTableStatus');
+      expect(dot).toHaveTextContent(status);
+      expect(dot).not.toHaveAttribute('data-breached');
+      expect(dotColor(dot)).toBe('warning');
+      cell.unmount();
+    }
+    const firing = statusCell({ datasourceType: 'prometheus', status: 'active' });
+    expect(dotColor(firing.getByTestId('rulesTableStatus'))).toBe('danger');
   });
   it('reads OK for a CloudWatch alarm in OK, with no CW: chip', () => {
     const { getByText, queryByText } = statusCell({
