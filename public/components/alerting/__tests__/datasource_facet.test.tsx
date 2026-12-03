@@ -242,7 +242,10 @@ describe('DatasourceFacet', () => {
     expect(screen.queryByTestId('facetGroup-datasource-search')).toBeNull();
     expect(screen.queryByRole('region')).toBeNull();
     expect(screen.getByTestId('datasourceFacetLimitStatus')).toBe(status);
+    // The collapsed body holds only the empty live region, so it adds no indent.
+    expect((status.parentElement as HTMLElement).style.paddingLeft).toBe('');
     renderCollapsed(false);
+    expect((status.parentElement as HTMLElement).style.paddingLeft).toBe('4px');
     expect(screen.getByTestId('datasourceFacetLimitStatus')).toBe(status);
     expect(status).toHaveTextContent('Limit reached');
   });
@@ -320,20 +323,80 @@ describe('DatasourceFacet', () => {
       'datasource-cwRegion-us-east-1',
       'datasource-cwRegion-eu-west-1',
     ]);
-    expect(cw.getByLabelText('us-west-2 · This region')).toBeChecked();
-    expect(cw.getByLabelText('us-east-1')).toBeChecked();
-    expect(cw.getByLabelText('eu-west-1')).not.toBeChecked();
+    expect(cw.getByLabelText(/^us-west-2 · This region/)).toBeChecked();
+    expect(cw.getByLabelText(/^us-east-1/)).toBeChecked();
+    expect(cw.getByLabelText(/^eu-west-1/)).not.toBeChecked();
+  });
+
+  it('reads each region with its name and count, inside the checkbox label', () => {
+    renderFacet({
+      selectedDsIds: ['cloudwatch_us-west-2_prod'],
+      cloudWatch: {
+        regions: targets.regions,
+        defaultRegion: targets.defaultRegion,
+        regionCounts: { 'us-west-2': 4 },
+        selectedRegions: ['us-west-2'],
+        onRegionsChange: jest.fn(),
+        onPairCapReached: jest.fn(),
+      },
+    });
+    // The name is visible text, not only a title, and both name and count are in the label.
+    expect(screen.getByTestId('cloudWatchRegion-eu-west-1-name')).toHaveTextContent(
+      'Europe (Ireland)'
+    );
+    expect(screen.getByLabelText('us-west-2 · This regionUS West (Oregon)(4)')).toBeChecked();
+    expect(screen.getByLabelText('eu-west-1Europe (Ireland)')).not.toBeChecked();
+  });
+
+  it('shows a failed region with the error indicator, and no count while loading or unread', () => {
+    const cloudWatch = {
+      regions: targets.regions,
+      defaultRegion: targets.defaultRegion,
+      regionCounts: { 'us-west-2': 2 },
+      selectedRegions: ['us-west-2', 'us-east-1', 'eu-west-1'],
+      onRegionsChange: jest.fn(),
+      onPairCapReached: jest.fn(),
+    };
+    const row = (id: string) =>
+      screen.getByTestId(`cloudWatchRegion-${id}`).closest('.altFacetCheckboxRow') as HTMLElement;
+    const { unmount } = renderFacet({
+      selectedDsIds: ['cloudwatch_us-west-2_prod'],
+      cloudWatch: {
+        ...cloudWatch,
+        regionErrors: { 'us-east-1': 'Could not connect. timeout' },
+        unreadRegions: ['us-east-1', 'eu-west-1'],
+      },
+    });
+    expect(within(row('us-west-2')).getByText('(2)')).toBeInTheDocument();
+    // The failed region: the indicator with its error, and no "(0)".
+    expect(row('us-east-1').querySelector('.altFacetCount')).toBeNull();
+    fireEvent.click(screen.getByTestId('facetGroup-datasource-error-cwRegion-us-east-1'));
+    expect(
+      screen.getByTestId('facetGroup-datasource-error-cwRegion-us-east-1-popover')
+    ).toHaveTextContent('Could not connect. timeout');
+    // Unread without a shown error (missing permissions): no count, no indicator.
+    expect(row('eu-west-1').querySelector('.altFacetCount')).toBeNull();
+    expect(screen.queryByTestId('facetGroup-datasource-error-cwRegion-eu-west-1')).toBeNull();
+    unmount();
+    // While the tab's items load, no row shows a count.
+    renderFacet({
+      selectedDsIds: ['cloudwatch_us-west-2_prod'],
+      cloudWatch: { ...cloudWatch, regionsLoading: true },
+    });
+    expect(
+      screen.getByTestId('cloudWatchRegionControl').querySelector('.altFacetCount')
+    ).toBeNull();
   });
 
   it('reports a checked or unchecked region, but never an empty region list', () => {
     const { onRegionsChange } = renderFacet({
       selectedDsIds: ['cloudwatch_us-west-2_prod', 'cloudwatch_us-east-1_prod'],
     });
-    fireEvent.click(screen.getByLabelText('eu-west-1'));
+    fireEvent.click(screen.getByTestId('cloudWatchRegion-eu-west-1'));
     expect(onRegionsChange).toHaveBeenLastCalledWith(['us-west-2', 'us-east-1', 'eu-west-1']);
     // The parent refused the change (cap or pair limit): the checkbox stays unchecked.
-    expect(screen.getByLabelText('eu-west-1')).not.toBeChecked();
-    fireEvent.click(screen.getByLabelText('us-east-1'));
+    expect(screen.getByTestId('cloudWatchRegion-eu-west-1')).not.toBeChecked();
+    fireEvent.click(screen.getByTestId('cloudWatchRegion-us-east-1'));
     expect(onRegionsChange).toHaveBeenLastCalledWith(['us-west-2']);
     onRegionsChange.mockClear();
     const { container } = renderFacet({
@@ -349,7 +412,7 @@ describe('DatasourceFacet', () => {
     expect(onRegionsChange).not.toHaveBeenCalled();
   });
 
-  it('marks the home region, shows counts on checked regions only, and folds a long region list', () => {
+  it('marks the home region, shows counts on checked regions only, and folds a long region list, keeping checked rows in view', () => {
     const regions = [
       'us-west-2',
       'us-east-1',
@@ -375,10 +438,18 @@ describe('DatasourceFacet', () => {
       within(control)
         .getAllByRole('checkbox')
         .map((c) => c.id.replace('datasource-cwRegion-', ''));
-    // Home first, then the offered order, checked or not; five rows until expanded.
-    expect(ids()).toEqual(['eu-west-1', 'us-west-2', 'us-east-1', 'ap-south-1', 'sa-east-1']);
-    expect(within(control).getByLabelText('eu-west-1 · This region')).not.toBeChecked();
-    fireEvent.click(within(control).getByText('+2 more'));
+    // Home first, then the offered order, checked or not; five rows until expanded, plus the
+    // checked eu-north-1 past them, so every region being read is in view.
+    expect(ids()).toEqual([
+      'eu-west-1',
+      'us-west-2',
+      'us-east-1',
+      'ap-south-1',
+      'sa-east-1',
+      'eu-north-1',
+    ]);
+    expect(within(control).getByLabelText(/^eu-west-1 · This region/)).not.toBeChecked();
+    fireEvent.click(within(control).getByText('+1 more'));
     expect(ids()).toEqual([
       'eu-west-1',
       'us-west-2',
@@ -397,7 +468,7 @@ describe('DatasourceFacet', () => {
     expect(row('eu-west-1').querySelector('.altFacetCount')).toBeNull();
     expect(row('us-east-1').querySelector('.altFacetCount')).toBeNull();
     fireEvent.click(within(control).getByText('Show less'));
-    expect(ids()).toHaveLength(5);
+    expect(ids()).toHaveLength(6);
   });
 
   it('keeps every region row in place when one is checked or unchecked', () => {

@@ -87,6 +87,7 @@ import './alerting.scss';
 import type { OpenSearchFormState } from './create_monitor/create_monitor_types';
 import {
   countCloudWatchItemsByRegion,
+  cloudWatchRegionIssues,
   extractPplValidationError,
   extractServerErrorMessage,
   extractServerErrorStatus,
@@ -1988,7 +1989,7 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
             onRefresh={handleRefreshTime}
             datasourceErrorMap={datasourceErrorMapByName}
             unreachableDatasources={unreachableSelection}
-            cloudWatch={cloudWatchFacetWithCounts}
+            cloudWatch={alertsCloudWatchFacet}
             datasourceLimitMessage={datasourceLimitMessage}
             initialSearchQuery={linkedSearchFor('alerts')}
             initialSearchQueryKey={deepLink.seq}
@@ -2031,7 +2032,7 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
           onDatasourceCapReached={handleDatasourceCapReached}
           datasourceErrorMap={datasourceErrorMapByName}
           unreachableDatasources={unreachableSelection}
-          cloudWatch={cloudWatchFacetWithCounts}
+          cloudWatch={rulesCloudWatchFacet}
           datasourceLimitMessage={datasourceLimitMessage}
           initialSearchQuery={linkedSearchFor('rules')}
           initialSearchQueryKey={deepLink.seq}
@@ -2193,6 +2194,41 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
     if (issues.some((i) => !i)) return [];
     return issues.map((i) => ({ name: i!.datasourceName, error: datasourceIssueText(i!) }));
   }, [selectedDsIds, datasourceIssues, datasourceIssueText]);
+
+  // The Regions rows of each tab: a region whose read failed shows the error indicator (or, for
+  // missing permissions, stays quiet) and no count, and no row shows a count while the tab's
+  // items load, so "(0)" only ever means "nothing there".
+  const cloudWatchRegionState = useMemo(
+    () =>
+      cloudWatchRegionIssues(
+        selectedDsIds,
+        datasources,
+        cloudWatchTargets,
+        datasourceIssues,
+        datasourceIssueText
+      ),
+    [selectedDsIds, datasources, cloudWatchTargets, datasourceIssues, datasourceIssueText]
+  );
+  const cloudWatchFacetFor = useCallback(
+    (regionsLoading: boolean): DatasourceFacetCloudWatch | undefined =>
+      cloudWatchFacetWithCounts?.countRegions
+        ? {
+            ...cloudWatchFacetWithCounts,
+            regionErrors: cloudWatchRegionState.errors,
+            unreadRegions: cloudWatchRegionState.unread,
+            regionsLoading,
+          }
+        : cloudWatchFacetWithCounts,
+    [cloudWatchFacetWithCounts, cloudWatchRegionState]
+  );
+  const alertsCloudWatchFacet = useMemo(
+    () => cloudWatchFacetFor(alertsLoading),
+    [cloudWatchFacetFor, alertsLoading]
+  );
+  const rulesCloudWatchFacet = useMemo(
+    () => cloudWatchFacetFor(dataLoading),
+    [cloudWatchFacetFor, dataLoading]
+  );
 
   // Fire toasts on transitions for the fetch errors, the missing alerting
   // plugin, result truncation and the Prometheus legacy fallback.
