@@ -704,7 +704,6 @@ export class HttpOpenSearchBackend implements OpenSearchBackend {
     const inner = (t.query_level_trigger ||
       t.bucket_level_trigger ||
       t.document_level_trigger ||
-      t.doc_level_trigger ||
       t) as OSRawTrigger;
     return {
       id: inner.id || '',
