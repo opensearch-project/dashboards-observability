@@ -63,7 +63,7 @@ import {
   isBreachStatus,
 } from './enum_labels';
 import { NativeStatus } from './native_status';
-import { SeverityTag } from './severity_tag';
+import { SEVERITY_ICONS, SeverityTag } from './severity_tag';
 import { formatTimestamp } from './time_format';
 import { ALERT_KIND_HEX } from './alert_colors';
 import { INTERNAL_LABEL_KEYS } from './monitors_table/monitors_table_helpers';
@@ -1018,7 +1018,8 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
     defaultCollapsed = false,
     showOptionCount = false,
     displayMap?: Record<string, string>,
-    optionGroups?: Array<{ label: string; options: string[] }>
+    optionGroups?: Array<{ label: string; options: string[] }>,
+    iconMap?: Record<string, string>
   ) => (
     <FacetFilterGroup
       key={id}
@@ -1032,6 +1033,7 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
       colorMap={colorMap}
       colorStyle="health"
       optionGroups={optionGroups}
+      iconMap={iconMap}
       showOptionCount={showOptionCount}
       isCollapsed={isFacetCollapsed(id, defaultCollapsed)}
       onToggleCollapse={(facetId) => toggleFacetCollapse(facetId, defaultCollapsed)}
@@ -1456,11 +1458,13 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
                   filters.severity,
                   (v) => updateFilter('severity', v),
                   facetCounts.counts.severity,
-                  // No swatches: severity is a neutral tag.
+                  // No swatches: severity is a neutral tag, with the tag's icons.
                   undefined,
                   false,
                   false,
-                  severityDisplayMap
+                  severityDisplayMap,
+                  undefined,
+                  SEVERITY_ICONS
                 )}
                 {renderFacetGroup(
                   'state',

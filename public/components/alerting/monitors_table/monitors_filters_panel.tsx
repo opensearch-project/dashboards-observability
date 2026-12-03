@@ -46,6 +46,7 @@ import { getRuleStatusColor, HEALTH_COLORS, TYPE_LABELS } from '../shared_consta
 import { getMonitorStateLabel, getNativeRuleStatusLabel, getSeverityLabel } from '../enum_labels';
 import { collectLabelValues, FilterState, splitRuleStatusKey } from './monitors_table_filters';
 import { INTERNAL_LABEL_KEYS, SavedSearch } from './monitors_table_helpers';
+import { SEVERITY_ICONS } from '../severity_tag';
 
 // Status options within a data source: breach first, then the waiting and quiet states
 // (the Alerts tab's order); anything else follows by name.
@@ -217,7 +218,8 @@ export const MonitorsFiltersPanel: React.FC<MonitorsFiltersPanelProps> = ({
     colorMap?: Record<string, string>,
     defaultCollapsed = false,
     showOptionCount = false,
-    optionGroups?: Array<{ label: string; options: string[] }>
+    optionGroups?: Array<{ label: string; options: string[] }>,
+    iconMap?: Record<string, string>
   ) => (
     <FacetFilterGroup
       key={id}
@@ -231,6 +233,7 @@ export const MonitorsFiltersPanel: React.FC<MonitorsFiltersPanelProps> = ({
       colorMap={colorMap}
       colorStyle="health"
       optionGroups={optionGroups}
+      iconMap={iconMap}
       showOptionCount={showOptionCount}
       isCollapsed={isFacetCollapsed(id, defaultCollapsed)}
       onToggleCollapse={(facetId) => toggleFacetCollapse(facetId, defaultCollapsed)}
@@ -316,8 +319,13 @@ export const MonitorsFiltersPanel: React.FC<MonitorsFiltersPanelProps> = ({
           filters.severity,
           (v) => updateFilter('severity', v as UnifiedAlertSeverity[]),
           facetCounts.counts.severity,
-          severityDisplayMap
-          // No swatches: severity is a neutral tag.
+          severityDisplayMap,
+          // No swatches: severity is a neutral tag, with the tag's icons.
+          undefined,
+          false,
+          false,
+          undefined,
+          SEVERITY_ICONS
         )}
         {renderFacetGroup(
           'monitorType',

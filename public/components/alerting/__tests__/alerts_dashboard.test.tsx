@@ -954,6 +954,11 @@ describe('AlertsDashboard', () => {
     expect(facet.querySelector('[data-test-subj^="facetGroup-severity-swatch-"]')).toBeNull();
     expect(facet.querySelector('.euiHealth')).toBeNull();
     expect(within(facet).getByText('Critical')).toBeInTheDocument();
+    // The tag's non-color cue: Critical carries its icon in the tag and in the filter.
+    expect(critical.querySelector('.euiBadge__icon')).not.toBeNull();
+    expect(medium.querySelector('.euiBadge__icon')).toBeNull();
+    expect(within(facet).getByTestId('facetGroup-severity-icon-critical')).toBeInTheDocument();
+    expect(within(facet).queryByTestId('facetGroup-severity-icon-medium')).toBeNull();
   });
   it('renders severity as a labeled badge, not a bare color dot', () => {
     render(<AlertsDashboard {...baseProps} alerts={[sampleAlert]} />);
