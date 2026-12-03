@@ -130,22 +130,6 @@ export function persistTimeRange(
   }
 }
 
-// =========================================================================
-// Datasource token resolution
-// =========================================================================
-
-/**
- * Resolve an array of user-supplied tokens (names or ids) against the loaded
- * datasource list, returning the matched datasource ids in input order, with
- * duplicates removed. Unknown tokens are dropped silently — the setting
- * accepts free strings, so typos shouldn't block the page.
- *
- * Matching is case-insensitive and probes every stable handle we expose
- * on a Datasource: id (ds-N, churns across discovery passes — accepted
- * for in-session compatibility but not reliable across restarts), name,
- * directQueryName (stable SQL-plugin connection name for Prom), and
- * mdsId (stable saved-object id for MDS OpenSearch datasources).
- */
 /**
  * Items per CloudWatch region: an item counts toward the region of its CloudWatch datasource
  * (the source's default region when the datasource has none). Other items are left out.
@@ -169,6 +153,22 @@ export function countCloudWatchItemsByRegion(
   return counts;
 }
 
+// =========================================================================
+// Datasource token resolution
+// =========================================================================
+
+/**
+ * Resolve an array of user-supplied tokens (names or ids) against the loaded
+ * datasource list, returning the matched datasource ids in input order, with
+ * duplicates removed. Unknown tokens are dropped silently — the setting
+ * accepts free strings, so typos shouldn't block the page.
+ *
+ * Matching is case-insensitive and probes every stable handle we expose
+ * on a Datasource: id (ds-N, churns across discovery passes — accepted
+ * for in-session compatibility but not reliable across restarts), name,
+ * directQueryName (stable SQL-plugin connection name for Prom), and
+ * mdsId (stable saved-object id for MDS OpenSearch datasources).
+ */
 export function resolveDatasourceTokens(tokens: string[], datasources: Datasource[]): string[] {
   const lookup = new Map<string, string>();
   const add = (key: string | undefined, id: string) => {

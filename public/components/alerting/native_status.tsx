@@ -5,13 +5,6 @@
 
 import React from 'react';
 import { EuiHealth } from '@elastic/eui';
-import { euiThemeVars } from '@osd/ui-shared-deps/theme';
-
-/**
- * Breach dot color: the theme's danger red (#BD271E in the light theme), so red means
- * breached for every data source. Not the chart palette's salmon, which reads as orange.
- */
-export const BREACH_DOT_COLOR = euiThemeVars.euiColorDanger;
 
 export interface NativeStatusProps {
   /** The status in the data source's own word (In alarm, Firing, Active, ...). */
@@ -46,10 +39,10 @@ export const NativeStatus: React.FC<NativeStatusProps> = ({
     </span>
   );
   // Every status is a dot and a word, so it still reads in grayscale. A breach
-  // (In alarm, Firing, Active) gets the danger red; `data-breached` marks it for tests.
+  // (In alarm, Firing, Active) gets `danger`, the theme's red; `data-breached` marks it.
   return (
     <EuiHealth
-      color={breached ? BREACH_DOT_COLOR : color}
+      color={breached ? 'danger' : color}
       data-test-subj={dataTestSubj}
       data-breached={breached ? 'true' : undefined}
     >

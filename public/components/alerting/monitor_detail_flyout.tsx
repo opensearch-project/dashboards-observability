@@ -51,11 +51,11 @@ import { ConditionPreviewGraph } from './monitor_detail/condition_preview_graph'
 import { humanizeCondition } from './monitor_detail/humanize_condition';
 import { normalizeDuration } from './utils/duration';
 import { observabilityAlertingID } from '../../../common/constants/shared';
-import { observabilityApmSloID } from '../../../common/constants/apm';
+import { navigateToSloDetail } from './slo_navigation';
 import { coreRefs } from '../../framework/core_refs';
 import { isPending } from './monitors_table/pending_rules';
 
-import { STATE_COLORS, HEALTH_COLORS, getRuleStatusColor } from './shared_constants';
+import { getNativeAlertStateColor, HEALTH_COLORS, getRuleStatusColor } from './shared_constants';
 import {
   getMonitorStateLabel,
   getNativeAlertStateLabel,
@@ -143,16 +143,11 @@ export const MonitorDetailFlyout: React.FC<MonitorDetailFlyoutProps> = ({
   datasource,
 }) => {
   const sloId = monitor.labels?.slo_id;
-  // The SLO detail page lives in the SLO app: switch apps (workspace-aware), then fire a
-  // hashchange once it has mounted, as the alert flyout's SLO link does.
+  // The SLO detail page lives in the SLO app; the alert flyout's SLO link uses the same helper.
   const openSlo = () => {
     if (!sloId) return;
     onClose();
-    Promise.resolve(
-      coreRefs?.application?.navigateToApp(observabilityApmSloID, {
-        path: `#/slos/${encodeURIComponent(sloId)}`,
-      })
-    ).then(() => window.dispatchEvent(new HashChangeEvent('hashchange')));
+    navigateToSloDetail(sloId);
   };
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showEditRedirectConfirm, setShowEditRedirectConfirm] = useState(false);
@@ -343,7 +338,7 @@ export const MonitorDetailFlyout: React.FC<MonitorDetailFlyoutProps> = ({
         defaultMessage: 'Status',
       }),
       render: (s: string) => (
-        <EuiHealth color={STATE_COLORS[s] || 'subdued'}>
+        <EuiHealth color={getNativeAlertStateColor(monitor.datasourceType, s)}>
           {getNativeAlertStateLabel(monitor.datasourceType, s)}
         </EuiHealth>
       ),

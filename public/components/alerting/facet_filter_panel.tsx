@@ -30,7 +30,6 @@ import {
 import { i18n } from '@osd/i18n';
 import { FormattedMessage } from '@osd/i18n/react';
 import { TruncatedLabel } from '../common/truncated_label';
-import { UNKNOWN_HEX } from './alert_colors';
 // Note: `.altFacetErrorBtn` / `.altFacetErrorPopover` (and the pre-existing
 // `altFacet*` classes) live in `alerting.scss`, which the alerting pages that
 // render this component already import. This shared component deliberately
@@ -49,13 +48,8 @@ export interface FacetGroupConfig {
   onChange: (values: string[]) => void;
   counts: Record<string, number>;
   displayMap?: Record<string, string>;
+  /** Per-option `EuiHealth` dot color, for status options. */
   colorMap?: Record<string, string>;
-  /**
-   * How `colorMap` renders: `health` (default) is the status dot, reserved for
-   * process states; `swatch` is a small badge-shaped square for values shown as
-   * badges in the table (severity), so the filter matches the badge color.
-   */
-  colorStyle?: 'health' | 'swatch';
   /** Optional per-option leading icon (e.g. logoOpenSearch / logoPrometheus). */
   iconMap?: Record<string, string>;
   /**
@@ -190,7 +184,6 @@ export const FacetFilterGroup: React.FC<FacetFilterGroupProps> = ({
   counts,
   displayMap,
   colorMap,
-  colorStyle = 'health',
   iconMap,
   errorMap,
   searchable,
@@ -279,23 +272,7 @@ export const FacetFilterGroup: React.FC<FacetFilterGroupProps> = ({
             minWidth: 0,
           }}
         >
-          {colorMap && colorStyle === 'swatch' && (
-            <span
-              aria-hidden="true"
-              data-test-subj={`facetGroup-${id}-swatch-${opt}`}
-              style={{
-                display: 'inline-block',
-                width: 12,
-                height: 12,
-                borderRadius: 2,
-                flexShrink: 0,
-                backgroundColor: colorMap[opt] || UNKNOWN_HEX,
-              }}
-            />
-          )}
-          {colorMap && colorStyle === 'health' && (
-            <EuiHealth color={colorMap[opt] || 'subdued'} style={{ marginRight: 0 }} />
-          )}
+          {colorMap && <EuiHealth color={colorMap[opt] || 'subdued'} style={{ marginRight: 0 }} />}
           {iconMap?.[opt] && (
             <EuiIcon
               type={iconMap[opt]}
@@ -370,14 +347,24 @@ export const FacetFilterGroup: React.FC<FacetFilterGroupProps> = ({
     const grouped = new Set(optionGroups.flatMap((g) => g.options));
     return (
       <>
-        {optionGroups.map((group) => {
+        {optionGroups.map((group, index) => {
           const members = new Set(group.options);
           const shown = cappedOptions.filter((o) => members.has(o));
           if (shown.length === 0) return null;
+          // `role="group"` named by the heading, so a screen reader hears "CloudWatch, group"
+          // before "OK, checkbox".
+          const headingId = `${id}-optionGroup-${index}-heading`;
           return (
-            <div key={`group-${group.label}`} data-test-subj={`facetGroup-${id}-optionGroup`}>
+            <div
+              key={`group-${group.label}`}
+              role="group"
+              aria-labelledby={headingId}
+              data-test-subj={`facetGroup-${id}-optionGroup`}
+            >
               <EuiText size="xs" color="subdued" style={{ marginTop: 2, marginBottom: 2 }}>
-                <span data-test-subj="facetOptionGroupHeading">{group.label}</span>
+                <span id={headingId} data-test-subj="facetOptionGroupHeading">
+                  {group.label}
+                </span>
               </EuiText>
               {shown.map(renderOption)}
             </div>

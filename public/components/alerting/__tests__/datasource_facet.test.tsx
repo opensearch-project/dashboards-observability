@@ -162,18 +162,22 @@ describe('toggleDatasourceEntry', () => {
 });
 
 describe('DatasourceFacet', () => {
-  it('shows the limit message at the bottom of the facet, and nothing without one', () => {
+  it('shows the limit message as a warning callout under the search, and nothing without one', () => {
     const { rerender, onChange, onCapReached } = renderFacet({
       limitMessage: 'You can select up to 5 data sources.',
     });
     const message = screen.getByTestId('datasourceFacetLimitMessage');
     expect(message).toHaveTextContent('You can select up to 5 data sources.');
+    expect(message.className).toMatch(/euiCallOut--warning/);
     expect(screen.getByTestId('datasourceFacetLimitStatus')).toContainElement(message);
-    // After the last group.
+    // Right after the search, before the first group, not below every group.
     const facet = screen.getByTestId('facetGroup-datasource');
     const all = Array.from(facet.querySelectorAll('*'));
     expect(all.indexOf(message)).toBeGreaterThan(
-      all.indexOf(screen.getByTestId('datasourceFacet-group-cloudwatch'))
+      all.indexOf(screen.getByTestId('facetGroup-datasource-search'))
+    );
+    expect(all.indexOf(message)).toBeLessThan(
+      all.indexOf(screen.getByTestId('datasourceFacet-group-opensearch'))
     );
     rerender(
       <DatasourceFacet
@@ -217,6 +221,30 @@ describe('DatasourceFacet', () => {
     renderWith(undefined);
     expect(screen.getByRole('status')).toBe(status);
     expect(status).toBeEmptyDOMElement();
+  });
+  it('keeps the live region mounted while the facet is collapsed', () => {
+    const { rerender, onChange, onCapReached } = renderFacet();
+    const status = screen.getByTestId('datasourceFacetLimitStatus');
+    const renderCollapsed = (isCollapsed: boolean) =>
+      rerender(
+        <DatasourceFacet
+          datasources={datasources}
+          selectedDsIds={['os-1']}
+          onChange={onChange}
+          maxDatasources={5}
+          onCapReached={onCapReached}
+          limitMessage="Limit reached"
+          isCollapsed={isCollapsed}
+          onToggleCollapse={jest.fn()}
+        />
+      );
+    renderCollapsed(true);
+    expect(screen.queryByTestId('facetGroup-datasource-search')).toBeNull();
+    expect(screen.queryByRole('region')).toBeNull();
+    expect(screen.getByTestId('datasourceFacetLimitStatus')).toBe(status);
+    renderCollapsed(false);
+    expect(screen.getByTestId('datasourceFacetLimitStatus')).toBe(status);
+    expect(status).toHaveTextContent('Limit reached');
   });
   it('renders a header with the type icon per group and account labels without regions', () => {
     renderFacet();
@@ -347,9 +375,19 @@ describe('DatasourceFacet', () => {
       within(control)
         .getAllByRole('checkbox')
         .map((c) => c.id.replace('datasource-cwRegion-', ''));
-    // Home first, then the checked regions, then the rest; five rows until expanded.
-    expect(ids()).toEqual(['eu-west-1', 'us-west-2', 'eu-north-1', 'us-east-1', 'ap-south-1']);
+    // Home first, then the offered order, checked or not; five rows until expanded.
+    expect(ids()).toEqual(['eu-west-1', 'us-west-2', 'us-east-1', 'ap-south-1', 'sa-east-1']);
     expect(within(control).getByLabelText('eu-west-1 · This region')).not.toBeChecked();
+    fireEvent.click(within(control).getByText('+2 more'));
+    expect(ids()).toEqual([
+      'eu-west-1',
+      'us-west-2',
+      'us-east-1',
+      'ap-south-1',
+      'sa-east-1',
+      'ca-central-1',
+      'eu-north-1',
+    ]);
     const row = (id: string) =>
       screen.getByTestId(`cloudWatchRegion-${id}`).closest('.altFacetCheckboxRow') as HTMLElement;
     // Checked regions show their count, zero included.
@@ -358,10 +396,44 @@ describe('DatasourceFacet', () => {
     // An unchecked region isn't read, so it shows no count rather than "(0)".
     expect(row('eu-west-1').querySelector('.altFacetCount')).toBeNull();
     expect(row('us-east-1').querySelector('.altFacetCount')).toBeNull();
-    fireEvent.click(within(control).getByText('+2 more'));
-    expect(ids()).toHaveLength(7);
     fireEvent.click(within(control).getByText('Show less'));
     expect(ids()).toHaveLength(5);
+  });
+
+  it('keeps every region row in place when one is checked or unchecked', () => {
+    const regions = ['us-east-1', 'us-west-2', 'eu-west-1'].map((id) => ({ id, name: id }));
+    const cloudWatch = (selectedRegions: string[]) => ({
+      regions,
+      defaultRegion: 'eu-west-1',
+      selectedRegions,
+      onRegionsChange: jest.fn(),
+      onPairCapReached: jest.fn(),
+    });
+    const { rerender, onChange, onCapReached } = renderFacet({
+      selectedDsIds: ['cloudwatch_us-west-2_prod'],
+      cloudWatch: cloudWatch(['us-west-2']),
+    });
+    const ids = () =>
+      within(screen.getByTestId('cloudWatchRegionControl'))
+        .getAllByRole('checkbox')
+        .map((c) => c.id.replace('datasource-cwRegion-', ''));
+    const before = ids();
+    // The offered order after home, though us-west-2 is the checked one.
+    expect(before).toEqual(['eu-west-1', 'us-east-1', 'us-west-2']);
+    // Checking us-east-1 moves nothing.
+    rerender(
+      <DatasourceFacet
+        datasources={datasources}
+        selectedDsIds={['cloudwatch_us-west-2_prod']}
+        onChange={onChange}
+        maxDatasources={5}
+        onCapReached={onCapReached}
+        cloudWatch={cloudWatch(['us-east-1', 'us-west-2'])}
+        isCollapsed={false}
+        onToggleCollapse={jest.fn()}
+      />
+    );
+    expect(ids()).toEqual(before);
   });
 
   it('splits the CloudWatch accounts under This account and Cross-account', () => {
@@ -378,6 +450,15 @@ describe('DatasourceFacet', () => {
     expect(cw.getByLabelText('Partner (read-only)')).toBeInTheDocument();
     // No Regions section while no CloudWatch account is checked.
     expect(screen.queryByTestId('cloudWatchRegionControl')).toBeNull();
+  });
+
+  it('names the account groups by their headings, so each checkbox is heard in its section', () => {
+    renderFacet();
+    const own = screen.getByRole('group', { name: 'This account' });
+    expect(within(own).getByRole('checkbox', { name: 'Your AWS permissions' })).toBeInTheDocument();
+    const cross = screen.getByRole('group', { name: 'Cross-account' });
+    expect(within(cross).getByRole('checkbox', { name: 'Prod account' })).toBeInTheDocument();
+    expect(within(cross).queryByRole('checkbox', { name: 'Your AWS permissions' })).toBeNull();
   });
 
   it('shows no Regions control with one region, and a single CloudWatch entry without targets', () => {

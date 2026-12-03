@@ -45,6 +45,7 @@ import {
   isDetectorRule,
   isForecasterRule,
   getRuleStatusColor,
+  ruleStatusSortRank,
   TYPE_LABELS,
 } from '../shared_constants';
 import { getMonitorStateLabel, getNativeRuleStatusLabel, isBreachStatus } from '../enum_labels';
@@ -254,7 +255,12 @@ export function buildTableColumns({
         name: i18n.translate('observability.alerting.monitorsTable.columns.status', {
           defaultMessage: 'Status',
         }),
-        sortable: true,
+        // By the shown word's rank (Firing, Pending, ..., as on the Alerts tab), not the raw
+        // status string; a CloudWatch row sorts by its state at the window end when shown.
+        sortable: (r: UnifiedRuleSummary) => {
+          const atState = cloudWatchStateAt?.(r)?.state;
+          return ruleStatusSortRank(atState ? cloudWatchStateToStatus(atState) : r.status);
+        },
         width: w('status'),
         render: (s: MonitorStatus, item: UnifiedRuleSummary) => {
           // Optimistic rows we injected while the querier catches up render a

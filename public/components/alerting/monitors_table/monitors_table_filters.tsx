@@ -24,6 +24,7 @@ import {
   UnifiedRuleSummary,
 } from '../../../../common/types/alerting';
 import { facetLabels } from '../../../../common/services/alerting/facet_labels';
+import { statusFilterKey } from '../shared_constants';
 
 // ============================================================================
 // Types
@@ -56,14 +57,7 @@ export const emptyFilters = (): FilterState => ({
  * OpenSearch rule's `active` ("Enabled") is not a Prometheus rule's `active` ("Firing").
  */
 export function ruleStatusKey(rule: Pick<UnifiedRuleSummary, 'datasourceType' | 'status'>): string {
-  return `${rule.datasourceType}:${rule.status}`;
-}
-
-/** The data source type and status of a `ruleStatusKey` option. */
-export function splitRuleStatusKey(key: string): { datasourceType: string; status: string } {
-  const sep = key.indexOf(':');
-  if (sep < 0) return { datasourceType: '', status: key };
-  return { datasourceType: key.slice(0, sep), status: key.slice(sep + 1) };
+  return statusFilterKey(rule.datasourceType, rule.status);
 }
 
 // ============================================================================

@@ -66,10 +66,10 @@ import { AlertingOpenSearchService } from './query_services/alerting_opensearch_
 import { CLOUDWATCH_STATE_TO_UNIFIED, getCloudWatchStateHealthColor } from './shared_constants';
 import { getStateHex } from './alert_colors';
 import { formatTimestamp, localizeTimestampsInText } from './time_format';
-import { getCloudWatchStateLabel } from './enum_labels';
+import { getCloudWatchStateLabel, isBreachStatus } from './enum_labels';
 import { NativeStatus } from './native_status';
 import { SeverityTag } from './severity_tag';
-import { DatasourceTag } from './datasource_tag';
+import { DatasourceTag, datasourceTagParts } from './datasource_tag';
 import {
   AlarmTimeWindow,
   defaultAlarmTimeWindow,
@@ -668,33 +668,29 @@ export const CloudWatchAlarmDetailFlyout: React.FC<CloudWatchAlarmDetailFlyoutPr
     (current.monitorType === 'composite' ? 'composite' : 'metric');
   const state = detail?.alarm.stateValue || current.cloudWatch?.state;
   const cw = { accountId: detail?.alarm.accountId, region: detail?.alarm.region };
+  const tagCloudWatch = {
+    accountId: cw.accountId ?? current.cloudWatch?.accountId,
+    region: cw.region ?? current.cloudWatch?.region,
+  };
+  // The Data source tag shows the region on its second line. The account line below it stays
+  // only when the tag's text doesn't already show the account id (a named cross-account scope).
+  const tagLabel = datasourceTagParts({
+    ds: datasource,
+    cloudWatch: tagCloudWatch,
+    datasourceType: 'cloudwatch',
+  }).label;
+  const headerAccount = cw.accountId && !tagLabel.includes(cw.accountId) ? cw.accountId : undefined;
 
-  const headerState = (
-    <EuiText size="s">
-      <EuiFlexGroup gutterSize="l" responsive={false} wrap alignItems="center">
-        {cw?.accountId && (
-          <EuiFlexItem grow={false}>
-            <EuiTextColor color="subdued">
-              {i18n.translate('observability.alerting.cloudwatch.accountLabel', {
-                defaultMessage: 'Account',
-              })}
-            </EuiTextColor>{' '}
-            {cw.accountId}
-          </EuiFlexItem>
-        )}
-        {cw?.region && (
-          <EuiFlexItem grow={false}>
-            <EuiTextColor color="subdued">
-              {i18n.translate('observability.alerting.cloudwatch.regionLabel', {
-                defaultMessage: 'Region',
-              })}
-            </EuiTextColor>{' '}
-            {cw.region}
-          </EuiFlexItem>
-        )}
-      </EuiFlexGroup>
+  const headerState = headerAccount ? (
+    <EuiText size="s" data-test-subj="cwAlarmHeaderAccount">
+      <EuiTextColor color="subdued">
+        {i18n.translate('observability.alerting.cloudwatch.accountLabel', {
+          defaultMessage: 'Account',
+        })}
+      </EuiTextColor>{' '}
+      {headerAccount}
     </EuiText>
-  );
+  ) : null;
 
   return (
     <EuiFlyout onClose={onClose} size="m" aria-labelledby="cwAlarmFlyoutTitle" ownFocus>
@@ -741,7 +737,7 @@ export const CloudWatchAlarmDetailFlyout: React.FC<CloudWatchAlarmDetailFlyoutPr
               <NativeStatus
                 label={getCloudWatchStateLabel(state)}
                 color={getCloudWatchStateHealthColor(state)}
-                breached={state === 'ALARM'}
+                breached={isBreachStatus('alert', 'cloudwatch', CLOUDWATCH_STATE_TO_UNIFIED[state])}
                 data-test-subj="cwAlarmStatus"
               />
             </EuiFlexItem>
@@ -752,17 +748,18 @@ export const CloudWatchAlarmDetailFlyout: React.FC<CloudWatchAlarmDetailFlyoutPr
           <EuiFlexItem grow={false} style={{ minWidth: 0 }}>
             <DatasourceTag
               ds={datasource}
-              cloudWatch={{
-                accountId: cw.accountId ?? current.cloudWatch?.accountId,
-                region: cw.region ?? current.cloudWatch?.region,
-              }}
+              cloudWatch={tagCloudWatch}
               datasourceType="cloudwatch"
               data-test-subj="cwAlarmDatasource"
             />
           </EuiFlexItem>
         </EuiFlexGroup>
-        <EuiSpacer size="s" />
-        {headerState}
+        {headerState && (
+          <>
+            <EuiSpacer size="s" />
+            {headerState}
+          </>
+        )}
       </EuiFlyoutHeader>
 
       <EuiFlyoutBody>

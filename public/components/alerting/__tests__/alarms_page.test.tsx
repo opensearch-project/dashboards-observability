@@ -1531,7 +1531,7 @@ describe('AlarmsPage CloudWatch regions', () => {
     refs.cloudwatchEnabled = undefined;
   });
 
-  it('passes the CloudWatch regions to both tabs, each with its own per-region counts', async () => {
+  it('passes the CloudWatch regions to both tabs, with a per-region counter for their rows', async () => {
     const alert = (id: string, datasourceId: string) => ({
       id,
       datasourceId,
@@ -1575,8 +1575,9 @@ describe('AlarmsPage CloudWatch regions', () => {
         selectedRegions: ['us-east-1', 'eu-west-1'],
       })
     );
-    // The Alerts tab counts alerts; the OpenSearch alert counts in no region.
-    expect(lastProps(mockDashboard).cloudWatch.regionCounts).toEqual({
+    // Each tab counts its own (search-matched) rows; the OpenSearch alert counts in no region.
+    const dashboard = lastProps(mockDashboard);
+    expect(dashboard.cloudWatch.countRegions(dashboard.alerts)).toEqual({
       'us-east-1': 2,
       'eu-west-1': 1,
     });
@@ -1590,7 +1591,8 @@ describe('AlarmsPage CloudWatch regions', () => {
       })
     );
     // The Rules tab counts rules, not alerts.
-    expect(lastProps(mockMonitorsTable).cloudWatch.regionCounts).toEqual({ 'eu-west-1': 1 });
+    const rulesTab = lastProps(mockMonitorsTable);
+    expect(rulesTab.cloudWatch.countRegions(rulesTab.rules)).toEqual({ 'eu-west-1': 1 });
   });
 
   it('selects an added region for the scopes that already have a selection', async () => {
@@ -1877,6 +1879,28 @@ describe('AlarmsPage data source limit messages', () => {
     const second = lastProps(mockDashboard).datasourceLimitMessage as React.ReactElement;
     expect(first.key).not.toBeNull();
     expect(second.key).not.toBe(first.key);
+  });
+  it('clears the message when a link changes the selection', async () => {
+    window.history.replaceState(null, '', '#/alerts');
+    const osDatasource = {
+      id: 'os-1',
+      name: 'local',
+      type: 'opensearch',
+      url: '',
+      enabled: true,
+    } as Datasource;
+    await act(async () => {
+      render(<AlarmsPage {...defaultProps} datasources={[osDatasource]} />);
+    });
+    act(() => lastProps(mockDashboard).onDatasourceCapReached());
+    expect(lastProps(mockDashboard).datasourceLimitMessage).toBeTruthy();
+    window.history.replaceState(null, '', '#/alerts?ds=os-1');
+    await act(async () => {
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(lastProps(mockDashboard).selectedDsIds).toContain('os-1');
+    expect(lastProps(mockDashboard).datasourceLimitMessage).toBeUndefined();
+    window.history.replaceState(null, '', '#/');
   });
   it('passes the message to the Rules tab and clears it on the next accepted change', async () => {
     refs.cloudwatchEnabled = true;

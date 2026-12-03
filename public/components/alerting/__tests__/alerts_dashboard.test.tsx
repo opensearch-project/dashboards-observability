@@ -279,24 +279,37 @@ describe('AlertsDashboard', () => {
           at('a4', 'acknowledged'),
           { ...at('a5', 'pending'), datasourceType: 'prometheus' },
           { ...at('a6', 'insufficient_data'), datasourceType: 'cloudwatch' },
+          { ...at('a7', 'silenced'), datasourceType: 'prometheus' },
+          { ...at('a8', 'active'), name: 'alert-anomaly', alertKind: 'anomaly' },
         ]}
       />
     );
-    fireEvent.click(
-      within(document.querySelector('thead')!).getByRole('button', { name: /^Status/ })
-    );
+    const statusHeader = () =>
+      within(document.querySelector('thead')!).getByRole('button', { name: /^Status/ });
     const names = () =>
       Array.from(document.querySelectorAll('.altAlertNameText')).map((el) => el.textContent);
-    const order = [
+    // One click: ascending by rank. Error, silenced and the anomaly row share the last rank and
+    // keep their input order.
+    fireEvent.click(statusHeader());
+    expect(names()).toEqual([
       'alert-active',
       'alert-pending',
       'alert-insufficient_data',
       'alert-acknowledged',
       'alert-resolved',
       'alert-error',
-    ];
-    const first = names();
-    expect([order, [...order].reverse()]).toContainEqual(first);
+      'alert-silenced',
+      'alert-anomaly',
+    ]);
+    // A second click reverses the ranks.
+    fireEvent.click(statusHeader());
+    expect(names().slice(3)).toEqual([
+      'alert-resolved',
+      'alert-acknowledged',
+      'alert-insufficient_data',
+      'alert-pending',
+      'alert-active',
+    ]);
   });
   it('leaves CloudWatch account and region out of the Labels facet', () => {
     const cwAlert: UnifiedAlertSummary = {
@@ -954,6 +967,11 @@ describe('AlertsDashboard', () => {
     expect(facet.querySelector('[data-test-subj^="facetGroup-severity-swatch-"]')).toBeNull();
     expect(facet.querySelector('.euiHealth')).toBeNull();
     expect(within(facet).getByText('Critical')).toBeInTheDocument();
+    // The tag's non-color cue: Critical carries its icon in the tag and in the filter.
+    expect(critical.querySelector('.euiBadge__icon')).not.toBeNull();
+    expect(medium.querySelector('.euiBadge__icon')).toBeNull();
+    expect(within(facet).getByTestId('facetGroup-severity-icon-critical')).toBeInTheDocument();
+    expect(within(facet).queryByTestId('facetGroup-severity-icon-medium')).toBeNull();
   });
   it('renders severity as a labeled badge, not a bare color dot', () => {
     render(<AlertsDashboard {...baseProps} alerts={[sampleAlert]} />);
@@ -1089,6 +1107,28 @@ describe('AlertsDashboard', () => {
 
   // OBS1: a deep link (`#/alerts?q=...`) seeds the search box on first render,
   // and the user can still type over it afterwards.
+  it('counts the region rows from the search-matched alerts, like the other filters', () => {
+    const countRegions = jest.fn(() => ({}));
+    render(
+      <AlertsDashboard
+        {...baseProps}
+        alerts={[sampleAlert, { ...sampleAlert, id: 'a-2', name: 'LowDisk' }]}
+        initialSearchQuery="LowDisk"
+        cloudWatch={{
+          regions: [
+            { id: 'us-east-1', name: 'us-east-1' },
+            { id: 'eu-west-1', name: 'eu-west-1' },
+          ],
+          selectedRegions: ['us-east-1'],
+          onRegionsChange: jest.fn(),
+          onPairCapReached: jest.fn(),
+          countRegions,
+        }}
+      />
+    );
+    const counted = countRegions.mock.calls[countRegions.mock.calls.length - 1] as unknown[];
+    expect((counted[0] as UnifiedAlertSummary[]).map((a) => a.id)).toEqual(['a-2']);
+  });
   it('seeds the search box from initialSearchQuery without blocking later input', () => {
     render(<AlertsDashboard {...baseProps} alerts={[sampleAlert]} initialSearchQuery="HighCPU" />);
     const searchInput = screen.getByLabelText('Search alerts') as HTMLInputElement;

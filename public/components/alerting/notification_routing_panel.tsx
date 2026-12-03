@@ -541,8 +541,8 @@ export const NotificationRoutingPanel: React.FC<NotificationRoutingPanelProps> =
       <EuiText size="s" color="subdued" data-test-subj="notificationRoutingConfigNote">
         <p>
           <FormattedMessage
-            id="observability.alerting.notificationRoutingPanel.readOnlyCallout.body"
-            defaultMessage="Routing configuration is managed via the Alertmanager configuration file or API. This view shows the current routing tree for all Prometheus datasources."
+            id="observability.alerting.notificationRoutingPanel.configNote"
+            defaultMessage="Routing configuration is managed via the Alertmanager configuration file or API. This view shows the current routing tree for all Prometheus data sources."
           />
         </p>
       </EuiText>

@@ -32,11 +32,15 @@ import { i18n } from '@osd/i18n';
 import { FormattedMessage } from '@osd/i18n/react';
 import { UnifiedAlert, UnifiedAlertSummary, Datasource } from '../../../common/types/alerting';
 import { observabilityApmSloID } from '../../../common/constants/apm';
-import { coreRefs } from '../../framework/core_refs';
+import { navigateToAppHash, sloDetailPath } from './slo_navigation';
 import { AnomalyDetailContent } from './anomaly_detail_flyout';
 import { AlertingOpenSearchService } from './query_services/alerting_opensearch_service';
 import { LinkifyAnnotation } from './linkify_annotation';
-import { canAcknowledgeAlert, formatDatasourceType, STATE_COLORS } from './shared_constants';
+import {
+  canAcknowledgeAlert,
+  formatDatasourceType,
+  getNativeAlertStateColor,
+} from './shared_constants';
 import { EMPTY_VALUE, getNativeAlertStateLabel, isBreachStatus } from './enum_labels';
 import { NativeStatus } from './native_status';
 import { SeverityTag } from './severity_tag';
@@ -213,10 +217,7 @@ export const AlertDetailFlyout: React.FC<AlertDetailFlyoutProps> = ({
   // deep-link convention).
   const sloId = labelRecord?.slo_id;
   const sloLink = useMemo<SourceLink | undefined>(
-    () =>
-      sloId
-        ? { path: `#/slos/${encodeURIComponent(sloId)}`, appId: observabilityApmSloID }
-        : undefined,
+    () => (sloId ? { path: sloDetailPath(sloId), appId: observabilityApmSloID } : undefined),
     [sloId]
   );
   const sloDisplayName = sloId ? (labelRecord?.slo_name ?? sloId) : undefined;
@@ -277,19 +278,10 @@ export const AlertDetailFlyout: React.FC<AlertDetailFlyoutProps> = ({
     if (!openableSourceLink) return;
     onClose();
     if (openableSourceLink.appId) {
-      // Cross-app navigation: the SLO detail page lives in a different OSD
-      // application than the alerting app, so go through
-      // `application.navigateToApp` to switch apps (workspace-aware), then
-      // fire a synthetic hashchange for the target app's HashRouter to pick
-      // up the route \u2014 navigateToApp uses pushState, which does not emit
-      // hashchange on its own. Chain the dispatch off the returned promise so
-      // it fires after the target app has mounted, not while the source app's
-      // router is still active (dispatching synchronously races both routers).
-      Promise.resolve(
-        coreRefs?.application?.navigateToApp(openableSourceLink.appId, {
-          path: openableSourceLink.path,
-        })
-      ).then(() => window.dispatchEvent(new HashChangeEvent('hashchange')));
+      // Cross-app navigation (the SLO detail page lives in the SLO app): the shared helper
+      // switches apps, fires the hashchange once the target app has mounted, and shows a
+      // toast when the navigation fails.
+      navigateToAppHash(openableSourceLink.appId, openableSourceLink.path);
       return;
     }
     // Same-app navigation: directly update the hash and dispatch a synthetic
@@ -364,7 +356,7 @@ export const AlertDetailFlyout: React.FC<AlertDetailFlyoutProps> = ({
           <EuiFlexItem grow={false}>
             <NativeStatus
               label={getNativeAlertStateLabel(alert.datasourceType, alert.state)}
-              color={STATE_COLORS[alert.state] || 'subdued'}
+              color={getNativeAlertStateColor(alert.datasourceType, alert.state)}
               breached={isBreachStatus('alert', alert.datasourceType, alert.state)}
               data-test-subj="alertDetailStatus"
             />
@@ -419,8 +411,8 @@ export const AlertDetailFlyout: React.FC<AlertDetailFlyoutProps> = ({
             <EuiSpacer size="m" />
           </>
         )}
-        {/* Started, the Rule and SLO links, and the CloudWatch account. Status,
-            Severity and Data source are in the header row, so they are not repeated here. */}
+        {/* Started, and the Rule and SLO links. Status, Severity and Data source are in the
+            header row, so they are not repeated here. */}
         <EuiDescriptionList
           type="column"
           compressed
@@ -476,16 +468,6 @@ export const AlertDetailFlyout: React.FC<AlertDetailFlyoutProps> = ({
                         {sloDisplayName}
                       </EuiLink>
                     ),
-                  },
-                ]
-              : []),
-            ...(alert.cloudWatch?.accountId
-              ? [
-                  {
-                    title: i18n.translate('observability.alerting.alertDetailFlyout.account', {
-                      defaultMessage: 'Account',
-                    }),
-                    description: alert.cloudWatch.accountId,
                   },
                 ]
               : []),

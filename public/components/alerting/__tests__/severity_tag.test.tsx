@@ -5,7 +5,7 @@
 
 import React from 'react';
 import { render, screen } from '@testing-library/react';
-import { SeverityTag } from '../severity_tag';
+import { SEVERITY_ICONS, SeverityTag } from '../severity_tag';
 
 describe('SeverityTag', () => {
   it.each(['critical', 'high', 'medium', 'low', 'info'])(
@@ -26,6 +26,19 @@ describe('SeverityTag', () => {
     expect(tag.getAttribute('style') || '').not.toMatch(/background-color/);
   });
 
+  it('gives Critical and High an icon before the word, and the other levels none', () => {
+    expect(SEVERITY_ICONS).toEqual({ critical: 'alert', high: 'warning' });
+    for (const sev of ['critical', 'high']) {
+      const { unmount } = render(<SeverityTag severity={sev} data-test-subj="sev" />);
+      expect(screen.getByTestId('sev').querySelector('.euiBadge__icon')).not.toBeNull();
+      unmount();
+    }
+    for (const sev of ['medium', 'low', 'info', undefined]) {
+      const { unmount } = render(<SeverityTag severity={sev} data-test-subj="sev" />);
+      expect(screen.getByTestId('sev').querySelector('.euiBadge__icon')).toBeNull();
+      unmount();
+    }
+  });
   it('shows the placeholder for an absent severity', () => {
     render(<SeverityTag severity={undefined} data-test-subj="sev" />);
     expect(screen.getByTestId('sev')).toHaveTextContent('—');

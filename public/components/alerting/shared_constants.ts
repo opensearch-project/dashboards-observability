@@ -12,7 +12,6 @@ import type {
   UnifiedAlertSummary,
   UnifiedRuleSummary,
 } from '../../../common/types/alerting';
-import { SEVERITY_HEX } from './alert_colors';
 
 /**
  * Shared color maps, formatting utilities, and style constants
@@ -25,14 +24,6 @@ import { SEVERITY_HEX } from './alert_colors';
 // ============================================================================
 // Severity
 // ============================================================================
-
-/**
- * Maps UnifiedAlertSeverity values to the one severity palette (`SEVERITY_HEX`),
- * so badges, filter swatches and the timeline share a color per severity.
- * `EuiBadge` takes the hex and picks a readable text color itself.
- * Usage: <EuiBadge color={SEVERITY_COLORS[severity]}>{severity}</EuiBadge>
- */
-export const SEVERITY_COLORS: Record<string, string> = { ...SEVERITY_HEX };
 
 /** Severity rank, most severe first. Unknown values sort after `info`. */
 export const SEVERITY_SORT_ORDER: Record<string, number> = {
@@ -66,8 +57,8 @@ export const STATE_COLORS: Record<string, string> = {
   acknowledged: 'primary',
   silenced: 'default',
   resolved: 'success',
-  // A monitor error is not a breach: neutral, so red keeps one meaning.
-  error: 'subdued',
+  // A monitor that fails to run needs attention but is not a breach: warning, not red.
+  error: 'warning',
   deleted: 'subdued',
 };
 
@@ -88,20 +79,15 @@ export function getCloudWatchStateHealthColor(state?: CloudWatchAlarmState | nul
   return (state && STATE_COLORS[CLOUDWATCH_STATE_TO_UNIFIED[state]]) || 'subdued';
 }
 
-/** `EuiBadge` color for a CloudWatch alarm state (`subdued` is not a badge color). */
-export function getCloudWatchStateBadgeColor(state?: CloudWatchAlarmState | null): string {
-  const color = getCloudWatchStateHealthColor(state);
-  return color === 'subdued' ? 'default' : color;
-}
-
 // ============================================================================
 // Monitor status
 // ============================================================================
 
 /**
  * Maps MonitorStatus values to the status palette (OUI semantic Health names).
- * Red is for failures only, never for a rule that is merely active, and yellow
- * never means "no data": absence of data is neutral.
+ * Red means an alarm condition only (see `getRuleStatusColor`): a rule that fails to
+ * initialize or run gets the warning color, like an OpenSearch alert in `error`.
+ * Yellow never means "no data": absence of data is neutral.
  */
 export const STATUS_COLORS: Record<string, string> = {
   active: 'primary',
@@ -115,9 +101,9 @@ export const STATUS_COLORS: Record<string, string> = {
   Initializing: 'primary',
   Finished: 'success',
   'Feature required': 'warning',
-  'Initialization failure': 'danger',
-  'Unexpected failure': 'danger',
-  Failed: 'danger',
+  'Initialization failure': 'warning',
+  'Unexpected failure': 'warning',
+  Failed: 'warning',
   'Inactive stopped': 'subdued',
   'Inactive not started': 'subdued',
   'Awaiting data to init': 'subdued',
@@ -125,9 +111,9 @@ export const STATUS_COLORS: Record<string, string> = {
   'Initializing test': 'primary',
   'Initializing forecast': 'primary',
   'Test complete': 'success',
-  'Init forecast failure': 'danger',
-  'Forecast failure': 'danger',
-  'Init test failure': 'danger',
+  'Init forecast failure': 'warning',
+  'Forecast failure': 'warning',
+  'Init test failure': 'warning',
 };
 
 /**
@@ -151,6 +137,75 @@ export function getRuleStatusColor(status?: string | null, datasourceType?: stri
 export function getStatusBadgeColor(status?: string | null, datasourceType?: string): string {
   const color = getRuleStatusColor(status, datasourceType);
   return color === 'subdued' ? 'default' : color;
+}
+
+/**
+ * `EuiHealth` color for an alert's state, keyed by the word the row shows
+ * (`getNativeAlertStateLabel`), so one word has one color on both tabs: a resolved
+ * Prometheus alert reads "Inactive", like an inactive Prometheus rule, and takes that
+ * rule's color (`STATUS_COLORS.muted`), not the resolved green.
+ */
+export function getNativeAlertStateColor(
+  datasourceType: string | undefined,
+  state?: string | null
+): string {
+  if (!state) return 'subdued';
+  if (datasourceType === 'prometheus' && state === 'resolved') return STATUS_COLORS.muted;
+  return STATE_COLORS[state] || 'subdued';
+}
+
+// ============================================================================
+// Status filter keys and status order (Alerts and Rules tabs)
+// ============================================================================
+
+/**
+ * A Status filter option: `<datasourceType>:<state>`, so the same internal state reads in
+ * each source's own word, and each word is its own option ("In alarm" selects only CloudWatch
+ * rows; an OpenSearch rule's `active`, "Enabled", is not a Prometheus rule's "Firing").
+ */
+export function statusFilterKey(datasourceType: string, state: string): string {
+  return `${datasourceType}:${state}`;
+}
+
+/**
+ * The data source type and state of a `statusFilterKey` option. A key without `:` (the
+ * Alerts tab's `anomaly` row kind) is a state with no data source type.
+ */
+export function splitStatusFilterKey(key: string): { datasourceType: string; status: string } {
+  const sep = key.indexOf(':');
+  if (sep < 0) return { datasourceType: '', status: key };
+  return { datasourceType: key.slice(0, sep), status: key.slice(sep + 1) };
+}
+
+/**
+ * The Alerts tab's status order: Firing, Pending, No data, then the ended states. Anomaly,
+ * silenced, error, deleted and any other state sort last.
+ */
+export const ALERT_STATUS_SORT_RANK: Readonly<Record<string, number>> = {
+  active: 0,
+  pending: 1,
+  insufficient_data: 2,
+  acknowledged: 3,
+  resolved: 4,
+};
+export function alertStatusSortRank(state: string): number {
+  return ALERT_STATUS_SORT_RANK[state] ?? 5;
+}
+
+/**
+ * The Rules tab's status order, the Alerts tab's order in rule terms: breach first, then the
+ * waiting and quiet states. Anything else sorts last.
+ */
+export const RULE_STATUS_ORDER: Readonly<Record<string, number>> = {
+  active: 0,
+  pending: 1,
+  insufficient_data: 2,
+  ok: 3,
+  muted: 4,
+  disabled: 5,
+};
+export function ruleStatusSortRank(status: string): number {
+  return RULE_STATUS_ORDER[status] ?? 9;
 }
 
 // ============================================================================

@@ -54,7 +54,10 @@ import {
   SEVERITY_SORT_ORDER,
   sortBySeverity,
   isStandardOpenSearchDatasource,
-  STATE_COLORS,
+  getNativeAlertStateColor,
+  alertStatusSortRank,
+  splitStatusFilterKey,
+  statusFilterKey,
 } from './shared_constants';
 import {
   EMPTY_VALUE,
@@ -63,7 +66,7 @@ import {
   isBreachStatus,
 } from './enum_labels';
 import { NativeStatus } from './native_status';
-import { SeverityTag } from './severity_tag';
+import { SEVERITY_ICONS, SeverityTag } from './severity_tag';
 import { formatTimestamp } from './time_format';
 import { ALERT_KIND_HEX } from './alert_colors';
 import { INTERNAL_LABEL_KEYS } from './monitors_table/monitors_table_helpers';
@@ -437,32 +440,12 @@ function getAlertDisplayState(alert: UnifiedAlertSummary): string {
 }
 
 /**
- * The Status filter's option for an alert: `<datasourceType>:<state>`, so the same internal
- * state reads in each source's own word. The anomaly row kind stays `anomaly`.
+ * The Status filter's option for an alert (`statusFilterKey`). The anomaly row kind stays
+ * `anomaly`.
  */
 export function alertStatusKey(alert: UnifiedAlertSummary): string {
   const state = getAlertDisplayState(alert);
-  return state === 'anomaly' ? state : `${alert.datasourceType}:${state}`;
-}
-
-/** The internal state of a Status filter option (`anomaly` for the anomaly row kind). */
-function statusKeyState(key: string): string {
-  return key.slice(key.indexOf(':') + 1);
-}
-
-/**
- * The Status column's sort order: Firing, Pending, No data, then the ended states. Anomaly,
- * error, deleted and any other state sort last.
- */
-const ALERT_STATUS_SORT_RANK: Record<string, number> = {
-  active: 0,
-  pending: 1,
-  insufficient_data: 2,
-  acknowledged: 3,
-  resolved: 4,
-};
-export function alertStatusSortRank(state: string): number {
-  return ALERT_STATUS_SORT_RANK[state] ?? 5;
+  return state === 'anomaly' ? state : statusFilterKey(alert.datasourceType, state);
 }
 
 function isGroupedAnomalyRow(row: AlertTableRow): boolean {
@@ -874,8 +857,8 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
     () =>
       collectAlertUniqueValues(alerts, alertStatusKey).sort(
         (a, b) =>
-          alertStatusSortRank(statusKeyState(a)) - alertStatusSortRank(statusKeyState(b)) ||
-          a.localeCompare(b)
+          alertStatusSortRank(splitStatusFilterKey(a).status) -
+            alertStatusSortRank(splitStatusFilterKey(b).status) || a.localeCompare(b)
       ),
     [alerts]
   );
@@ -886,7 +869,10 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
   // and unmapped states.
   const stateFacetColorMap = useMemo(() => {
     const map: Record<string, string> = {};
-    for (const key of uniqueStates) map[key] = STATE_COLORS[statusKeyState(key)] || 'subdued';
+    for (const key of uniqueStates) {
+      const { datasourceType, status } = splitStatusFilterKey(key);
+      map[key] = getNativeAlertStateColor(datasourceType, status);
+    }
     return map;
   }, [uniqueStates]);
   // One sub-heading per data source type. Anomaly alerts come from OpenSearch anomaly
@@ -903,8 +889,19 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
   );
 
   // Facet counts (against search-matched but not filter-matched alerts)
+  const searchMatched = useMemo(
+    () => alerts.filter((a) => alertMatchesSearch(a, searchQuery)),
+    [alerts, searchQuery]
+  );
+  // The Regions rows count the same search-matched alerts as the other filters.
+  const cloudWatchFacet = useMemo(
+    () =>
+      cloudWatch?.countRegions
+        ? { ...cloudWatch, regionCounts: cloudWatch.countRegions(searchMatched) }
+        : cloudWatch,
+    [cloudWatch, searchMatched]
+  );
   const facetCounts = useMemo(() => {
-    const searchMatched = alerts.filter((a) => alertMatchesSearch(a, searchQuery));
     const counts: Record<string, Record<string, number>> = {
       alertKind: {},
       severity: {},
@@ -926,7 +923,7 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
       }
     }
     return { counts, labelCounts };
-  }, [alerts, searchQuery, labelKeys]);
+  }, [searchMatched, labelKeys]);
 
   const activeFilterCount = useMemo(() => {
     let count = filters.alertKind.length + filters.severity.length + filters.state.length;
@@ -997,8 +994,8 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
       Object.fromEntries(
         uniqueStates.map((key) => {
           if (key === 'anomaly') return [key, kindDisplayMap.anomaly || 'Anomaly'];
-          const sep = key.indexOf(':');
-          return [key, getNativeAlertStateLabel(key.slice(0, sep), key.slice(sep + 1))];
+          const { datasourceType, status } = splitStatusFilterKey(key);
+          return [key, getNativeAlertStateLabel(datasourceType, status)];
         })
       ),
     [uniqueStates, kindDisplayMap]
@@ -1015,7 +1012,8 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
     defaultCollapsed = false,
     showOptionCount = false,
     displayMap?: Record<string, string>,
-    optionGroups?: Array<{ label: string; options: string[] }>
+    optionGroups?: Array<{ label: string; options: string[] }>,
+    iconMap?: Record<string, string>
   ) => (
     <FacetFilterGroup
       key={id}
@@ -1027,8 +1025,8 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
       onChange={onChange}
       counts={counts}
       colorMap={colorMap}
-      colorStyle="health"
       optionGroups={optionGroups}
+      iconMap={iconMap}
       showOptionCount={showOptionCount}
       isCollapsed={isFacetCollapsed(id, defaultCollapsed)}
       onToggleCollapse={(facetId) => toggleFacetCollapse(facetId, defaultCollapsed)}
@@ -1061,7 +1059,7 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
           return (
             <NativeStatus
               label={getNativeAlertStateLabel(alert.datasourceType, state)}
-              color={STATE_COLORS[state] || 'subdued'}
+              color={getNativeAlertStateColor(alert.datasourceType, state)}
               breached={isBreachStatus('alert', alert.datasourceType, state)}
               data-test-subj="alertsTableStatus"
             />
@@ -1418,7 +1416,7 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
                   maxDatasources={maxDatasources}
                   onCapReached={onDatasourceCapReached}
                   errorMap={datasourceErrorMap}
-                  cloudWatch={cloudWatch}
+                  cloudWatch={cloudWatchFacet}
                   limitMessage={datasourceLimitMessage}
                   searchAriaLabel={i18n.translate(
                     'observability.alerting.alertsDashboard.searchDatasourcesAriaLabel',
@@ -1453,11 +1451,13 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
                   filters.severity,
                   (v) => updateFilter('severity', v),
                   facetCounts.counts.severity,
-                  // No swatches: severity is a neutral tag.
+                  // No swatches: severity is a neutral tag, with the tag's icons.
                   undefined,
                   false,
                   false,
-                  severityDisplayMap
+                  severityDisplayMap,
+                  undefined,
+                  SEVERITY_ICONS
                 )}
                 {renderFacetGroup(
                   'state',

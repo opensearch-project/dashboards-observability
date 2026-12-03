@@ -41,7 +41,7 @@ import { FormattedMessage } from '@osd/i18n/react';
 import Plotly, { PlotData } from 'plotly.js-dist';
 import plotComponentFactory from 'react-plotly.js/factory';
 import { Datasource, UnifiedAlertSummary } from '../../../common/types/alerting';
-import { STATE_COLORS } from './shared_constants';
+import { getNativeAlertStateColor } from './shared_constants';
 import { SeverityTag } from './severity_tag';
 import { getStateLabel } from './enum_labels';
 
@@ -564,7 +564,7 @@ export const AnomalyDetailFlyout: React.FC<AnomalyDetailFlyoutProps> = ({
                 </EuiBadge>
               </EuiFlexItem>
               <EuiFlexItem grow={false}>
-                <EuiHealth color={STATE_COLORS[anomaly.state] || 'subdued'}>
+                <EuiHealth color={getNativeAlertStateColor(anomaly.datasourceType, anomaly.state)}>
                   {getStateLabel(anomaly.state)}
                 </EuiHealth>
               </EuiFlexItem>

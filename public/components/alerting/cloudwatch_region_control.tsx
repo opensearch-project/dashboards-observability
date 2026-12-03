@@ -9,8 +9,9 @@
  * selected.
  *
  * Rows are labelled with the region code; the home region (the source's default region) reads
- * "<code> · This region" and comes first, then the checked regions, then the rest. The first
- * `initialVisible` rows show, with a "+N more" toggle.
+ * "<code> · This region" and comes first, then the regions in the order the source offers them.
+ * The order doesn't depend on what is checked, so a row never moves under the pointer when it
+ * is toggled. The first `initialVisible` rows show, with a "+N more" toggle.
  */
 import React, { useMemo, useState } from 'react';
 import { EuiCheckbox, EuiFlexGroup, EuiFlexItem, EuiLink, EuiText } from '@elastic/eui';
@@ -45,15 +46,13 @@ export const CloudWatchRegionControl: React.FC<CloudWatchRegionControlProps> = (
   initialVisible,
 }) => {
   const [expanded, setExpanded] = useState(false);
-  const ordered = useMemo(() => {
-    const home = regions.filter((r) => r.id === defaultRegion);
-    const rest = regions.filter((r) => r.id !== defaultRegion);
-    return [
-      ...home,
-      ...rest.filter((r) => selected.includes(r.id)),
-      ...rest.filter((r) => !selected.includes(r.id)),
-    ];
-  }, [regions, selected, defaultRegion]);
+  const ordered = useMemo(
+    () => [
+      ...regions.filter((r) => r.id === defaultRegion),
+      ...regions.filter((r) => r.id !== defaultRegion),
+    ],
+    [regions, defaultRegion]
+  );
   if (regions.length <= 1) return null;
   const hasOverflow = ordered.length > initialVisible;
   const shown = hasOverflow && !expanded ? ordered.slice(0, initialVisible) : ordered;

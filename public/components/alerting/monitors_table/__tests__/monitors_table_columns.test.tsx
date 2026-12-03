@@ -6,7 +6,18 @@
 import React from 'react';
 import { render, within } from '@testing-library/react';
 import { buildTableColumns } from '../monitors_table_columns';
-import type { Datasource, UnifiedRuleSummary } from '../../../../../common/types/alerting';
+import type {
+  Datasource,
+  MonitorStatus,
+  UnifiedRuleSummary,
+} from '../../../../../common/types/alerting';
+// The named color of an `EuiHealth` dot (`default` has no color class).
+const dotColor = (el: HTMLElement) =>
+  el
+    .querySelector('[class*="Icon--"]')
+    ?.getAttribute('class')
+    ?.match(/Icon--(primary|secondary|success|accent|warning|danger|text|subdued|ghost)\b/)?.[1] ??
+  'default';
 
 const baseParams = {
   filtered: [] as UnifiedRuleSummary[],
@@ -104,6 +115,21 @@ describe('monitors_table_columns native status words', () => {
     const inactive = statusCell({ datasourceType: 'prometheus', status: 'muted' });
     expect(inactive.getByText('Inactive')).toBeInTheDocument();
     expect(inactive.queryByText('Muted')).toBeNull();
+    // The same gray as a resolved Prometheus alert, which also reads "Inactive".
+    expect(dotColor(inactive.getByTestId('rulesTableStatus'))).toBe('default');
+  });
+  it('shows a detector or forecaster that failed with the warning dot, not the breach red', () => {
+    const failed: MonitorStatus[] = ['Failed', 'Initialization failure', 'Unexpected failure'];
+    for (const status of failed) {
+      const cell = statusCell({ datasourceType: 'opensearch', status });
+      const dot = cell.getByTestId('rulesTableStatus');
+      expect(dot).toHaveTextContent(status);
+      expect(dot).not.toHaveAttribute('data-breached');
+      expect(dotColor(dot)).toBe('warning');
+      cell.unmount();
+    }
+    const firing = statusCell({ datasourceType: 'prometheus', status: 'active' });
+    expect(dotColor(firing.getByTestId('rulesTableStatus'))).toBe('danger');
   });
   it('reads OK for a CloudWatch alarm in OK, with no CW: chip', () => {
     const { getByText, queryByText } = statusCell({
@@ -113,6 +139,38 @@ describe('monitors_table_columns native status words', () => {
     });
     expect(getByText('OK')).toBeInTheDocument();
     expect(queryByText(/CW:/)).toBeNull();
+  });
+});
+describe('monitors_table_columns Status sort', () => {
+  it('sorts by the shown word in the Alerts tab order, not the raw status string', () => {
+    const cols = buildTableColumns({ ...baseParams, visibleColumns: new Set(['status']) });
+    const col = cols.find((c) => c.field === 'status') as {
+      sortable: (r: UnifiedRuleSummary) => number;
+    };
+    const rows = [
+      { id: 'r1', datasourceType: 'opensearch', status: 'disabled' },
+      { id: 'r2', datasourceType: 'prometheus', status: 'muted' },
+      { id: 'r3', datasourceType: 'cloudwatch', status: 'ok' },
+      { id: 'r4', datasourceType: 'prometheus', status: 'pending' },
+      { id: 'r5', datasourceType: 'cloudwatch', status: 'insufficient_data' },
+      { id: 'r6', datasourceType: 'prometheus', status: 'active' },
+      { id: 'r7', datasourceType: 'opensearch', status: 'Failed' },
+    ] as UnifiedRuleSummary[];
+    const sorted = [...rows].sort((a, b) => col.sortable(a) - col.sortable(b)).map((r) => r.id);
+    // Firing, Pending, Insufficient data, OK, Inactive, Disabled, then the rest.
+    expect(sorted).toEqual(['r6', 'r4', 'r5', 'r3', 'r2', 'r1', 'r7']);
+  });
+  it("sorts a CloudWatch row by its state at the window end when that's shown", () => {
+    const cols = buildTableColumns({
+      ...baseParams,
+      visibleColumns: new Set(['status']),
+      cloudWatchStateAt: () => ({ state: 'ALARM', atMs: 0, complete: true }),
+    });
+    const col = cols.find((c) => c.field === 'status') as {
+      sortable: (r: UnifiedRuleSummary) => number;
+    };
+    const row = { id: 'r1', datasourceType: 'cloudwatch', status: 'ok' } as UnifiedRuleSummary;
+    expect(col.sortable(row)).toBe(0);
   });
 });
 describe('monitors_table_columns headers', () => {

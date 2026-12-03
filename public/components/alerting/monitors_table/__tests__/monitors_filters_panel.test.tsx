@@ -83,6 +83,9 @@ describe('MonitorsFiltersPanel — facet labels match the table', () => {
     expect(facet.querySelector('[data-test-subj^="facetGroup-severity-swatch-"]')).toBeNull();
     expect(facet.querySelector('.euiHealth')).toBeNull();
     expect(within(facet).getByText('Critical')).toBeInTheDocument();
+    // The same icons as the Severity tag: Critical has one, Medium none.
+    expect(within(facet).getByTestId('facetGroup-severity-icon-critical')).toBeInTheDocument();
+    expect(within(facet).queryByTestId('facetGroup-severity-icon-medium')).toBeNull();
   });
   it('still filters on the RAW value when a humanized facet is clicked (display-only map)', () => {
     // The crucial invariant: relabelling must not change which rows match.

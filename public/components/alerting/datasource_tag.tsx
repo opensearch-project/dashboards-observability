@@ -5,7 +5,11 @@
 import React from 'react';
 import { EuiBadge, EuiScreenReaderOnly, EuiText, EuiToolTip } from '@elastic/eui';
 import { i18n } from '@osd/i18n';
-import type { Datasource, DatasourceType } from '../../../common/types/alerting';
+import type {
+  Datasource,
+  DatasourceType,
+  UnifiedCloudWatchMeta,
+} from '../../../common/types/alerting';
 import {
   DATASOURCE_TYPE_ICONS,
   datasourceEntryLabel,
@@ -13,11 +17,8 @@ import {
 } from './datasource_facet';
 import { useCloudWatchIconType } from './cloudwatch_icon';
 
-/** The account and region a row carries (`UnifiedCloudWatchMeta`). */
-export interface DatasourceTagCloudWatch {
-  accountId?: string;
-  region?: string;
-}
+/** The account and region a row carries. */
+export type DatasourceTagCloudWatch = Pick<UnifiedCloudWatchMeta, 'accountId' | 'region'>;
 
 export interface DatasourceTagProps {
   /** The row's datasource, when it is still listed. */
