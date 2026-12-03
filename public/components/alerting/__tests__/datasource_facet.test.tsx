@@ -408,6 +408,15 @@ describe('DatasourceFacet', () => {
     expect(screen.queryByTestId('cloudWatchRegionControl')).toBeNull();
   });
 
+  it('names the account groups by their headings, so each checkbox is heard in its section', () => {
+    renderFacet();
+    const own = screen.getByRole('group', { name: 'This account' });
+    expect(within(own).getByRole('checkbox', { name: 'Your AWS permissions' })).toBeInTheDocument();
+    const cross = screen.getByRole('group', { name: 'Cross-account' });
+    expect(within(cross).getByRole('checkbox', { name: 'Prod account' })).toBeInTheDocument();
+    expect(within(cross).queryByRole('checkbox', { name: 'Your AWS permissions' })).toBeNull();
+  });
+
   it('shows no Regions control with one region, and a single CloudWatch entry without targets', () => {
     renderFacet({
       selectedDsIds: ['cloudwatch'],

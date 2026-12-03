@@ -1031,7 +1031,6 @@ export const AlertsDashboard: React.FC<AlertsDashboardProps> = ({
       onChange={onChange}
       counts={counts}
       colorMap={colorMap}
-      colorStyle="health"
       optionGroups={optionGroups}
       iconMap={iconMap}
       showOptionCount={showOptionCount}

@@ -294,16 +294,18 @@ export const DatasourceFacet: React.FC<DatasourceFacetProps> = ({
     );
   };
 
-  const renderSubHeading = (text: string, testSubj: string) => (
+  const renderSubHeading = (text: string, testSubj: string, id: string) => (
     <EuiText
       size="xs"
       color="subdued"
       style={{ marginTop: 2, marginBottom: 2 }}
       data-test-subj={testSubj}
     >
-      <span>{text}</span>
+      <span id={id}>{text}</span>
     </EuiText>
   );
+  const ownHeadingId = `${FACET_ID}-cloudwatch-ownHeading`;
+  const crossHeadingId = `${FACET_ID}-cloudwatch-crossHeading`;
   // The CloudWatch accounts, under "This account" (the caller's own scope) and "Cross-account"
   // (connection scopes) once any cross-account entry shows; a section without entries is left out.
   const renderCloudWatchAccounts = (shown: DatasourceFacetEntry[]) => {
@@ -319,18 +321,35 @@ export const DatasourceFacet: React.FC<DatasourceFacetProps> = ({
               i18n.translate('observability.alerting.cloudwatch.accountsSection.own', {
                 defaultMessage: 'This account',
               }),
-              'datasourceFacet-cloudwatch-ownHeading'
+              'datasourceFacet-cloudwatch-ownHeading',
+              ownHeadingId
             )}
-            <div style={{ paddingLeft: 8 }}>{own.map(renderEntry)}</div>
+            {/* Named by its heading, so each checkbox is heard with "This account". */}
+            <div
+              role="group"
+              aria-labelledby={ownHeadingId}
+              data-test-subj="datasourceFacet-cloudwatch-ownGroup"
+              style={{ paddingLeft: 8 }}
+            >
+              {own.map(renderEntry)}
+            </div>
           </>
         )}
         {renderSubHeading(
           i18n.translate('observability.alerting.cloudwatch.accountsSection.crossAccount', {
             defaultMessage: 'Cross-account',
           }),
-          'datasourceFacet-cloudwatch-crossHeading'
+          'datasourceFacet-cloudwatch-crossHeading',
+          crossHeadingId
         )}
-        <div style={{ paddingLeft: 8 }}>{cross.map(renderEntry)}</div>
+        <div
+          role="group"
+          aria-labelledby={crossHeadingId}
+          data-test-subj="datasourceFacet-cloudwatch-crossGroup"
+          style={{ paddingLeft: 8 }}
+        >
+          {cross.map(renderEntry)}
+        </div>
       </div>
     );
   };

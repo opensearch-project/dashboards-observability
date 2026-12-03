@@ -231,7 +231,6 @@ export const MonitorsFiltersPanel: React.FC<MonitorsFiltersPanelProps> = ({
       counts={counts}
       displayMap={displayMap}
       colorMap={colorMap}
-      colorStyle="health"
       optionGroups={optionGroups}
       iconMap={iconMap}
       showOptionCount={showOptionCount}
