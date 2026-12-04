@@ -142,6 +142,19 @@ describe('AlertingOpenSearchService', () => {
       expect(result.truncated).toBe(false);
     });
 
+    it('reads only the given channels with config_id_list', async () => {
+      mockGet.mockResolvedValueOnce({ config_list: [], total_hits: 0 });
+      const svc = new AlertingOpenSearchService();
+      await svc.getNotificationConfigs('ds-1', ['ch-1', 'ch-2']);
+      const query = mockGet.mock.calls[0][1].query;
+      expect(query.config_id_list).toEqual(['ch-1', 'ch-2']);
+      expect(query.max_items).toBe('2');
+      // Without ids, every channel, as before.
+      mockGet.mockResolvedValueOnce({ config_list: [], total_hits: 0 });
+      await svc.getNotificationConfigs('ds-1');
+      expect(mockGet.mock.calls[1][1].query).not.toHaveProperty('config_id_list');
+      expect(mockGet.mock.calls[1][1].query.max_items).toBe('5000');
+    });
     it('omits dataSourceId for the synthetic local-cluster id', async () => {
       mockGet.mockResolvedValueOnce({ config_list: [], total_hits: 0 });
       const svc = new AlertingOpenSearchService();

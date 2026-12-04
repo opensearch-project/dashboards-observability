@@ -187,8 +187,11 @@ export class AlertingOpenSearchService {
    * channel picker). It carries the correct per-environment client routing
    * (MDS-aware). The legacy alerting destinations APIs were removed in the
    * 3.0 release and are intentionally not used here.
+   *
+   * With `ids`, only those channels are read (`config_id_list`), e.g. to name the channels
+   * of one rule; without, every channel (up to 5000) for the picker and the routing tab.
    */
-  async getNotificationConfigs(dsId: string): Promise<DestinationsListResult> {
+  async getNotificationConfigs(dsId: string, ids?: string[]): Promise<DestinationsListResult> {
     const configTypes = ['slack', 'chime', 'webhook', 'email', 'sns', 'microsoft_teams'];
     // The synthetic local-cluster ids aren't MDS data-source saved objects;
     // the notifications route addresses the local cluster by omitting the
@@ -197,10 +200,11 @@ export class AlertingOpenSearchService {
     const query: Record<string, string | string[]> = {
       ...(isLocalCluster ? {} : { dataSourceId: dsId }),
       from_index: '0',
-      max_items: '5000',
+      max_items: ids?.length ? String(ids.length) : '5000',
       sort_field: 'name',
       sort_order: 'asc',
       config_type: configTypes,
+      ...(ids?.length ? { config_id_list: ids } : {}),
     };
     const resp = (await this.requireHttp().get('/api/notifications/get_configs', {
       query,

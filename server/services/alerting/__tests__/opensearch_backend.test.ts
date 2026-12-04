@@ -126,6 +126,46 @@ describe('HttpOpenSearchBackend', () => {
       });
     });
 
+    it("unwraps a document-level monitor's document_level_trigger", async () => {
+      const { client } = makeClient([
+        {
+          body: {
+            _id: 'doc-1',
+            monitor: {
+              ...monitorHit('doc-1', 'Doc monitor')._source,
+              monitor_type: 'doc_level_monitor',
+              triggers: [
+                {
+                  document_level_trigger: {
+                    id: 't-doc',
+                    name: 'doc trigger',
+                    severity: '2',
+                    condition: { script: { source: 'query[name=q1]', lang: 'painless' } },
+                    actions: [
+                      {
+                        id: 'a-doc',
+                        name: 'notify',
+                        destination_id: 'd-doc',
+                        message_template: { source: 'Found {{ctx.results}}' },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        },
+      ]);
+      const result = await backend.getMonitor(client, 'doc-1');
+      const trigger = result?.triggers[0] as import('../../../../common/types/alerting').OSTrigger;
+      expect(trigger.id).toBe('t-doc');
+      expect(trigger.name).toBe('doc trigger');
+      expect(trigger.severity).toBe('2');
+      expect(trigger.condition.script.source).toBe('query[name=q1]');
+      expect(trigger.actions).toHaveLength(1);
+      expect(trigger.actions[0].destination_id).toBe('d-doc');
+      expect(trigger.actions[0].message_template.source).toBe('Found {{ctx.results}}');
+    });
     it('returns null when the monitor is missing (statusCode 404)', async () => {
       const err = Object.assign(new Error('index_not_found_exception'), { statusCode: 404 });
       const { client } = makeClient([err]);

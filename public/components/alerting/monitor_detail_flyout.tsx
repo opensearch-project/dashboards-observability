@@ -48,6 +48,7 @@ import {
 import { DeleteModal } from '../common/helpers/delete_modal';
 import { useMonitorDetail } from './hooks/use_monitor_detail';
 import { ConditionPreviewGraph } from './monitor_detail/condition_preview_graph';
+import { RuleNotifications } from './monitor_detail/rule_notifications';
 import { humanizeCondition } from './monitor_detail/humanize_condition';
 import { normalizeDuration } from './utils/duration';
 import { observabilityAlertingID } from '../../../common/constants/shared';
@@ -195,6 +196,21 @@ export const MonitorDetailFlyout: React.FC<MonitorDetailFlyoutProps> = ({
   const alertHistory = detail?.alertHistory ?? [];
   const conditionPreviewData = detail?.conditionPreviewData ?? [];
   const description = detail?.description ?? '';
+  // An OpenSearch rule's notifications: every trigger's actions from the detail, or the first
+  // action's template (`annotations.summary`) until the detail loads. They are shown in their
+  // own Notifications section, so the description paragraph is skipped when it is one of
+  // those templates (compared trimmed).
+  const isOpenSearchRule = monitor.datasourceType === 'opensearch';
+  const notifications = (isOpenSearchRule && detail?.notifications) || [];
+  const notificationMessage = isOpenSearchRule
+    ? (detail?.annotations?.summary ?? monitor.annotations?.summary ?? '')
+    : '';
+  const notificationTemplates = new Set(
+    [notificationMessage, ...notifications.map((n) => n.messageTemplate)]
+      .map((t) => t.trim())
+      .filter(Boolean)
+  );
+  const showDescription = !!description && !notificationTemplates.has(description.trim());
   const evaluationInterval = detail?.evaluationInterval ?? monitor.evaluationInterval ?? '—';
   const pendingPeriod = detail?.pendingPeriod ?? monitor.pendingPeriod ?? '—';
 
@@ -552,10 +568,14 @@ export const MonitorDetailFlyout: React.FC<MonitorDetailFlyoutProps> = ({
                 </>
               )}
               {/* Description */}
-              <EuiText size="s">
-                <p>{description}</p>
-              </EuiText>
-              <EuiSpacer size="m" />
+              {showDescription && (
+                <>
+                  <EuiText size="s">
+                    <p>{description}</p>
+                  </EuiText>
+                  <EuiSpacer size="m" />
+                </>
+              )}
               {/* The SLO this burn-rate rule belongs to, linked to the SLO detail page. */}
               {sloId && (
                 <>
@@ -899,6 +919,19 @@ export const MonitorDetailFlyout: React.FC<MonitorDetailFlyoutProps> = ({
               </EuiAccordion>
 
               <EuiSpacer size="m" />
+
+              {/* Notifications: an OpenSearch rule's actions, per trigger */}
+              {(notifications.length > 0 || notificationMessage) && (
+                <>
+                  <RuleNotifications
+                    ruleId={monitor.id}
+                    datasourceId={monitor.datasourceId}
+                    notifications={notifications}
+                    fallbackTemplate={notificationMessage}
+                  />
+                  <EuiSpacer size="m" />
+                </>
+              )}
 
               {/* Labels */}
               <EuiAccordion

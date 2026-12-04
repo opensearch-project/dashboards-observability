@@ -555,3 +555,11 @@
     color: $euiColorMediumShade;
   }
 }
+
+// Long text with no break points (exception messages, message templates) wraps anywhere and
+// keeps its line breaks, in the alert flyout's error callout and the rule flyout's message
+// template.
+.altWrapAnywhere {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

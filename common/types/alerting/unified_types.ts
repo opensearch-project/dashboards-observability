@@ -412,9 +412,25 @@ export interface UnifiedRuleSummary {
   cloudWatch?: UnifiedCloudWatchMeta;
 }
 
+/**
+ * One notification an OpenSearch monitor sends: an action of one of its triggers. The message
+ * template's `{{ctx.*}}` placeholders are filled when the notification is sent.
+ */
+export interface UnifiedRuleNotification {
+  triggerName: string;
+  actionName: string;
+  /** The notification channel the action sends to (its config id). */
+  destinationId?: string;
+  /** The subject template, when the action has one. */
+  subject?: string;
+  messageTemplate: string;
+}
+
 /** Full rule with detail-view fields. Use for single-item detail views only. */
 export interface UnifiedRule extends UnifiedRuleSummary {
   description: string;
+  /** Every trigger's actions, in trigger then action order (OpenSearch monitors). */
+  notifications?: UnifiedRuleNotification[];
   firingPeriod?: string;
   lookbackPeriod?: string;
   alertHistory: AlertHistoryEntry[];

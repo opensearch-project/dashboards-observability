@@ -8,7 +8,7 @@
  *
  * The body sent to OpenSearch Alerting carries deeply-nested wrapper shapes
  * that vary by monitor type (`ppl_trigger`, `query_level_trigger`,
- * `bucket_level_trigger`, `doc_level_trigger`). A previous iteration of this
+ * `bucket_level_trigger`, `document_level_trigger`). A previous iteration of this
  * file used a fully-typed `monitorBodySchema` with strict inner shapes, but
  * `unknowns: 'ignore'` on the trigger inner objects silently dropped the
  * wrapper field — so we ended up with `body: schema.any()`, removing all

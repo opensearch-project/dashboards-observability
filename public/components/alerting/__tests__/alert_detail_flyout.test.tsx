@@ -666,6 +666,76 @@ describe('AlertDetailFlyout', () => {
   });
 
   describe('header and body', () => {
+    const osErrorMessage =
+      'Failed fetching inputs: OpenSearchStatusException[{"error":{"root_cause":[{"type":"index_not_found_exception","reason":"no such index [logs-s007-index]","index":"logs-s007-index"}]}}]';
+    it('shows an OpenSearch alert error once, in a danger callout in the body', () => {
+      const { container, getByTestId, getAllByText } = render(
+        <AlertDetailFlyout
+          alert={{ ...baseAlert, state: 'error', message: osErrorMessage }}
+          datasources={datasources}
+          onClose={jest.fn()}
+          onAcknowledge={jest.fn()}
+        />
+      );
+      const callout = getByTestId('alertDetailErrorCallout');
+      expect(callout).toHaveClass('euiCallOut--danger');
+      expect(callout).toHaveTextContent('Error');
+      // A one-line cause first, not the raw exception.
+      const text = getByTestId('alertDetailErrorMessage');
+      expect(text).toHaveTextContent(/^Index not found: no such index \[logs-s007-index\]$/);
+      expect(text).toHaveClass('altWrapAnywhere');
+      expect(callout.closest('.euiFlyoutBody')).not.toBeNull();
+      const header = container.ownerDocument.querySelector('.euiFlyoutHeader');
+      expect(header).not.toBeNull();
+      expect(header).not.toHaveTextContent(osErrorMessage);
+      expect(header).not.toHaveTextContent('Not available');
+      // The raw message once, copyable, in a closed "Error details" accordion.
+      const details = getByTestId('alertDetailErrorDetails');
+      expect(details).toHaveTextContent('Error details');
+      expect(details).not.toHaveClass('euiAccordion-isOpen');
+      expect(getByTestId('alertDetailErrorRaw')).toHaveTextContent(osErrorMessage);
+      expect(getAllByText(osErrorMessage)).toHaveLength(1);
+    });
+    it('shows a one-line error without an Error details section', () => {
+      const { getByTestId, queryByTestId } = render(
+        <AlertDetailFlyout
+          alert={{ ...baseAlert, state: 'error', message: 'Monitor timed out' }}
+          datasources={datasources}
+          onClose={jest.fn()}
+          onAcknowledge={jest.fn()}
+        />
+      );
+      expect(getByTestId('alertDetailErrorMessage')).toHaveTextContent('Monitor timed out');
+      expect(queryByTestId('alertDetailErrorDetails')).toBeNull();
+    });
+    it('keeps the message of an active OpenSearch alert in the header, with no error callout', () => {
+      const { container, queryByTestId } = render(
+        <AlertDetailFlyout
+          alert={baseAlert}
+          datasources={datasources}
+          onClose={jest.fn()}
+          onAcknowledge={jest.fn()}
+        />
+      );
+      expect(queryByTestId('alertDetailErrorCallout')).toBeNull();
+      expect(container.ownerDocument.querySelector('.euiFlyoutHeader')).toHaveTextContent(
+        'Error rate above threshold'
+      );
+    });
+    it('keeps a Prometheus alert message in the header, with no error callout', () => {
+      const { container, queryByTestId } = render(
+        <AlertDetailFlyout
+          alert={{ ...baseAlert, datasourceType: 'prometheus', message: osErrorMessage }}
+          datasources={datasources}
+          onClose={jest.fn()}
+          onAcknowledge={jest.fn()}
+        />
+      );
+      expect(queryByTestId('alertDetailErrorCallout')).toBeNull();
+      expect(container.ownerDocument.querySelector('.euiFlyoutHeader')).toHaveTextContent(
+        osErrorMessage
+      );
+    });
     it('shows one tag row: native status (breach as the red dot), severity, data source', () => {
       const { getByTestId } = render(
         <AlertDetailFlyout

@@ -32,6 +32,7 @@ import { i18n } from '@osd/i18n';
 import { FormattedMessage } from '@osd/i18n/react';
 import { UnifiedAlert, UnifiedAlertSummary, Datasource } from '../../../common/types/alerting';
 import { observabilityApmSloID } from '../../../common/constants/apm';
+import { parseAlertErrorCause } from '../../../common/services/alerting/alert_error_cause';
 import { navigateToAppHash, sloDetailPath } from './slo_navigation';
 import { AnomalyDetailContent } from './anomaly_detail_flyout';
 import { AlertingOpenSearchService } from './query_services/alerting_opensearch_service';
@@ -298,6 +299,12 @@ export const AlertDetailFlyout: React.FC<AlertDetailFlyoutProps> = ({
     Object.entries(allLabels).filter(([k]) => !INTERNAL_LABEL_KEYS.has(k))
   );
   const annotations = alertData.annotations || {};
+  // An OpenSearch alert in Error state carries the monitor's error (often a long exception) as
+  // its message. It is shown once, in a danger callout in the body, not as the header line.
+  const osErrorMessage =
+    alert.datasourceType === 'opensearch' && alert.state === 'error' ? alert.message : undefined;
+  // The callout leads with a one-line cause; the raw message stays behind "Error details".
+  const osErrorCause = osErrorMessage ? parseAlertErrorCause(osErrorMessage).summary : undefined;
   const relatedAnomaly = alertData.relatedAnomaly;
   const anomalyContext = useMemo(() => {
     if (!relatedAnomaly) return [];
@@ -322,14 +329,15 @@ export const AlertDetailFlyout: React.FC<AlertDetailFlyoutProps> = ({
       <EuiFlyoutHeader hasBorder>
         {/* the name only in the title, the message once below it, then one row with
             Status, Severity and Data source in the table's order and style. Alert names can be
-            long with no spaces (e.g. generated SLO rule names), so the title wraps anywhere. */}
+            long with no spaces (e.g. generated SLO rule names), so the title wraps anywhere.
+            An OpenSearch alert's error shows as a callout in the body instead of the message. */}
         <EuiTitle size="m">
           <h2 id="alertDetailTitle" style={{ overflowWrap: 'anywhere' }}>
             {alert.name}
           </h2>
         </EuiTitle>
         <EuiSpacer size="xs" />
-        {alert.message || annotations.summary || annotations.description ? (
+        {osErrorMessage ? null : alert.message || annotations.summary || annotations.description ? (
           <EuiText size="s" color="subdued">
             {alert.message || annotations.summary || annotations.description}
           </EuiText>
@@ -372,6 +380,47 @@ export const AlertDetailFlyout: React.FC<AlertDetailFlyoutProps> = ({
       </EuiFlyoutHeader>
 
       <EuiFlyoutBody>
+        {osErrorMessage && (
+          <>
+            <EuiCallOut
+              title={i18n.translate('observability.alerting.alertDetailFlyout.errorCalloutTitle', {
+                defaultMessage: 'Error',
+              })}
+              color="danger"
+              iconType="alert"
+              size="s"
+              data-test-subj="alertDetailErrorCallout"
+            >
+              <p className="altWrapAnywhere" data-test-subj="alertDetailErrorMessage">
+                {osErrorCause}
+              </p>
+              {osErrorCause !== osErrorMessage.trim() && (
+                <EuiAccordion
+                  id={`alertErrorDetails-${alert.id}`}
+                  data-test-subj="alertDetailErrorDetails"
+                  buttonContent={i18n.translate(
+                    'observability.alerting.alertDetailFlyout.errorDetails',
+                    { defaultMessage: 'Error details' }
+                  )}
+                  initialIsOpen={false}
+                  paddingSize="s"
+                >
+                  <EuiCodeBlock
+                    fontSize="s"
+                    paddingSize="s"
+                    whiteSpace="pre-wrap"
+                    overflowHeight={200}
+                    isCopyable
+                    data-test-subj="alertDetailErrorRaw"
+                  >
+                    {osErrorMessage}
+                  </EuiCodeBlock>
+                </EuiAccordion>
+              )}
+            </EuiCallOut>
+            <EuiSpacer size="m" />
+          </>
+        )}
         {deletedNotice && (
           <>
             <EuiCallOut
