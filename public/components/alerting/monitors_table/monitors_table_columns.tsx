@@ -24,28 +24,39 @@ import {
   EuiFlexItem,
   EuiHealth,
   EuiLoadingSpinner,
+  EuiTextColor,
   EuiToolTip,
 } from '@elastic/eui';
 import { i18n } from '@osd/i18n';
+import moment from 'moment';
 import {
+  Datasource,
   MonitorHealthStatus,
   MonitorStatus,
   MonitorType,
   UnifiedAlertSeverity,
   UnifiedRuleSummary,
 } from '../../../../common/types/alerting';
+import { DatasourceTag, DatasourceTagProps, datasourceTagParts } from '../datasource_tag';
 import {
+  cloudWatchStateToHealth,
+  cloudWatchStateToStatus,
   HEALTH_COLORS,
   isDetectorRule,
   isForecasterRule,
-  SEVERITY_COLORS,
-  STATUS_COLORS,
+  getRuleStatusColor,
+  isBreachStatus,
+  ruleStatusSortRank,
   TYPE_LABELS,
 } from '../shared_constants';
-import { TruncatedLabel } from '../../common/truncated_label';
-import { getMonitorStateLabel, getSeverityLabel } from '../enum_labels';
+import { getMonitorStateLabel, getNativeRuleStatusLabel } from '../enum_labels';
+import { NativeStatus } from '../native_status';
+import { SeverityTag } from '../severity_tag';
 import { DEFAULT_WIDTHS } from './resizable_columns';
 import { isPending } from './pending_rules';
+import { ruleShownStatus } from './monitors_table_filters';
+import type { CloudWatchWindowState } from '../hooks/use_cloudwatch_states_at';
+import { CLOUDWATCH_ICON_FALLBACK } from '../cloudwatch_icon';
 
 // ============================================================================
 // Column Definitions
@@ -80,9 +91,40 @@ export interface BuildTableColumnsParams {
   selectedIds: Set<string>;
   columnWidths: Record<string, number>;
   dsNameMap: Map<string, string>;
+  /** The datasources by id, for the Datasource cell's type and source label. */
+  dsById?: Map<string, Datasource>;
   toggleSelect: (id: string) => void;
   toggleSelectAll: () => void;
   setSelectedMonitor: (r: UnifiedRuleSummary) => void;
+  /**
+   * A CloudWatch row's state at the end of the Rules tab's window, when that window ends in the
+   * past. Status and Health then show that state instead of the current one.
+   */
+  cloudWatchStateAt?: (r: UnifiedRuleSummary) => CloudWatchWindowState | undefined;
+  /** The Name cell's icon for a CloudWatch row (see cloudwatch_icon.ts); defaults to `logoAWS`. */
+  cloudWatchIconType?: string;
+}
+
+const formatAt = (ms: number) => moment(ms).format('M/D HH:mm');
+
+/** "CloudWatch state at 9/24 14:00" (plus a caveat when the history read stopped short). */
+function stateAtTooltip(at: CloudWatchWindowState): string {
+  if (!at.state) {
+    return i18n.translate('observability.alerting.monitorsTable.columns.cloudWatchStateAtUnknown', {
+      defaultMessage:
+        "CloudWatch keeps 30 days of alarm history, so the state at {time} isn't available.",
+      values: { time: formatAt(at.atMs) },
+    });
+  }
+  const label = i18n.translate('observability.alerting.monitorsTable.columns.cloudWatchStateAt', {
+    defaultMessage: 'CloudWatch state at {time}',
+    values: { time: formatAt(at.atMs) },
+  });
+  if (at.complete) return label;
+  return `${label}. ${i18n.translate(
+    'observability.alerting.monitorsTable.columns.cloudWatchStateAtPartial',
+    { defaultMessage: 'Not all history loaded, so this may be the current state.' }
+  )}`;
 }
 
 export function buildTableColumns({
@@ -91,11 +133,22 @@ export function buildTableColumns({
   selectedIds,
   columnWidths,
   dsNameMap,
+  dsById,
   toggleSelect,
   toggleSelectAll,
   setSelectedMonitor,
+  cloudWatchStateAt,
+  cloudWatchIconType = CLOUDWATCH_ICON_FALLBACK,
 }: BuildTableColumnsParams): Array<Record<string, unknown>> {
   const w = (id: string) => `${columnWidths[id] || DEFAULT_WIDTHS[id] || 120}px`;
+  const datasourceTagProps = (item: UnifiedRuleSummary): DatasourceTagProps => ({
+    ds: dsById?.get(item.datasourceId),
+    cloudWatch: item.cloudWatch,
+    datasourceType: item.datasourceType,
+    fallbackLabel: dsNameMap.get(item.datasourceId),
+  });
+  const datasourceTagFor = (item: UnifiedRuleSummary) =>
+    datasourceTagParts(datasourceTagProps(item));
   // Pending optimistic rows aren't selectable (their synthetic id would 404),
   // so exclude them when deciding the header's "all selected" state.
   const selectable = filtered.filter((item) => !isPending(item));
@@ -147,13 +200,21 @@ export function buildTableColumns({
         name: i18n.translate('observability.alerting.monitorsTable.columns.name', {
           defaultMessage: 'Name',
         }),
-        sortable: true,
+        // Case-insensitive, so "always-in-alarm" sorts above "Observability Stack - …".
+        sortable: (r: UnifiedRuleSummary) => (r.name || '').toLowerCase(),
         truncateText: true,
         width: w('name'),
         render: (name: string, item: UnifiedRuleSummary) => {
           const iconType =
-            item.datasourceType === 'prometheus' ? 'logoPrometheus' : 'logoOpenSearch';
-          const showGroupBadge = item.datasourceType === 'prometheus' && !!item.group;
+            item.datasourceType === 'cloudwatch'
+              ? cloudWatchIconType
+              : item.datasourceType === 'prometheus'
+                ? 'logoPrometheus'
+                : 'logoOpenSearch';
+          // Avoid duplicating the group when the dedicated Rule Group column is visible
+          const showGroupBadge =
+            item.datasourceType === 'prometheus' && !!item.group && !visibleColumns.has('group');
+          const showPartialAccess = !!item.cloudWatch?.partialAccess;
           return (
             <div>
               <EuiButtonEmpty
@@ -172,6 +233,13 @@ export function buildTableColumns({
               >
                 <strong>{name}</strong>
               </EuiButtonEmpty>
+              {showPartialAccess && (
+                <EuiBadge color="hollow" style={{ fontSize: 10, marginLeft: 4 }}>
+                  {i18n.translate('observability.alerting.monitorsTable.partialAccessBadge', {
+                    defaultMessage: 'partial access',
+                  })}
+                </EuiBadge>
+              )}
               {showGroupBadge && (
                 <div style={{ marginLeft: 24, marginTop: -2 }}>
                   <EuiBadge color="hollow" style={{ fontSize: 10 }}>
@@ -189,7 +257,10 @@ export function buildTableColumns({
         name: i18n.translate('observability.alerting.monitorsTable.columns.status', {
           defaultMessage: 'Status',
         }),
-        sortable: true,
+        // By the shown word's rank (Firing, Pending, ..., as on the Alerts tab), not the raw
+        // status string; a CloudWatch row sorts by its state at the window end when shown.
+        sortable: (r: UnifiedRuleSummary) =>
+          ruleStatusSortRank(ruleShownStatus(r, cloudWatchStateAt), r.datasourceType),
         width: w('status'),
         render: (s: MonitorStatus, item: UnifiedRuleSummary) => {
           // Optimistic rows we injected while the querier catches up render a
@@ -218,8 +289,64 @@ export function buildTableColumns({
               </EuiToolTip>
             );
           }
+          const at = cloudWatchStateAt?.(item);
+          if (at && !at.state) {
+            // Older than CloudWatch's alarm history: say so instead of guessing.
+            return (
+              <EuiToolTip content={stateAtTooltip(at)}>
+                <EuiTextColor color="subdued" data-test-subj="cloudWatchStatusUnknownAtWindowEnd">
+                  {i18n.translate('observability.alerting.monitorsTable.columns.noHistory', {
+                    defaultMessage: 'No history',
+                  })}
+                </EuiTextColor>
+              </EuiToolTip>
+            );
+          }
+          const atState = at?.state;
+          const status = atState ? cloudWatchStateToStatus(atState) : s;
+          // One status in the data source's own word, no "CW:" chip;
+          // a breach (firing rule, alarm in ALARM) is the red dot.
+          const nativeLabel = getNativeRuleStatusLabel(item, atState);
+          // Long values ("Insufficient data") must not overflow the
+          // (user-resizable) status column: the label truncates with an
+          // ellipsis, and the full text stays reachable via its title.
+          const truncate: React.CSSProperties = {
+            display: 'block',
+            maxWidth: '100%',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          };
           return (
-            <EuiHealth color={STATUS_COLORS[s] || 'subdued'}>{getMonitorStateLabel(s)}</EuiHealth>
+            <EuiFlexGroup
+              gutterSize="xs"
+              alignItems="center"
+              responsive={false}
+              wrap
+              style={{ minWidth: 0 }}
+            >
+              <EuiFlexItem grow={false} style={{ maxWidth: '100%', minWidth: 0 }}>
+                <NativeStatus
+                  color={getRuleStatusColor(status, item.datasourceType)}
+                  breached={isBreachStatus('rule', item.datasourceType, status)}
+                  data-test-subj={at ? 'cloudWatchStatusAtWindowEnd' : 'rulesTableStatus'}
+                  label={nativeLabel}
+                  title={at ? stateAtTooltip(at) : nativeLabel}
+                  labelStyle={truncate}
+                />
+              </EuiFlexItem>
+              {at && (
+                // Visible cue that the row shows the window end, not now.
+                <EuiFlexItem grow={false} style={{ flexBasis: '100%' }}>
+                  <EuiTextColor color="subdued" style={{ fontSize: 11 }}>
+                    {i18n.translate('observability.alerting.monitorsTable.columns.atTime', {
+                      defaultMessage: 'at {time}',
+                      values: { time: formatAt(at.atMs) },
+                    })}
+                  </EuiTextColor>
+                </EuiFlexItem>
+              )}
+            </EuiFlexGroup>
           );
         },
       });
@@ -231,8 +358,9 @@ export function buildTableColumns({
         }),
         sortable: true,
         width: w('severity'),
+        // An outlined neutral tag with the word.
         render: (s: UnifiedAlertSeverity) => (
-          <EuiBadge color={SEVERITY_COLORS[s] || 'default'}>{getSeverityLabel(s)}</EuiBadge>
+          <SeverityTag severity={s} data-test-subj="rulesTableSeverity" />
         ),
       });
     } else if (colId === 'monitorType') {
@@ -253,25 +381,36 @@ export function buildTableColumns({
         }),
         sortable: true,
         width: w('healthStatus'),
-        render: (h: MonitorHealthStatus) => (
-          <EuiHealth color={HEALTH_COLORS[h] || 'subdued'}>{getMonitorStateLabel(h)}</EuiHealth>
-        ),
+        render: (h: MonitorHealthStatus, item: UnifiedRuleSummary) => {
+          const at = cloudWatchStateAt?.(item);
+          if (at && !at.state) {
+            return (
+              <EuiToolTip content={stateAtTooltip(at)}>
+                <EuiTextColor color="subdued">—</EuiTextColor>
+              </EuiToolTip>
+            );
+          }
+          const health = at?.state ? cloudWatchStateToHealth(at.state) : h;
+          const cell = (
+            <EuiHealth color={HEALTH_COLORS[health] || 'subdued'}>
+              {getMonitorStateLabel(health)}
+            </EuiHealth>
+          );
+          return at ? <EuiToolTip content={stateAtTooltip(at)}>{cell}</EuiToolTip> : cell;
+        },
       });
     } else if (colId === 'datasource') {
       cols.push({
         field: 'datasourceId',
         name: i18n.translate('observability.alerting.monitorsTable.columns.datasource', {
-          defaultMessage: 'Datasource',
+          defaultMessage: 'Data source',
         }),
-        sortable: (r: UnifiedRuleSummary) =>
-          (dsNameMap.get(r.datasourceId) || r.datasourceId).toLowerCase(),
+        // The data source once, as the Data source filter names it.
+        sortable: (r: UnifiedRuleSummary) => datasourceTagFor(r).label.toLowerCase(),
         width: w('datasource'),
-        // A bare string cell wraps mid-word for long datasource names (e.g.
-        // "ObservabilityStack_Prometheus"). EUI's `truncateText` doesn't
-        // single-line a plain-text render in this table, so use the shared
-        // `TruncatedLabel` (single-line ellipsis + instant full-text tooltip),
-        // matching the datasource facet in the filter panel.
-        render: (id: string) => <TruncatedLabel text={dsNameMap.get(id) || id} />,
+        render: (_id: string, item: UnifiedRuleSummary) => (
+          <DatasourceTag {...datasourceTagProps(item)} data-test-subj="rulesTableDatasource" />
+        ),
       });
     }
   }

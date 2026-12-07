@@ -19,12 +19,14 @@ import {
   EuiFieldSearch,
   EuiLink,
   EuiLoadingSpinner,
+  EuiToolTip,
 } from '@elastic/eui';
 import { FailureRateThresholdFilter, ErrorRateThreshold } from '../filters';
 import { ApplicationMapFilters } from '../../../common/types/service_map_types';
-import { getEnvironmentDisplayName, APM_CONSTANTS } from '../../../common/constants';
+import { getEnvironmentLabel, APM_CONSTANTS } from '../../../common/constants';
 import { applicationMapI18nTexts as i18nTexts } from '../../../pages/application_map/application_map_i18n';
 import { TruncatedLabel } from '../../../../common/truncated_label';
+import { ENVIRONMENT_GROUP_BY } from '../../utils/map_grouping';
 import '../../styles/apm_common.scss';
 
 export interface ServiceMapSidebarProps {
@@ -42,6 +44,12 @@ export interface ServiceMapSidebarProps {
   dependencies?: {
     included: boolean;
     onChange: (included: boolean) => void;
+    /**
+     * True while a service is focused: the focused view always shows its dependencies, so the
+     * checkbox shows them as included and is disabled, with a tooltip saying why. The saved
+     * choice is unchanged and applies again when focus is cleared.
+     */
+    forcedByFocus?: boolean;
   };
 }
 
@@ -73,18 +81,22 @@ export const ServiceMapSidebar: React.FC<ServiceMapSidebarProps> = ({
   }, [filters.groupBy]);
 
   // Build group by options from available attributes (EuiComboBox format)
+  // Environment is always offered (every node has one), ahead of the configured attributes.
   const groupByOptions = useMemo(() => {
-    return Object.keys(availableGroupByAttributes).map((attrPath) => ({
-      label: attrPath,
-    }));
+    return [
+      ENVIRONMENT_GROUP_BY,
+      ...Object.keys(availableGroupByAttributes).filter((a) => a !== ENVIRONMENT_GROUP_BY),
+    ].map((attrPath) => ({ label: attrPath }));
   }, [availableGroupByAttributes]);
 
-  // Environments narrowed by the per-filter search box (matches the display name).
+  // Environments narrowed by the per-filter search box (matches the raw value or its label).
   const filteredEnvironments = useMemo(() => {
     if (!environmentSearchQuery) return availableEnvironments;
     const searchLower = environmentSearchQuery.toLowerCase();
-    return availableEnvironments.filter((env) =>
-      getEnvironmentDisplayName(env).toLowerCase().includes(searchLower)
+    return availableEnvironments.filter(
+      (env) =>
+        env.toLowerCase().includes(searchLower) ||
+        getEnvironmentLabel(env).toLowerCase().includes(searchLower)
     );
   }, [availableEnvironments, environmentSearchQuery]);
 
@@ -164,7 +176,9 @@ export const ServiceMapSidebar: React.FC<ServiceMapSidebarProps> = ({
   }, [filters, onFiltersChange]);
 
   return (
-    <EuiPanel style={{ height: '100%' }}>
+    // Scrolls inside its own panel: the map area is sized to the page, so on a short window the
+    // filters are taller than the panel and would otherwise spill out below it.
+    <EuiPanel style={{ height: '100%', overflowY: 'auto' }} data-test-subj="serviceMapSidebarPanel">
       {/* Header */}
       <EuiFlexGroup justifyContent="spaceBetween" alignItems="center">
         <EuiFlexItem grow={false}>
@@ -187,15 +201,42 @@ export const ServiceMapSidebar: React.FC<ServiceMapSidebarProps> = ({
 
       {dependencies && (
         <>
-          <EuiCheckbox
-            id="apmIncludeDependencies"
-            label={<EuiText size="xs">{i18nTexts.filters.includeDependencies}</EuiText>}
-            checked={dependencies.included}
-            onChange={(e) => dependencies.onChange(e.target.checked)}
-            disabled={isLoading}
-            compressed
-            data-test-subj="includeDependenciesCheckbox"
-          />
+          {dependencies.forcedByFocus ? (
+            <EuiToolTip
+              content={i18nTexts.filters.includeDependenciesFocused}
+              position="right"
+              display="block"
+            >
+              {/* A disabled checkbox can't take focus, so the focusable span is
+                  the tooltip's anchor: keyboard users reach it with Tab and the
+                  reason is announced (same pattern as the Suggest SLOs button). */}
+              <span
+                tabIndex={0}
+                data-test-subj="includeDependenciesFocusedHint"
+                aria-label={`${i18nTexts.filters.includeDependencies}. ${i18nTexts.filters.includeDependenciesFocused}`}
+              >
+                <EuiCheckbox
+                  id="apmIncludeDependencies"
+                  label={<EuiText size="xs">{i18nTexts.filters.includeDependencies}</EuiText>}
+                  checked
+                  onChange={() => {}}
+                  disabled
+                  compressed
+                  data-test-subj="includeDependenciesCheckbox"
+                />
+              </span>
+            </EuiToolTip>
+          ) : (
+            <EuiCheckbox
+              id="apmIncludeDependencies"
+              label={<EuiText size="xs">{i18nTexts.filters.includeDependencies}</EuiText>}
+              checked={dependencies.included}
+              onChange={(e) => dependencies.onChange(e.target.checked)}
+              disabled={isLoading}
+              compressed
+              data-test-subj="includeDependenciesCheckbox"
+            />
+          )}
           <EuiHorizontalRule margin="xs" />
         </>
       )}
@@ -360,7 +401,7 @@ export const ServiceMapSidebar: React.FC<ServiceMapSidebarProps> = ({
                       : filteredEnvironments.slice(0, APM_CONSTANTS.ATTRIBUTE_VALUES_INITIAL_LIMIT)
                     ).map((env) => ({
                       id: env,
-                      label: <TruncatedLabel text={getEnvironmentDisplayName(env)} />,
+                      label: <TruncatedLabel text={getEnvironmentLabel(env)} />,
                     }))}
                     idToSelectedMap={environmentSelectionMap}
                     onChange={handleEnvironmentChange}

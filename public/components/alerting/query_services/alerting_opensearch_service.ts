@@ -12,6 +12,11 @@
  */
 import { coreRefs } from '../../../framework/core_refs';
 import type {
+  CloudWatchAlarmDetail,
+  CloudWatchAlarmHistoryItem,
+  CloudWatchRelationshipGraph,
+  CloudWatchStatesAt,
+  CloudWatchTargets,
   ProgressiveResponse,
   UnifiedAlert,
   UnifiedAlertSummary,
@@ -103,6 +108,76 @@ export class AlertingOpenSearchService {
   }
 
   /**
+   * Full CloudWatch alarm detail (metadata + summary + history + metric
+   * preview + relationships) for the alarm flyout. `signal` cancels the
+   * request when the flyout closes before it resolves.
+   */
+  async getCloudWatchAlarmDetail(
+    dsId: string,
+    alarmName: string,
+    opts?: { startTime?: string; endTime?: string; signal?: AbortSignal }
+  ): Promise<CloudWatchAlarmDetail> {
+    // The name is a query value (alarm names may contain `/`); the client encodes it.
+    const query: Record<string, string> = { name: alarmName };
+    if (opts?.startTime) query.startTime = opts.startTime;
+    if (opts?.endTime) query.endTime = opts.endTime;
+    return (await this.requireHttp().get(
+      `/api/alerting/cloudwatch/${encodeURIComponent(dsId)}/alarm`,
+      { query, signal: opts?.signal }
+    )) as CloudWatchAlarmDetail;
+  }
+
+  /**
+   * CloudWatch alarm states at `at` (date-math or ISO): only the alarms that changed since;
+   * the rest are in their current state.
+   */
+  async getCloudWatchStatesAt(
+    dsId: string,
+    at: string,
+    signal?: AbortSignal
+  ): Promise<CloudWatchStatesAt> {
+    return (await this.requireHttp().get(
+      `/api/alerting/cloudwatch/${encodeURIComponent(dsId)}/alarm-states`,
+      { query: { at }, signal }
+    )) as CloudWatchStatesAt;
+  }
+
+  /** The account scopes and regions the CloudWatch source offers. */
+  async getCloudWatchTargets(signal?: AbortSignal): Promise<CloudWatchTargets> {
+    return (await this.requireHttp().get('/api/alerting/cloudwatch/targets', {
+      signal,
+    })) as CloudWatchTargets;
+  }
+
+  /** CloudWatch alarm history (partial-permission aware). */
+  async getCloudWatchAlarmHistory(
+    dsId: string,
+    alarmName: string,
+    signal?: AbortSignal
+  ): Promise<{ items: CloudWatchAlarmHistoryItem[]; accessDenied: boolean }> {
+    return (await this.requireHttp().get(
+      `/api/alerting/cloudwatch/${encodeURIComponent(dsId)}/alarm/history`,
+      { query: { name: alarmName }, signal }
+    )) as { items: CloudWatchAlarmHistoryItem[]; accessDenied: boolean };
+  }
+
+  /** CloudWatch composite-alarm relationships graph (deeper levels on demand). */
+  async getCloudWatchAlarmRelationships(
+    dsId: string,
+    alarmName: string,
+    depth?: number,
+    signal?: AbortSignal
+  ): Promise<CloudWatchRelationshipGraph> {
+    return (await this.requireHttp().get(
+      `/api/alerting/cloudwatch/${encodeURIComponent(dsId)}/alarm/relationships`,
+      {
+        query: { name: alarmName, ...(depth !== undefined ? { depth: String(depth) } : {}) },
+        signal,
+      }
+    )) as CloudWatchRelationshipGraph;
+  }
+
+  /**
    * List notification channel configs for a datasource. Used by the
    * create/edit flyout to populate the action channel picker. Returns a thin
    * summary — id, name, and type are all the picker needs.
@@ -112,8 +187,11 @@ export class AlertingOpenSearchService {
    * channel picker). It carries the correct per-environment client routing
    * (MDS-aware). The legacy alerting destinations APIs were removed in the
    * 3.0 release and are intentionally not used here.
+   *
+   * With `ids`, only those channels are read (`config_id_list`), e.g. to name the channels
+   * of one rule; without, every channel (up to 5000) for the picker and the routing tab.
    */
-  async getNotificationConfigs(dsId: string): Promise<DestinationsListResult> {
+  async getNotificationConfigs(dsId: string, ids?: string[]): Promise<DestinationsListResult> {
     const configTypes = ['slack', 'chime', 'webhook', 'email', 'sns', 'microsoft_teams'];
     // The synthetic local-cluster ids aren't MDS data-source saved objects;
     // the notifications route addresses the local cluster by omitting the
@@ -122,10 +200,11 @@ export class AlertingOpenSearchService {
     const query: Record<string, string | string[]> = {
       ...(isLocalCluster ? {} : { dataSourceId: dsId }),
       from_index: '0',
-      max_items: '5000',
+      max_items: ids?.length ? String(ids.length) : '5000',
       sort_field: 'name',
       sort_order: 'asc',
       config_type: configTypes,
+      ...(ids?.length ? { config_id_list: ids } : {}),
     };
     const resp = (await this.requireHttp().get('/api/notifications/get_configs', {
       query,

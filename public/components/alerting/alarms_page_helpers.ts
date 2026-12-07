@@ -24,7 +24,7 @@
  *
  * Constants are exported so the page can import them by name.
  */
-import type { Datasource, UnifiedRule } from '../../../common/types/alerting';
+import type { CloudWatchTargets, Datasource, UnifiedRule } from '../../../common/types/alerting';
 import type { MonitorFormState } from './create_monitor';
 
 // =========================================================================
@@ -64,29 +64,67 @@ export function persistSelection(storageKey: string, names: string[]) {
 
 export const ALERT_MANAGER_START_TIME_KEY = 'AlertManagerStartTime';
 export const ALERT_MANAGER_END_TIME_KEY = 'AlertManagerEndTime';
+/** The Rules tab's own window (CloudWatch state and history), separate from the Alerts tab's. */
+export const RULES_START_TIME_KEY = 'AlertManagerRulesStartTime';
+export const RULES_END_TIME_KEY = 'AlertManagerRulesEndTime';
 export const DEFAULT_START_TIME = 'now-24h';
 export const DEFAULT_END_TIME = 'now';
 
-export function loadPersistedStartTime(): string {
+/** Whether this session has a persisted Alerts range (i.e. the user, or we, already set one). */
+export function hasPersistedTimeRange(key: string = ALERT_MANAGER_START_TIME_KEY): boolean {
   try {
-    return window.sessionStorage.getItem(ALERT_MANAGER_START_TIME_KEY) || DEFAULT_START_TIME;
+    return window.sessionStorage.getItem(key) !== null;
+  } catch (_e) {
+    return false;
+  }
+}
+
+/**
+ * The default range to open the Alerts tab on so its oldest active alert is in view, e.g.
+ * `now-65d` for an alarm active for 63 days. Undefined when every active alert started inside
+ * the default 24h, so the default stays.
+ */
+export function rangeCoveringActiveAlerts(
+  alerts: Array<{ state: string; startTime: string }>,
+  nowMs: number = Date.now()
+): string | undefined {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  let oldest = nowMs;
+  for (const alert of alerts) {
+    if (alert.state !== 'active') continue;
+    const t = new Date(alert.startTime).getTime();
+    if (Number.isFinite(t) && t < oldest) oldest = t;
+  }
+  if (nowMs - oldest <= DAY_MS) return undefined;
+  // Whole days, plus one so the alert's start isn't on the chart's left edge.
+  return `now-${Math.ceil((nowMs - oldest) / DAY_MS) + 1}d`;
+}
+
+export function loadPersistedStartTime(key: string = ALERT_MANAGER_START_TIME_KEY): string {
+  try {
+    return window.sessionStorage.getItem(key) || DEFAULT_START_TIME;
   } catch (_e) {
     return DEFAULT_START_TIME;
   }
 }
 
-export function loadPersistedEndTime(): string {
+export function loadPersistedEndTime(key: string = ALERT_MANAGER_END_TIME_KEY): string {
   try {
-    return window.sessionStorage.getItem(ALERT_MANAGER_END_TIME_KEY) || DEFAULT_END_TIME;
+    return window.sessionStorage.getItem(key) || DEFAULT_END_TIME;
   } catch (_e) {
     return DEFAULT_END_TIME;
   }
 }
 
-export function persistTimeRange(start: string, end: string) {
+export function persistTimeRange(
+  start: string,
+  end: string,
+  startKey: string = ALERT_MANAGER_START_TIME_KEY,
+  endKey: string = ALERT_MANAGER_END_TIME_KEY
+) {
   try {
-    window.sessionStorage.setItem(ALERT_MANAGER_START_TIME_KEY, start);
-    window.sessionStorage.setItem(ALERT_MANAGER_END_TIME_KEY, end);
+    window.sessionStorage.setItem(startKey, start);
+    window.sessionStorage.setItem(endKey, end);
   } catch (_e) {
     // sessionStorage can be unavailable (SSR / private mode / quota). Not fatal.
   }
@@ -132,6 +170,67 @@ export function resolveDatasourceTokens(tokens: string[], datasources: Datasourc
     }
   }
   return out;
+}
+
+/**
+ * Items per CloudWatch region: an item counts toward the region of its CloudWatch datasource
+ * (the source's default region when the datasource has none). Other items are left out.
+ */
+export function countCloudWatchItemsByRegion(
+  items: Array<{ datasourceId: string }>,
+  datasources: Datasource[],
+  targets?: CloudWatchTargets
+): Record<string, number> {
+  const regionById = new Map<string, string>();
+  for (const ds of datasources) {
+    if (ds.type !== 'cloudwatch') continue;
+    const region = ds.region ?? targets?.defaultRegion;
+    if (region) regionById.set(ds.id, region);
+  }
+  const counts: Record<string, number> = {};
+  for (const item of items) {
+    const region = regionById.get(item.datasourceId);
+    if (region) counts[region] = (counts[region] ?? 0) + 1;
+  }
+  return counts;
+}
+
+/**
+ * The selected CloudWatch regions whose read failed: every selected CloudWatch datasource in
+ * the region has an issue. `unread` lists them all, so their rows show no count. `errors` gives
+ * the error text for those with a failure other than missing permissions; like the account rows,
+ * a region the caller may not read stays quiet (it just contributes no rows).
+ */
+export function cloudWatchRegionIssues<
+  I extends { datasourceId: string; errorDetail?: { category?: string } },
+>(
+  selectedDsIds: string[],
+  datasources: Datasource[],
+  targets: CloudWatchTargets | undefined,
+  issues: I[],
+  issueText: (issue: I) => string
+): { errors: Record<string, string>; unread: string[] } {
+  const issueById = new Map(issues.map((i) => [i.datasourceId, i]));
+  const selected = new Set(selectedDsIds);
+  const idsByRegion = new Map<string, string[]>();
+  for (const ds of datasources) {
+    if (ds.type !== 'cloudwatch' || !selected.has(ds.id)) continue;
+    const region = ds.region ?? targets?.defaultRegion;
+    if (!region) continue;
+    idsByRegion.set(region, [...(idsByRegion.get(region) ?? []), ds.id]);
+  }
+  const errors: Record<string, string> = {};
+  const unread: string[] = [];
+  idsByRegion.forEach((ids, region) => {
+    const regionIssues = ids.map((id) => issueById.get(id));
+    if (regionIssues.some((i) => !i)) return;
+    unread.push(region);
+    const shown = (regionIssues as I[]).filter(
+      (i) => i.errorDetail?.category !== 'PERMISSION_DENIED'
+    );
+    if (shown.length > 0) errors[region] = Array.from(new Set(shown.map(issueText))).join('\n');
+  });
+  return { errors, unread };
 }
 
 // =========================================================================

@@ -42,6 +42,7 @@ import {
   adDetectorToUnifiedRuleSummary,
   adForecasterToUnifiedRuleSummary,
   osAlertToUnified,
+  osMonitorNotifications,
   osMonitorToUnifiedRuleSummary,
   osStateToUnified,
   promRuleToUnified,
@@ -273,9 +274,11 @@ export async function getOSRuleDetail(
     // Preview data fetch is best-effort
   }
 
+  const notifications = osMonitorNotifications(monitor);
   return {
     ...summary,
     description,
+    ...(notifications.length > 0 ? { notifications } : {}),
     firingPeriod: undefined,
     lookbackPeriod: undefined,
     alertHistory,

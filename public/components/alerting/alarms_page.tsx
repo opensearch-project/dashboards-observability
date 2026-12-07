@@ -33,9 +33,13 @@ import { useToast } from '../common/toast';
 import {
   ClassifiedErrorToastBody,
   classifiedToastColor,
+  classifiedToastText,
   extractClassifiedError,
 } from '../common/error';
+import { localizeClassified } from '../../../common/error';
+import type { ClassifiedError } from '../../../common/error';
 import {
+  CloudWatchTargets,
   Datasource,
   UnifiedAlertSummary,
   UnifiedRule,
@@ -48,9 +52,12 @@ import { CreateAdRuleFlyout, CreateAdRuleType } from './create_ad_rule_flyout';
 import { EditMonitor } from './create_monitor/edit_monitor';
 import { CreateMetricsMonitor, MetricsMonitorFormState } from './create_metrics_monitor';
 import { AlertsDashboard } from './alerts_dashboard';
-import { AlertDetailFlyout } from './alert_detail_flyout';
+import { AlertDetailFlyout, SourceRuleStatus } from './alert_detail_flyout';
 import { AnomalyDetailFlyout } from './anomaly_detail_flyout';
+import { CloudWatchAlarmDetailFlyout } from './cloudwatch_alarm_detail_flyout';
 import { NotificationRoutingPanel } from './notification_routing_panel';
+import { TabRowActionsProvider } from './tab_row_actions';
+import { HeaderControlledComponentsWrapper } from '../../plugin_helpers/plugin_headerControl';
 import type { MonitorBackendType } from './monitor_form_components';
 import { useAlerts } from './hooks/use_alerts';
 import { useAlertingPluginAvailability } from './hooks/use_alerting_plugin_availability';
@@ -63,7 +70,15 @@ import { useTimeRange } from './hooks/use_time_range';
 import { coreRefs } from '../../framework/core_refs';
 import { setNavBreadCrumbs } from '../../../common/utils/set_nav_bread_crumbs';
 import { observabilityID, observabilityTitle } from '../../../common/constants/shared';
-import { ALERT_MANAGER_MAX_DATASOURCES_SETTING } from '../../../common/constants/alerting_settings';
+import {
+  ALERT_MANAGER_MAX_CLOUDWATCH_PAIRS,
+  ALERT_MANAGER_MAX_DATASOURCES_SETTING,
+} from '../../../common/constants/alerting_settings';
+import {
+  clampToDatasourceCap,
+  cloudWatchScopeKeyOf,
+} from '../../../common/services/alerting/cloudwatch_datasource_id';
+import type { DatasourceFacetCloudWatch } from './datasource_facet';
 import { transformPplFormToPayload } from '../../../common/services/alerting/form_transforms';
 import { PPL_MONITOR_NAME_MAX } from '../../../common/services/alerting/validators';
 import { showMonitorCreatedToast } from './toast_helpers';
@@ -71,13 +86,21 @@ import { isAdResourceRunning, isDetectorRule, isForecasterRule } from './shared_
 import './alerting.scss';
 import type { OpenSearchFormState } from './create_monitor/create_monitor_types';
 import {
+  countCloudWatchItemsByRegion,
+  cloudWatchRegionIssues,
   extractPplValidationError,
   extractServerErrorMessage,
   extractServerErrorStatus,
   formStateToRule,
+  hasPersistedTimeRange,
+  rangeCoveringActiveAlerts,
   resolveDatasourceTokens,
 } from './alarms_page_helpers';
 import { usePendingRules } from './hooks/use_pending_rules';
+import {
+  applyCloudWatchRegionChange,
+  sanitizeCloudWatchRegions,
+} from './hooks/use_cloudwatch_regions';
 import { key as pendingRuleKey, PendingEntry } from './monitors_table/pending_rules';
 
 // ============================================================================
@@ -88,10 +111,22 @@ interface AlarmsPageProps {
   datasources: Datasource[];
   /** True while the initial datasource discovery is pending. */
   datasourcesLoading: boolean;
+  /** True while the CloudWatch datasources are loading (they aren't in `datasources` yet). */
+  cloudWatchLoading?: boolean;
+  /** True when the CloudWatch accounts couldn't be read (only the single CloudWatch row is listed). */
+  cloudWatchFailed?: boolean;
+  /** Reads the CloudWatch accounts again after a failure. */
+  onCloudWatchRetry?: () => void;
   /** Datasource names/ids to pre-select on first mount (from uiSettings). */
   defaultDatasources: string[];
   /** Cap on concurrently selected datasources (from uiSettings). */
   maxDatasources: number;
+  /** The CloudWatch source's account scopes and regions, when it reported them. */
+  cloudWatchTargets?: CloudWatchTargets;
+  /** The selected CloudWatch regions. */
+  cloudWatchRegions?: string[];
+  /** Stores a new CloudWatch region selection. */
+  onCloudWatchRegionsChange?: (regions: string[]) => void;
 }
 
 type TabId = 'alerts' | 'rules' | 'routing';
@@ -148,6 +183,9 @@ export function parseAlarmsHashRoute(hash: string): {
   }
   return { tab, q, ds };
 }
+
+/** A parsed deep link plus `seq`, which counts link arrivals. */
+type AlarmsDeepLink = ReturnType<typeof parseAlarmsHashRoute> & { seq: number };
 
 const TAB_LABELS: Record<TabId, string> = {
   alerts: i18n.translate('observability.alerting.alarmsPage.tabLabel.alerts', {
@@ -238,8 +276,14 @@ function buildUniqueCloneName(
 export const AlarmsPage: React.FC<AlarmsPageProps> = ({
   datasources,
   datasourcesLoading,
+  cloudWatchLoading = false,
+  cloudWatchFailed = false,
+  onCloudWatchRetry,
   defaultDatasources,
   maxDatasources,
+  cloudWatchTargets,
+  cloudWatchRegions,
+  onCloudWatchRegionsChange,
 }) => {
   const mutations = useMonitorMutations();
   const osService = useMemo(() => new AlertingOpenSearchService(), []);
@@ -255,13 +299,42 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
   // The hash-router lives at
   // `/<basepath>/app/observability-alerting#/rules?q=…`, so the `?q=…` is a
   // tail of `location.hash`, not `location.search`.
-  const [deepLink, setDeepLink] = useState(() => parseAlarmsHashRoute(window.location.hash));
+  //
+  // `seq` counts arrivals so a repeated link (same `q`, same `ds`) still
+  // re-applies. The params belong to the link, not the page: a tab click
+  // clears them (see `handleTabClick`), so they never re-seed a tab after the
+  // user has moved on.
+  const [deepLink, setDeepLink] = useState<AlarmsDeepLink>(() => ({
+    ...parseAlarmsHashRoute(window.location.hash),
+    seq: 0,
+  }));
   useEffect(() => {
-    const onHashChange = () => setDeepLink(parseAlarmsHashRoute(window.location.hash));
+    const onHashChange = () =>
+      setDeepLink((prev) => ({ ...parseAlarmsHashRoute(window.location.hash), seq: prev.seq + 1 }));
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
   const [activeTab, setActiveTab] = useState<TabId>(deepLink.tab ?? 'alerts');
+  // The tab row's controls slot. A state ref, so the tabs re-render and portal
+  // into it once it mounts.
+  const [tabActionsEl, setTabActionsEl] = useState<HTMLDivElement | null>(null);
+  // Where that slot lives: the page title row's right-side controls when the
+  // header supports them (the same check as HeaderControlledComponentsWrapper),
+  // else the tab row. The slot element is memoized so the header mounts it once.
+  const headerControlsEnabled = !!(
+    coreRefs.chrome?.navGroup.getNavGroupEnabled() && coreRefs.navigation?.ui.HeaderControl
+  );
+  const headerSlot = useMemo(
+    () => [
+      <div
+        key="alertManagerTabActions"
+        ref={setTabActionsEl}
+        className="altHeaderActions"
+        data-test-subj="alertManagerTabActions"
+      />,
+    ],
+    []
+  );
   // Switch tab whenever the deep-link updates with a valid tab. Uses the
   // full `deepLink` object as the dependency (not just `.tab`) so that
   // repeated navigations to the same tab (e.g. #/rules?q=A then #/rules?q=B)
@@ -278,7 +351,9 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
   // Deep-link query params (`q=…&ds=…`) are intentionally not preserved on
   // user-initiated tab clicks — a stale filter from an inbound link
   // shouldn't follow the user into the Alerts / Routing tabs they navigate
-  // to next.
+  // to next, or come back when they return to the tab the link opened. Both
+  // the URL and the `deepLink` state drop them: tabs unmount on switch and
+  // re-seed their search box from `deepLink.q` when they mount again.
   //
   // `replaceState` does NOT fire `hashchange`, which is exactly what we
   // want here: we've already updated `activeTab` directly, and firing the
@@ -287,19 +362,60 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
   // cheapest path that still updates the URL bar.
   const handleTabClick = useCallback((next: TabId) => {
     setActiveTab(next);
+    setDeepLink((prev) => (prev.tab || prev.q || prev.ds ? { seq: prev.seq } : prev));
     const desiredHash = `#/${next}`;
     if (window.location.hash !== desiredHash) {
       window.history.replaceState(null, '', desiredHash);
     }
   }, []);
 
+  // Once the user edits a search a link seeded, the link's `q` in the URL no
+  // longer describes the page — drop it so a reload doesn't bring back a
+  // search they cleared. The `deepLink` state is left alone: the tab already
+  // holds the user's own query, and the state is cleared on the next tab click.
+  // Only `q` is dropped: `ds` still names the datasource the link selected, so
+  // a reload keeps it selected.
+  const handleLinkedSearchEdited = useCallback(() => {
+    const { tab, q, ds } = parseAlarmsHashRoute(window.location.hash);
+    if (!tab || !q) return;
+    const rest = ds ? `?${new URLSearchParams({ ds }).toString()}` : '';
+    window.history.replaceState(null, '', `#/${tab}${rest}`);
+  }, []);
+  // The tab a link's `q` was meant for. A link without a tab opens Alerts.
+  const linkedSearchFor = (tab: TabId): string | undefined =>
+    (deepLink.tab ?? 'alerts') === tab ? deepLink.q : undefined;
+
   // ---- Datasource selection (priority order + persistence) ----
   const { selectedDsIds, setSelectedDsIds } = useDatasourceSelection({
     datasources,
     datasourcesLoading,
+    cloudWatchLoading,
+    cloudWatchUnavailable: cloudWatchFailed,
     defaultDatasources,
     maxDatasources,
   });
+
+  // The Data source filter's limit message: shown inline under the filter's search when a
+  // selection is refused, and cleared by the next selection change (a click, a region change
+  // or a deep link).
+  // Each refusal gets a new `seq`, used as the key of the rendered message, so a repeated
+  // refusal replaces the text in the filter's live region and is announced again.
+  const [datasourceLimit, setDatasourceLimit] = useState<{
+    message: React.ReactNode;
+    seq: number;
+  }>();
+  const setDatasourceLimitMessage = useCallback((message: React.ReactNode | undefined) => {
+    setDatasourceLimit((prev) =>
+      message === undefined ? undefined : { message, seq: (prev?.seq ?? 0) + 1 }
+    );
+  }, []);
+  const datasourceLimitMessage = useMemo(
+    () =>
+      datasourceLimit ? (
+        <React.Fragment key={datasourceLimit.seq}>{datasourceLimit.message}</React.Fragment>
+      ) : undefined,
+    [datasourceLimit]
+  );
 
   // Apply the deep-link `ds` once the datasource list is hydrated so the
   // landing tab actually has rows to show. Without this, a deep-link from
@@ -310,30 +426,34 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
   // selection so the user doesn't lose unrelated DS picks; if the cap
   // would be exceeded we slice off the oldest entries.
   //
-  // Tracked via a ref so a single deep-link applies once even though the
-  // effect's deps churn on every selection change. The ref is reset to
-  // the latest `deepLink.ds` whenever a new hashchange brings a fresh
-  // value — that way cross-tab deep-links inside the same app (alert
-  // flyout's "Open monitor") still re-apply.
-  const lastAppliedDsRef = useRef<string | undefined>(undefined);
+  // Tracked by the link's `seq` so each deep-link applies once even though
+  // the effect's deps churn on every selection change, and a later link to
+  // the same datasource (after the user unchecked it) still re-applies.
+  const lastAppliedDsSeqRef = useRef<number | undefined>(undefined);
   useEffect(() => {
     const dsId = deepLink.ds;
     if (!dsId) return;
     if (datasourcesLoading) return;
-    if (lastAppliedDsRef.current === dsId) return;
+    // Wait for the CloudWatch accounts too, so the stored ones are restored first and the link
+    // adds to them (a CloudWatch link also needs its row listed). The update reads the latest
+    // selection, which the restore may have just changed.
+    if (cloudWatchLoading) return;
+    if (lastAppliedDsSeqRef.current === deepLink.seq) return;
     if (!datasources.some((d) => d.id === dsId)) return;
-    if (selectedDsIds.includes(dsId)) {
-      lastAppliedDsRef.current = dsId;
-      return;
-    }
-    setSelectedDsIds([...selectedDsIds, dsId].slice(0, maxDatasources));
-    lastAppliedDsRef.current = dsId;
+    lastAppliedDsSeqRef.current = deepLink.seq;
+    setSelectedDsIds((prev) =>
+      prev.includes(dsId) ? prev : clampToDatasourceCap([...prev, dsId], maxDatasources)
+    );
+    // The selection changed, so a refusal shown before no longer applies.
+    setDatasourceLimitMessage(undefined);
   }, [
     deepLink.ds,
+    deepLink.seq,
     datasources,
     datasourcesLoading,
-    selectedDsIds,
+    cloudWatchLoading,
     setSelectedDsIds,
+    setDatasourceLimitMessage,
     maxDatasources,
   ]);
 
@@ -388,6 +508,21 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
   }, [rawAlerts, ackOverrides]);
   const alertsTotal = alerts.length;
 
+  // Open on a range that shows the active alerts: when nothing set a range yet this session and
+  // an active alert started before the default 24h (e.g. an alarm active for 63 days), move the
+  // picker to cover it, so the timeline isn't empty and the picker says what it shows. Once
+  // only; a range the user picks afterwards stays.
+  const [autoRangePending, setAutoRangePending] = useState(() => !hasPersistedTimeRange());
+  useEffect(() => {
+    // Wait for a loaded, non-empty list (the first fetch can run before datasources resolve).
+    if (!autoRangePending || alertsLoading || rawAlerts.length === 0) return;
+    setAutoRangePending(false);
+    // The user picked a range in the meantime: leave it.
+    if (hasPersistedTimeRange()) return;
+    const start = rangeCoveringActiveAlerts(rawAlerts);
+    if (start) handleTimeChange({ start, end: 'now' });
+  }, [autoRangePending, alertsLoading, rawAlerts, handleTimeChange]);
+
   // Drop overrides whose target alert is now acknowledged on the server
   // (or has fallen out of the result set entirely). Runs after every hook
   // refetch — keeps the override map from leaking memory across many acks.
@@ -407,19 +542,28 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
       return changed ? next : prev;
     });
   }, [rawAlerts]);
+  // A status names its datasource by the server's name; the page shows its own row name, matched
+  // by id (a datasource the server couldn't resolve is named by its id).
+  const datasourceDisplayName = useCallback(
+    (s: { datasourceId: string; datasourceName: string }) =>
+      datasources.find((d) => d.id === s.datasourceId)?.name ?? s.datasourceName,
+    [datasources]
+  );
   const alertsWarnings = useMemo(() => {
     const failed = (alertsData?.datasourceStatus || []).filter(
       (s) => s.status === 'error' || !!s.error
     );
     return failed.map((s) => ({
-      datasourceName: s.datasourceName,
+      datasourceId: s.datasourceId,
+      datasourceName: datasourceDisplayName(s),
       error:
         s.error ||
         i18n.translate('observability.alerting.alarmsPage.unknownError', {
           defaultMessage: 'Unknown error',
         }),
+      errorDetail: s.errorDetail,
     }));
-  }, [alertsData]);
+  }, [alertsData, datasourceDisplayName]);
   // Backend hints surfaced through the dashboard banner props.
   const alertsTruncated = (alertsData?.datasourceStatus || []).some((s) => s.truncated);
   const alertsFallbackHints = useMemo(
@@ -427,10 +571,10 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
       (alertsData?.datasourceStatus || [])
         .filter((s) => s.fallback)
         .map((s) => ({
-          datasourceName: s.datasourceName,
+          datasourceName: datasourceDisplayName(s),
           fallback: s.fallback!,
         })),
-    [alertsData]
+    [alertsData, datasourceDisplayName]
   );
   const alertsErrorMessage =
     alertsError instanceof Error ? alertsError.message : alertsError ? String(alertsError) : null;
@@ -448,6 +592,7 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
     isLoading: dataLoading,
     error,
     warnings: rulesWarnings,
+    truncatedDatasourceNames: rulesTruncatedDatasources,
     setRules,
     setRulesTotal,
     refetch: refetchRules,
@@ -640,61 +785,149 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
     [mergedRules, deletedRuleIds]
   );
 
-  // Fires when a user tries to select past `maxDatasources`. Pops a warning
-  // toast with an in-toast link to the Advanced Settings entry so they can
-  // raise the cap without hunting through Management. Uses the core toasts
-  // API directly (not the shared `useToast` wrapper) because the wrapper
-  // only accepts plain strings — we need a React body to render the link.
+  // Whether the open alert's monitor is still in the rules list, so the flyout
+  // can say the monitor was deleted instead of linking to an empty Rules tab.
+  // Only OpenSearch alerts carry a monitor id that equals a rule id, and the
+  // answer is `unknown` unless that datasource's rules loaded completely.
+  const listedRuleStatus = useMemo<SourceRuleStatus>(() => {
+    if (!selectedAlert || selectedAlert.datasourceType !== 'opensearch') return 'unknown';
+    const monitorId = selectedAlert.monitorId ?? selectedAlert.labels?.monitor_id;
+    if (!monitorId || dataLoading || error) return 'unknown';
+    const dsName = datasources.find((d) => d.id === selectedAlert.datasourceId)?.name;
+    if (
+      !selectedDsIds.includes(selectedAlert.datasourceId) ||
+      (dsName &&
+        (rulesTruncatedDatasources.includes(dsName) ||
+          rulesWarnings.some((w) => w.datasourceName === dsName)))
+    ) {
+      return 'unknown';
+    }
+    return visibleRules.some(
+      (r) => r.datasourceId === selectedAlert.datasourceId && r.id === monitorId
+    )
+      ? 'exists'
+      : 'missing';
+  }, [
+    selectedAlert,
+    dataLoading,
+    error,
+    datasources,
+    selectedDsIds,
+    rulesTruncatedDatasources,
+    rulesWarnings,
+    visibleRules,
+  ]);
+
+  // The rules list can be older than the alerts (it refreshes on Rules-tab
+  // entry, focus and its poll), so a monitor created since it loaded would read
+  // as missing. Confirm "missing" with a lookup of the monitor itself before
+  // the flyout says it was deleted: a 404 confirms it, anything else leaves the
+  // answer `unknown`, and a hit refreshes the list (once per monitor). Only a
+  // confirmed `missing` is kept for the life of the page — a deleted monitor
+  // doesn't come back. `exists` / `unknown` are dropped whenever the rules
+  // list refetches, so a monitor deleted while the page is open is looked up
+  // again rather than keeping its "Open rule".
+  const selectedMonitorKey =
+    selectedAlert && listedRuleStatus === 'missing'
+      ? `${selectedAlert.datasourceId}\u0000${
+          selectedAlert.monitorId ?? selectedAlert.labels?.monitor_id
+        }`
+      : undefined;
+  const [monitorLookups, setMonitorLookups] = useState<Record<string, SourceRuleStatus>>({});
+  const monitorLookupsStartedRef = useRef(new Set<string>());
+  const monitorRefetchedRef = useRef(new Set<string>());
+  useEffect(() => {
+    setMonitorLookups((prev) => {
+      const keep = Object.entries(prev).filter(([, status]) => status === 'missing');
+      if (keep.length === Object.keys(prev).length) return prev;
+      for (const key of Object.keys(prev)) {
+        if (prev[key] !== 'missing') monitorLookupsStartedRef.current.delete(key);
+      }
+      return Object.fromEntries(keep);
+    });
+  }, [rules]);
+  const selectedMonitorLookup = selectedMonitorKey ? monitorLookups[selectedMonitorKey] : undefined;
+  useEffect(() => {
+    if (!selectedAlert || !selectedMonitorKey || selectedMonitorLookup) return;
+    if (monitorLookupsStartedRef.current.has(selectedMonitorKey)) return;
+    monitorLookupsStartedRef.current.add(selectedMonitorKey);
+    const key = selectedMonitorKey;
+    const monitorId = selectedAlert.monitorId ?? selectedAlert.labels?.monitor_id ?? '';
+    // The id is always an OpenSearch monitor id, so say so: the server then
+    // doesn't try other rule types for it.
+    osService.getRuleDetail(selectedAlert.datasourceId, monitorId, 'monitor').then(
+      () => {
+        setMonitorLookups((prev) => ({ ...prev, [key]: 'exists' }));
+        // Refresh the list so it picks the monitor up — once, so a list that
+        // still lacks it can't loop lookup → refetch → lookup.
+        if (!monitorRefetchedRef.current.has(key)) {
+          monitorRefetchedRef.current.add(key);
+          backgroundRefetchRules();
+        }
+      },
+      (err: unknown) => {
+        const e = err as { response?: { status?: number }; body?: { statusCode?: number } };
+        const status = e?.response?.status ?? e?.body?.statusCode;
+        setMonitorLookups((prev) => ({ ...prev, [key]: status === 404 ? 'missing' : 'unknown' }));
+      }
+    );
+  }, [selectedAlert, selectedMonitorKey, selectedMonitorLookup, osService, backgroundRefetchRules]);
+  const selectedAlertRuleStatus: SourceRuleStatus = selectedMonitorKey
+    ? (selectedMonitorLookup ?? 'unknown')
+    : listedRuleStatus;
+
+  // The "A CloudWatch account counts once" sentence applies only when CloudWatch sources exist.
+  const hasCloudWatchDatasource = useMemo(
+    () => datasources.some((ds) => ds.type === 'cloudwatch'),
+    [datasources]
+  );
+
+  // Fires when a user tries to select past `maxDatasources`. The message's "settings" link
+  // opens Advanced Settings showing only the max-datasources setting.
   //
-  // Uses `window.location.assign('/app/settings#...')` instead of
-  // `navigateToApp('management', ...)` because Advanced Settings doesn't
-  // support SPA redirection in a workspace context — the workspace path
-  // prefix strips the hash and lands on a broken URL. See the same
-  // workaround in trace_analytics helper_functions.tsx (line 70).
+  // The link is a plain same-tab href (a full page load, like the
+  // `window.location.assign` workaround in trace_analytics
+  // helper_functions.tsx) instead of `navigateToApp`/`navigateToUrl`, because
+  // `navigateToApp('settings')` leaves the workspace. `basePath.get()`
+  // includes the workspace prefix (`/w/<id>`), so the link stays in the
+  // current workspace.
   const handleDatasourceCapReached = useCallback(() => {
-    const toasts = coreRefs.toasts;
     const http = coreRefs.http;
-    if (!toasts) return;
-    // Advanced Settings renders each row with DOM id `${setting.name}-group`
-    // (src/plugins/advanced_settings/.../field.tsx) and its scroll-to-hash
-    // handler calls getElementById(hash) — so the hash must include the
-    // `-group` suffix to scroll / highlight the target row.
+    // Advanced Settings' `/:query` route pre-fills its search bar, so the page
+    // lists only the matching setting. A `#<key>-group` hash doesn't work: the
+    // page looks for the row once while it still shows its loading spinner and
+    // never scrolls. The key is lowercased so the query doesn't also match
+    // "Alerts selected datasources", and the colon is left unencoded because
+    // `%3A` matches nothing.
     const settingsHref = `${
       http?.basePath.get() ?? ''
-    }/app/settings#${ALERT_MANAGER_MAX_DATASOURCES_SETTING}-group`;
-    toasts.addWarning({
-      title: i18n.translate('observability.alerting.alarmsPage.maxDatasourcesToast.title', {
-        defaultMessage: 'Maximum {maxDatasources} datasources can be selected',
-        values: { maxDatasources },
-      }),
-      text: toMountPoint(
-        <FormattedMessage
-          id="observability.alerting.alarmsPage.maxDatasourcesToast.text"
-          defaultMessage="Adjust the {settingName} setting in Advanced Settings to raise this cap. {openLink}"
-          values={{
-            settingName: (
-              <strong>
-                <FormattedMessage
-                  id="observability.alerting.alarmsPage.maxDatasourcesToast.settingName"
-                  defaultMessage="Alerts maximum selected datasources"
-                />
-              </strong>
-            ),
-            openLink: (
-              <EuiLink onClick={() => window.location.assign(settingsHref)}>
-                {i18n.translate(
-                  'observability.alerting.alarmsPage.maxDatasourcesToast.openSetting',
-                  {
-                    defaultMessage: 'Open setting',
-                  }
-                )}
-              </EuiLink>
-            ),
-          }}
-        />
+    }/app/settings/${ALERT_MANAGER_MAX_DATASOURCES_SETTING.toLowerCase()}`;
+    const values = {
+      max: maxDatasources,
+      settingsLink: (
+        <EuiLink href={settingsHref} data-test-subj="alertManagerMaxDatasourcesSettingsLink">
+          {i18n.translate('observability.alerting.alarmsPage.datasourceLimitMessage.settingsLink', {
+            defaultMessage: 'settings',
+          })}
+        </EuiLink>
       ),
-    });
-  }, [maxDatasources]);
+    };
+    setDatasourceLimitMessage(
+      hasCloudWatchDatasource ? (
+        <FormattedMessage
+          id="observability.alerting.alarmsPage.datasourceLimitMessageWithCloudWatch"
+          defaultMessage="You can select up to {max} data sources. A CloudWatch account counts once, whatever the regions. Clear one to add another, or change the limit in {settingsLink}."
+          values={values}
+        />
+      ) : (
+        <FormattedMessage
+          id="observability.alerting.alarmsPage.datasourceLimitMessage"
+          defaultMessage="You can select up to {max} data sources. Clear one to add another, or change the limit in {settingsLink}."
+          values={values}
+        />
+      )
+    );
+  }, [maxDatasources, hasCloudWatchDatasource, setDatasourceLimitMessage]);
 
   // ---- Breadcrumbs ----
 
@@ -704,25 +937,151 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
     });
     const tabLabel = TAB_LABELS[activeTab];
     // Suppress the tab segment when it duplicates the page-level segment
-    // (the "Alerts" tab and the page name are both "Alerts").
+    // (the "Alerts" tab and the page name are both "Alerts"). On another tab
+    // the "Alerts" crumb links back to the Alerts tab.
     const trail =
-      tabLabel === pageLabel ? [{ text: pageLabel }] : [{ text: pageLabel }, { text: tabLabel }];
+      tabLabel === pageLabel
+        ? [{ text: pageLabel }]
+        : [
+            {
+              text: pageLabel,
+              href: '#/alerts',
+              onClick: (e: React.MouseEvent) => {
+                // Let the browser handle modifier and middle clicks (open in a
+                // new tab / window) through the crumb's href.
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                e.preventDefault();
+                handleTabClick('alerts');
+              },
+            },
+            { text: tabLabel },
+          ];
     setNavBreadCrumbs([{ text: observabilityTitle, href: `${observabilityID}#/` }], trail);
-  }, [activeTab]);
+  }, [activeTab, handleTabClick]);
 
   // Reset pages when datasource selection changes. `useAlerts` refetches
   // automatically on `selectedDsIds` change, so no alerts-page reset here.
   const handleDatasourceChange = useCallback(
     (ids: string[]) => {
       setSelectedDsIds(ids);
+      setDatasourceLimitMessage(undefined);
       setDeletedRuleIds(new Set());
       // Drop pending rows whose datasource is no longer selected (but keep the
       // rest — this is a scope change, not a blanket clear).
       dropPendingOutsideDsIds(ids);
     },
-    [setSelectedDsIds, dropPendingOutsideDsIds]
+    [setSelectedDsIds, setDatasourceLimitMessage, dropPendingOutsideDsIds]
   );
 
+  // Fires when a change would select more CloudWatch (account, region) datasources than one
+  // request reads (the cap counts accounts, so this bounds the AWS calls instead).
+  const handleCloudWatchPairCapReached = useCallback(() => {
+    setDatasourceLimitMessage(
+      i18n.translate('observability.alerting.cloudwatch.pairLimitMessage', {
+        defaultMessage:
+          'You can select up to {max} account and region pairs for CloudWatch. Clear one to add another.',
+        values: { max: ALERT_MANAGER_MAX_CLOUDWATCH_PAIRS },
+      })
+    );
+  }, [setDatasourceLimitMessage]);
+
+  // A region change adds or drops the matching CloudWatch datasources in the selection: an added
+  // region is selected for every account scope that already has one selected. A change past the
+  // CloudWatch pair bound is refused: regions and selection stay as they are.
+  const handleCloudWatchRegionsChange = useCallback(
+    (next: string[]) => {
+      if (!cloudWatchTargets || !onCloudWatchRegionsChange) return;
+      const nextRegions = sanitizeCloudWatchRegions(next, cloudWatchTargets);
+      const change = applyCloudWatchRegionChange({
+        targets: cloudWatchTargets,
+        prevRegions: cloudWatchRegions ?? [],
+        nextRegions,
+        selectedDsIds,
+        maxDatasources,
+      });
+      if (change.pairCapReached) {
+        handleCloudWatchPairCapReached();
+        return;
+      }
+      if (change.capReached) {
+        handleDatasourceCapReached();
+        return;
+      }
+      onCloudWatchRegionsChange(nextRegions);
+      setDatasourceLimitMessage(undefined);
+      const changed =
+        change.selectedDsIds.length !== selectedDsIds.length ||
+        change.selectedDsIds.some((id, i) => id !== selectedDsIds[i]);
+      if (changed) handleDatasourceChange(change.selectedDsIds);
+    },
+    [
+      setDatasourceLimitMessage,
+      cloudWatchTargets,
+      cloudWatchRegions,
+      onCloudWatchRegionsChange,
+      selectedDsIds,
+      maxDatasources,
+      handleDatasourceChange,
+      handleDatasourceCapReached,
+      handleCloudWatchPairCapReached,
+    ]
+  );
+  // The Datasource facet's CloudWatch group: accounts come from the datasource list; this adds
+  // the Regions control (shown by the facet when an account is checked and >1 region exists).
+  // While the CloudWatch datasources load, the group shows a loading state instead.
+  const cloudWatchFacet = useMemo<DatasourceFacetCloudWatch | undefined>(() => {
+    if (!coreRefs.cloudwatchEnabled) return undefined;
+    if (cloudWatchLoading) {
+      return {
+        regions: [],
+        selectedRegions: [],
+        onRegionsChange: handleCloudWatchRegionsChange,
+        onPairCapReached: handleCloudWatchPairCapReached,
+        loading: true,
+      };
+    }
+    if (cloudWatchFailed) {
+      return {
+        regions: [],
+        selectedRegions: [],
+        onRegionsChange: handleCloudWatchRegionsChange,
+        onPairCapReached: handleCloudWatchPairCapReached,
+        failed: true,
+        onRetry: onCloudWatchRetry,
+      };
+    }
+    return cloudWatchTargets
+      ? {
+          regions: cloudWatchTargets.regions,
+          defaultRegion: cloudWatchTargets.defaultRegion,
+          selectedRegions: cloudWatchRegions ?? [],
+          onRegionsChange: handleCloudWatchRegionsChange,
+          onPairCapReached: handleCloudWatchPairCapReached,
+        }
+      : undefined;
+  }, [
+    cloudWatchLoading,
+    cloudWatchFailed,
+    onCloudWatchRetry,
+    cloudWatchTargets,
+    cloudWatchRegions,
+    handleCloudWatchRegionsChange,
+    handleCloudWatchPairCapReached,
+  ]);
+
+  // Each tab counts its own search-matched rows per CloudWatch region with `countRegions`, so
+  // the region counts follow the search like the Status and Severity counts.
+  const cloudWatchFacetWithCounts = useMemo(
+    () =>
+      cloudWatchFacet && cloudWatchFacet.regions.length > 1
+        ? {
+            ...cloudWatchFacet,
+            countRegions: (items: Array<{ datasourceId: string }>) =>
+              countCloudWatchItemsByRegion(items, datasources, cloudWatchTargets),
+          }
+        : cloudWatchFacet,
+    [cloudWatchFacet, datasources, cloudWatchTargets]
+  );
   // ---- Handlers ----
 
   const handleAcknowledgeAlert = async (alertId: string) => {
@@ -1607,8 +1966,8 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
             maxDatasources={maxDatasources}
             onDatasourceCapReached={handleDatasourceCapReached}
             rulesTotal={rulesTotal}
-            defaultDatasources={resolveDatasourceTokens(defaultDatasources, datasources).slice(
-              0,
+            defaultDatasources={clampToDatasourceCap(
+              resolveDatasourceTokens(defaultDatasources, datasources),
               maxDatasources
             )}
             onGoToRules={() => handleTabClick('rules')}
@@ -1629,7 +1988,12 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
             onTimeChange={handleTimeChange}
             onRefresh={handleRefreshTime}
             datasourceErrorMap={datasourceErrorMapByName}
-            initialSearchQuery={deepLink.q}
+            unreachableDatasources={unreachableSelection}
+            cloudWatch={alertsCloudWatchFacet}
+            datasourceLimitMessage={datasourceLimitMessage}
+            initialSearchQuery={linkedSearchFor('alerts')}
+            initialSearchQueryKey={deepLink.seq}
+            onInitialSearchQueryEdited={handleLinkedSearchEdited}
           />
         </>
       );
@@ -1667,7 +2031,12 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
           maxDatasources={maxDatasources}
           onDatasourceCapReached={handleDatasourceCapReached}
           datasourceErrorMap={datasourceErrorMapByName}
-          initialSearchQuery={deepLink.q}
+          unreachableDatasources={unreachableSelection}
+          cloudWatch={rulesCloudWatchFacet}
+          datasourceLimitMessage={datasourceLimitMessage}
+          initialSearchQuery={linkedSearchFor('rules')}
+          initialSearchQueryKey={deepLink.seq}
+          onInitialSearchQueryEdited={handleLinkedSearchEdited}
         />
       );
     }
@@ -1686,27 +2055,45 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
   //
   // Deduped by datasource id so a slow DS reporting the same error on both
   // paths doesn't produce a doubled indicator. The FIRST error wins; later
-  // duplicates are dropped. Output shape:
-  //   - `datasourceErrorsById`  for toast messaging (stable id)
-  //   - `datasourceErrorsByName` for the FacetFilterGroup indicator (keyed
-  //     by option label, which is the datasource name)
+  // duplicates are dropped. The result feeds `datasourceErrorMapByName`, the
+  // facet indicator (keyed by datasource name), and `unreachableSelection`,
+  // the empty state shown when every selected datasource failed.
   const datasourceIssues = useMemo(() => {
-    const byId = new Map<string, { datasourceId: string; datasourceName: string; error: string }>();
-    const addOnce = (dsName: string, message: string) => {
-      // Look up id by name — both `alertsWarnings` and `rulesWarnings`
-      // carry the display name, not the id. Fall back to name as the key
-      // if the datasource list hasn't hydrated yet.
-      const ds = datasources.find((d) => d.name === dsName);
-      const id = ds?.id ?? dsName;
+    const byId = new Map<
+      string,
+      {
+        datasourceId: string;
+        datasourceName: string;
+        error: string;
+        errorDetail?: ClassifiedError;
+      }
+    >();
+    const addOnce = (
+      dsId: string | undefined,
+      dsName: string,
+      message: string,
+      errorDetail?: ClassifiedError
+    ) => {
+      // Look the datasource up by id first (a CloudWatch datasource the server couldn't resolve
+      // is named by its id), then by name. Use the row's name, so the facet indicator names
+      // the row. Fall back to the warning's own id and name if the datasource list
+      // hasn't hydrated yet.
+      const ds =
+        (dsId ? datasources.find((d) => d.id === dsId) : undefined) ??
+        datasources.find((d) => d.name === dsName);
+      const id = ds?.id ?? dsId ?? dsName;
       if (!byId.has(id))
         byId.set(id, {
           datasourceId: id,
-          datasourceName: dsName,
+          datasourceName: ds?.name ?? dsName,
           error: message,
+          errorDetail,
         });
     };
-    for (const w of alertsWarnings) addOnce(w.datasourceName, w.error);
-    for (const w of rulesWarnings) addOnce(w.datasourceName, w.error);
+    for (const w of alertsWarnings)
+      addOnce(w.datasourceId, w.datasourceName, w.error, w.errorDetail);
+    for (const w of rulesWarnings)
+      addOnce(w.datasourceId, w.datasourceName, w.error, w.errorDetail);
     // Alerting-plugin probe: only decorate individual DSes when the probe
     // is finished (avoids flashing the indicator during the initial mount)
     // AND we're not already in the "everything failed" state — that latter
@@ -1739,59 +2126,160 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
     return Array.from(byId.values());
   }, [alertsWarnings, rulesWarnings, alertingAvailability, datasources]);
 
-  const datasourceErrorMapByName = useMemo(() => {
-    const m: Record<string, string> = {};
-    for (const issue of datasourceIssues) {
-      // Frame the raw error with the same "Could not connect" language the
-      // toast uses so the indicator popover reads as a complete thought
+  // The text shown for one datasource issue, in the facet indicator and the
+  // unreachable empty state.
+  const datasourceIssueText = useCallback(
+    (issue: { error: string; errorDetail?: ClassifiedError }) => {
+      // Prefer the structured classification when the server attached one —
+      // it names the failure class (e.g. "AWS session expired") and carries
+      // remediation + safe diagnostics, which reads far better than the raw
+      // transport message. Fall back to the legacy "Could not connect"
+      // framing for unclassified failures.
+      if (issue.errorDetail) {
+        const localized = localizeClassified(issue.errorDetail);
+        return `${localized.title} — ${classifiedToastText(localized)}`;
+      }
+      // Frame the raw error with "Could not connect" language so the
+      // indicator popover reads as a complete thought
       // (the raw error alone — e.g. "getaddrinfo ENOTFOUND opensearch" — is
       // opaque without it). The datasource name is already shown as the
       // popover heading, so it is not repeated here.
-      m[issue.datasourceName] = i18n.translate(
-        'observability.alerting.alarmsPage.datasourceErrors.indicatorMessage',
-        {
-          defaultMessage: 'Could not connect. {error}',
-          values: { error: issue.error },
-        }
-      );
+      return i18n.translate('observability.alerting.alarmsPage.datasourceErrors.indicatorMessage', {
+        defaultMessage: 'Could not connect. {error}',
+        values: { error: issue.error },
+      });
+    },
+    []
+  );
+
+  const datasourceErrorMapByName = useMemo(() => {
+    // A CloudWatch account shows the indicator only when every selected region of it failed and
+    // none of the failures is a permission error. Missing read permissions for a scope or region
+    // are expected and stay quiet (the scope just contributes no rows), as does an account where
+    // only some regions fail.
+    const issueIds = new Set(datasourceIssues.map((i) => i.datasourceId));
+    const cloudWatchScopeShown = new Map<string, boolean>();
+    const showCloudWatchScope = (scope: string) => {
+      let shown = cloudWatchScopeShown.get(scope);
+      if (shown === undefined) {
+        const scopeIssues = datasourceIssues.filter(
+          (i) => cloudWatchScopeKeyOf(i.datasourceId) === scope
+        );
+        shown =
+          selectedDsIds
+            .filter((id) => cloudWatchScopeKeyOf(id) === scope)
+            .every((id) => issueIds.has(id)) &&
+          scopeIssues.every((i) => i.errorDetail?.category !== 'PERMISSION_DENIED');
+        cloudWatchScopeShown.set(scope, shown);
+      }
+      return shown;
+    };
+    const m: Record<string, string> = {};
+    for (const issue of datasourceIssues) {
+      const scope = cloudWatchScopeKeyOf(issue.datasourceId);
+      if (scope !== undefined && !showCloudWatchScope(scope)) continue;
+      m[issue.datasourceName] = datasourceIssueText(issue);
     }
     return m;
-  }, [datasourceIssues]);
+  }, [datasourceIssues, datasourceIssueText, selectedDsIds]);
 
-  // Fire toasts on transitions for every condition the callout strip used
-  // to cover, plus the two inline dashboard warnings (truncation + Prom
-  // legacy-fallback). See the hook for the per-condition dedupe strategy.
+  // Every selected datasource failed: the Alerts and Rules tabs show
+  // "Couldn't reach the selected datasources" with each error, in place of
+  // the onboarding empty state, and the "Alerting plugin not detected" toast
+  // is held back (the unreachable clusters explain the failed probe).
+  const unreachableSelection = useMemo(() => {
+    if (selectedDsIds.length === 0) return [];
+    const byId = new Map(datasourceIssues.map((i) => [i.datasourceId, i]));
+    const issues = selectedDsIds.map((id) => byId.get(id));
+    if (issues.some((i) => !i)) return [];
+    return issues.map((i) => ({ name: i!.datasourceName, error: datasourceIssueText(i!) }));
+  }, [selectedDsIds, datasourceIssues, datasourceIssueText]);
+
+  // The Regions rows of each tab: a region whose read failed shows the error indicator (or, for
+  // missing permissions, stays quiet) and no count, and no row shows a count while the tab's
+  // items load, so "(0)" only ever means "nothing there".
+  const cloudWatchRegionState = useMemo(
+    () =>
+      cloudWatchRegionIssues(
+        selectedDsIds,
+        datasources,
+        cloudWatchTargets,
+        datasourceIssues,
+        datasourceIssueText
+      ),
+    [selectedDsIds, datasources, cloudWatchTargets, datasourceIssues, datasourceIssueText]
+  );
+  const cloudWatchFacetFor = useCallback(
+    (regionsLoading: boolean): DatasourceFacetCloudWatch | undefined =>
+      cloudWatchFacetWithCounts?.countRegions
+        ? {
+            ...cloudWatchFacetWithCounts,
+            regionErrors: cloudWatchRegionState.errors,
+            unreadRegions: cloudWatchRegionState.unread,
+            regionsLoading,
+          }
+        : cloudWatchFacetWithCounts,
+    [cloudWatchFacetWithCounts, cloudWatchRegionState]
+  );
+  const alertsCloudWatchFacet = useMemo(
+    () => cloudWatchFacetFor(alertsLoading),
+    [cloudWatchFacetFor, alertsLoading]
+  );
+  const rulesCloudWatchFacet = useMemo(
+    () => cloudWatchFacetFor(dataLoading),
+    [cloudWatchFacetFor, dataLoading]
+  );
+
+  // Fire toasts on transitions for the fetch errors, the missing alerting
+  // plugin, result truncation and the Prometheus legacy fallback.
+  // Per-datasource connection failures raise no toast. See the hook for the
+  // per-condition dedupe strategy.
   useAlertingPageToasts({
     activeTab,
     alertsErrorMessage,
     rulesErrorMessage: error,
-    alertingPluginMissing: alertingAvailability.unavailable,
-    alertingProbeLoading: alertingAvailability.isLoading,
-    datasourceIssues,
+    alertingPluginMissing: alertingAvailability.unavailable && unreachableSelection.length === 0,
+    // Wait for the data too, so an all-unreachable selection is known before the toast decides.
+    alertingProbeLoading: alertingAvailability.isLoading || alertsLoading || dataLoading,
     alertsTruncated,
+    rulesTruncatedDatasources,
     fallbackHints: alertsFallbackHints,
   });
 
   return (
     <div data-test-subj="alertManagerPage" className="altPageRoot">
-      {/* Page-top banner callouts (errors, alerting-plugin missing,           */}
-      {/* per-datasource unreachable, alerts truncation, Prom legacy fallback) */}
-      {/* have been migrated to toasts — see `useAlertingPageToasts`. Per-DS   */}
-      {/* connection errors are ALSO surfaced next to the affected row in the  */}
-      {/* datasource facet via `datasourceErrorMapByName`.                     */}
-      <EuiTabs data-test-subj="alertManagerTabs">
-        {tabs.map((t) => (
-          <EuiTab
-            key={t.id}
-            isSelected={activeTab === t.id}
-            onClick={() => handleTabClick(t.id)}
-            data-test-subj={`alertManagerTabs-${t.id}`}
-          >
-            {t.name}
-          </EuiTab>
-        ))}
-      </EuiTabs>
-
+      {/* Page-top banner callouts (errors, alerting-plugin missing, alerts     */}
+      {/* truncation, Prom legacy fallback) have been migrated to toasts — see  */}
+      {/* `useAlertingPageToasts`. Per-DS connection errors are shown next to   */}
+      {/* the affected row in the datasource facet via                          */}
+      {/* `datasourceErrorMapByName`, and in the empty state when every         */}
+      {/* selected datasource failed (`unreachableSelection`).                  */}
+      {/* The active tab's page-level controls (portaled in through
+          `TabRowActions`) sit on the page title row, on the right, like "APM
+          Settings" on the APM pages. Without the header controls (new
+          navigation off), they sit on the right of the tab row instead. */}
+      {headerControlsEnabled && <HeaderControlledComponentsWrapper components={headerSlot} />}
+      <div className="altTabRow">
+        <EuiTabs data-test-subj="alertManagerTabs" className="altTabRow__tabs">
+          {tabs.map((t) => (
+            <EuiTab
+              key={t.id}
+              isSelected={activeTab === t.id}
+              onClick={() => handleTabClick(t.id)}
+              data-test-subj={`alertManagerTabs-${t.id}`}
+            >
+              {t.name}
+            </EuiTab>
+          ))}
+        </EuiTabs>
+        {!headerControlsEnabled && (
+          <div
+            ref={setTabActionsEl}
+            className="altTabRow__actions"
+            data-test-subj="alertManagerTabActions"
+          />
+        )}
+      </div>
       <div aria-live="polite" className="euiScreenReaderOnly">
         <FormattedMessage
           id="observability.alerting.alarmsPage.ariaLive.showingTab"
@@ -1801,7 +2289,7 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
           }}
         />
       </div>
-      {renderTable()}
+      <TabRowActionsProvider value={tabActionsEl}>{renderTable()}</TabRowActionsProvider>
       {/* Metrics rules use the SAME flyout component as the Metrics Explore
           page ("Create alert rule" action) so the two surfaces can never
           drift. It persists the rule itself; handleMetricsRuleSaved only
@@ -1887,11 +2375,19 @@ export const AlarmsPage: React.FC<AlarmsPageProps> = ({
           onNavigateToDetectorResults={handleNavigateToDetectorResults}
         />
       )}
-      {selectedAlert && selectedAlert.alertKind !== 'anomaly' && (
+      {selectedAlert && selectedAlert.alertKind !== 'anomaly' && selectedAlert.cloudWatch && (
+        <CloudWatchAlarmDetailFlyout
+          rule={selectedAlert}
+          datasource={datasources.find((d) => d.id === selectedAlert.datasourceId)}
+          onClose={() => setSelectedAlert(null)}
+        />
+      )}
+      {selectedAlert && selectedAlert.alertKind !== 'anomaly' && !selectedAlert.cloudWatch && (
         <AlertDetailFlyout
           alert={selectedAlert}
           datasources={datasources}
           allAlerts={alerts}
+          sourceRuleStatus={selectedAlertRuleStatus}
           onClose={() => setSelectedAlert(null)}
           onAcknowledge={(id) => {
             handleAcknowledgeAlert(id);

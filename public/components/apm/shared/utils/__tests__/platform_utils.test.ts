@@ -4,17 +4,22 @@
  */
 
 import {
-  getPlatformDisplayName,
-  getPlatformTypeFromEnvironment,
-  toPrometheusLabel,
   PLATFORM_TYPE_MAP,
-  isDependencyType,
-  isDependencyPlaceholder,
-  getNodeTypeLabel,
-  normalizeNodeType,
+  getApmPlatform,
+  keyAttributeValues,
   getDependencySystemFromName,
   getNodeIconType,
+  getNodeSubtitle,
+  getNodeTypeLabel,
+  getPlatformDisplayName,
+  getPlatformTypeFromEnvironment,
+  getServicePlatformType,
+  isDependencyPlaceholder,
+  isDependencyType,
+  normalizeNodeType,
+  toPrometheusLabel,
 } from '../platform_utils';
+import { coreRefs } from '../../../../../framework/core_refs';
 
 describe('platform_utils', () => {
   describe('getPlatformDisplayName', () => {
@@ -203,5 +208,78 @@ describe('platform_utils', () => {
       });
       jest.dontMock('@osd/apm-topology');
     });
+  });
+});
+
+describe('keyAttributeValues (PPL array fields)', () => {
+  it('reads list strings (not-pushed-down form on both 3.5 and 3.9.1), JSON array strings and plain values', () => {
+    expect(keyAttributeValues('[a, b]')).toEqual(['a', 'b']); // not pushed-down string form
+    expect(keyAttributeValues('[kubernetes]')).toEqual(['kubernetes']);
+    expect(keyAttributeValues('["a","b"]')).toEqual(['a', 'b']); // JSON-encoded
+    expect(keyAttributeValues('eks')).toEqual(['eks']); // plain scalar (pushed-down)
+  });
+
+  it('reads real arrays without recursing on elements (pushed-down arrays from fields queries)', () => {
+    expect(keyAttributeValues(['a', 'b'])).toEqual(['a', 'b']);
+    // An element that looks like "[i-1, x]" is a literal string, not a nested list.
+    expect(keyAttributeValues(['[i-1, x]'])).toEqual(['[i-1, x]']);
+  });
+
+  it('drops empty values', () => {
+    expect(keyAttributeValues(null)).toEqual([]);
+    expect(keyAttributeValues(undefined)).toEqual([]);
+    expect(keyAttributeValues('')).toEqual([]);
+    expect(keyAttributeValues('[]')).toEqual([]);
+    expect(keyAttributeValues([])).toEqual([]);
+  });
+
+  it('returns [] for unexpected shapes (object, function) rather than "[object Object]"', () => {
+    expect(keyAttributeValues({ value: 'k8s' })).toEqual([]);
+    expect(keyAttributeValues(() => 'k8s')).toEqual([]);
+  });
+});
+
+describe('detected platform (apm.platform)', () => {
+  beforeEach(() => {
+    coreRefs.apmInfrastructureEnabled = true;
+  });
+  afterEach(() => {
+    coreRefs.apmInfrastructureEnabled = undefined;
+  });
+
+  it('ignores the detected platform while the infrastructure feature flag is off', () => {
+    coreRefs.apmInfrastructureEnabled = false;
+    expect(getServicePlatformType({ apm: { platform: ['eks'] } }, 'poc')).toBe('Generic');
+    expect(getServicePlatformType({ apm: { platform: ['host'] } }, 'ec2:default')).toBe('AWS::EC2');
+  });
+
+  it('reads apm.platform nested, flat or as an array', () => {
+    expect(getApmPlatform({ apm: { platform: ['eks'] } })).toBe('eks');
+    expect(getApmPlatform({ 'apm.platform': 'host' })).toBe('host');
+    // OpenSearch 3.5 PPL returns the array field as its list string.
+    expect(getApmPlatform({ 'apm.platform': '[eks]' })).toBe('eks');
+    expect(getApmPlatform({ apm: { platform: '[kubernetes]' } })).toBe('kubernetes');
+    expect(getApmPlatform({ name: 'x' })).toBeUndefined();
+    expect(getApmPlatform(undefined)).toBeUndefined();
+  });
+
+  it('prefers the detected platform over the environment string', () => {
+    expect(getServicePlatformType({ apm: { platform: ['eks'] } }, 'poc')).toBe('AWS::EKS');
+    expect(getServicePlatformType({ apm: { platform: ['kubernetes'] } }, 'poc')).toBe('Kubernetes');
+    expect(getServicePlatformType({ apm: { platform: ['host'] } }, 'poc')).toBe('Host');
+    expect(getPlatformDisplayName('Kubernetes')).toBe('Kubernetes');
+  });
+
+  it('falls back to the environment string when detection is off or generic', () => {
+    expect(getServicePlatformType({ name: 'x' }, 'eks:prod/shop')).toBe('AWS::EKS');
+    expect(getServicePlatformType({ apm: { platform: ['generic'] } }, 'ec2:default')).toBe(
+      'AWS::EC2'
+    );
+    expect(getServicePlatformType({ apm: { platform: ['generic'] } }, 'poc')).toBe('Generic');
+  });
+
+  it('uses the platform type for a service node subtitle', () => {
+    expect(getNodeSubtitle('service', 'poc', 'Kubernetes')).toBe('Kubernetes');
+    expect(getNodeSubtitle('database', 'poc', 'Kubernetes')).toBe('Database');
   });
 });

@@ -3,11 +3,65 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+@import '../common/styles/standard_table_rows';
+
 /* 3-letter prefix `alt` scopes these rules to the Alert Manager UI. */
+
+/* Compact timeline empty state: one line instead of empty chart axes. */
+.altTimelineEmpty {
+  padding: $euiSizeS 0;
+}
+
+/* Row count under the alerts table (moved from above it). */
+.altTableFooterCount {
+  margin-top: $euiSizeXS;
+}
 
 .altPageRoot {
   display: flex;
   flex-direction: column;
+}
+
+/* Tab row: tabs on the left, the active tab's page-level controls on the right
+ * (portaled in by `TabRowActions`). The row draws the tabs' bottom rule across
+ * its full width, so the line runs under the controls too. The controls wrap
+ * under the tabs on a narrow viewport instead of overlapping them. */
+.altTabRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: $euiSizeM;
+  box-shadow: inset 0 (-$euiBorderWidthThin) 0 $euiBorderColor;
+}
+
+.altHeaderActions {
+  display: flex;
+  align-items: center;
+  gap: $euiSizeS;
+
+  &:empty {
+    display: none;
+  }
+}
+
+.altTabRow__tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.altTabRow__actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: $euiSizeS;
+  margin-left: auto;
+
+  /* Vertical: clear of the rule under the tabs. Right: the content gutter. */
+  padding: $euiSizeXS $euiSize $euiSizeXS 0;
+
+  &:empty {
+    display: none;
+  }
 }
 
 /* Per-datasource error indicator in the filter facet (FacetErrorIndicator). */
@@ -34,6 +88,9 @@
 
 .altFacetErrorPopover {
   max-width: 260px;
+  // Classified error text can carry long unbroken tokens (ARNs, endpoint
+  // hosts in redacted excerpts) — wrap them instead of overflowing the panel.
+  overflow-wrap: anywhere;
 }
 
 .altResizableContainer {
@@ -44,6 +101,85 @@
    * inner overflow engages. */
   height: calc(100vh - 140px);
   min-height: 0;
+}
+
+/* Alerts tab, Discover-style: the container fits the viewport (inherits the
+ * `height` above). The content column stacks the timeline (fixed height) and
+ * the alerts table panel, which takes the rest and scrolls its rows
+ * internally: sticky column headers, pagination and the row count stay in
+ * view. (Replaces the page-scroll layout, where the timeline pushed most rows
+ * below the fold.) On short viewports, where the timeline and a usable table
+ * don't both fit, it falls back to the page scrolling (see the media query
+ * below). OSD core's `.app-wrapper` min-height can still add a few pixels of
+ * page scroll under the updated page header; that's outside this plugin. */
+.altResizableContainer--fitViewport {
+  /* `min-height` keeps a usable table on short viewports. */
+  .altTablePanel {
+    flex: 1 1 0;
+    min-height: 240px;
+  }
+
+  /* Only the table takes the panel's spare height; the title/search row
+   * (an EuiFlexGroup, which grows by default) stays at the top. */
+  .altTablePanelHeader {
+    flex: 0 0 auto;
+  }
+
+  .altAlertsTable {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+
+    > .euiBasicTable {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+
+      /* The table wrapper scrolls; the pagination block after it stays put.
+       * OUI renders both as unclassed divs, so they're picked by position. With
+       * no rows there's no pagination block: the lone child is the table
+       * wrapper, so the pagination rule only applies when there are two. */
+      > div:first-child {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+      }
+
+      > div:last-child:not(:first-child) {
+        flex: 0 0 auto;
+      }
+    }
+
+    thead th {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      background: $euiColorEmptyShade;
+    }
+  }
+}
+
+/* Short viewports (the timeline plus the 240px table minimum don't fit): let
+ * the page scroll as before instead of nesting a page scroll around the
+ * table's own scroller. */
+@media (max-height: 760px) {
+  .altResizableContainer--fitViewport {
+    height: auto;
+    min-height: calc(100vh - 140px);
+
+    .altTablePanel {
+      flex: 0 0 auto;
+    }
+
+    .altAlertsTable,
+    .altAlertsTable > .euiBasicTable,
+    .altAlertsTable > .euiBasicTable > div:first-child {
+      overflow: visible;
+    }
+  }
 }
 
 .altFiltersPanel {
@@ -88,24 +224,29 @@
 }
 
 .altTablePanel {
-  flex: 1;
-  min-height: 0;
-
-  /* Column so the title/search/count stay fixed and the table fills the rest
-   * and scrolls internally — one scroll region, page doesn't overflow.
-   * (Alerts-tab only; the Rules tab uses .altContentPanel + its own wrapper.) */
+  /* Alerts tab only (the Rules tab uses .altContentPanel + its own wrapper).
+   * Fills the content column; see `.altResizableContainer--fitViewport`. */
   display: flex;
   flex-direction: column;
 }
 
 .altAlertsTable {
   min-width: 0;
+  /* Horizontal scroll only when the table's min-width doesn't fit. No vertical
+   * scroller: `hidden` (not `auto`) so the pagination footer's negative-margin
+   * bleed (see `padding-right` below) can't produce a few-pixel inner scroll. */
   overflow-x: auto;
-  overflow-y: auto;
+  overflow-y: hidden;
 
-  /* Fill the remaining panel height so the table body — not the page — scrolls. */
-  flex: 1;
-  min-height: 0;
+  @include obsStandardTableRows;
+
+  /* State labels never wrap mid-word ("Acknowledged" broke at 143px). The
+   * column width floor is set on the column itself (`max(12%, 136px)`). */
+  .altAlertStateColumn {
+    .euiTableCellContent {
+      white-space: nowrap;
+    }
+  }
 
   .euiTable {
     table-layout: fixed;
@@ -174,6 +315,15 @@
   white-space: nowrap;
 }
 
+// The region line under a Data source tag (datasource_tag.tsx), truncated like the name.
+.altDatasourceTagDetail {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .altAlertOccurrencesItem {
   flex-shrink: 0;
 }
@@ -186,15 +336,16 @@
   overflow-x: hidden;
 }
 
+/* The six columns of the alerts table: Status, Started, Severity, Alert,
+ * Data source, Actions (no Message or Duration column). */
 .altGroupedOccurrenceGrid {
   display: grid;
   grid-template-columns:
-    60px
-    minmax(260px, 1fr)
     140px
-    minmax(260px, 1fr)
     120px
-    90px
+    100px
+    minmax(260px, 1fr)
+    200px
     150px;
   align-items: center;
   min-width: 1080px;
@@ -207,8 +358,7 @@
   padding: 0 8px;
 }
 
-.altGroupedOccurrenceAlertCell,
-.altGroupedOccurrenceMessageCell {
+.altGroupedOccurrenceAlertCell {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -220,6 +370,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* A recent-alert message in the rule flyout: wraps anywhere, capped at about five lines and
+   scrolled past that, so a long exception doesn't make the history row that tall. */
+.altHistoryMessage {
+  display: block;
+  max-height: 90px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
 }
 
 .altVizRow {
@@ -310,6 +468,8 @@
 // inside the resizable panel and removes the trailing header-cell border so
 // the right edge sits flush with the panel edge.
 .monitors-table-wrapper {
+  @include obsStandardTableRows;
+
   .euiTable {
     table-layout: auto;
     min-width: 100%;
@@ -394,4 +554,12 @@
   &__columnTypeTag {
     color: $euiColorMediumShade;
   }
+}
+
+// Long text with no break points (exception messages, message templates) wraps anywhere and
+// keeps its line breaks, in the alert flyout's error callout and the rule flyout's message
+// template.
+.altWrapAnywhere {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }

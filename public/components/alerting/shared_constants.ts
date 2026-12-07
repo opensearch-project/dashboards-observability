@@ -4,7 +4,14 @@
  */
 
 import { i18n } from '@osd/i18n';
-import type { Datasource, MonitorStatus, UnifiedRuleSummary } from '../../../common/types/alerting';
+import type {
+  CloudWatchAlarmState,
+  Datasource,
+  MonitorHealthStatus,
+  MonitorStatus,
+  UnifiedAlertSummary,
+  UnifiedRuleSummary,
+} from '../../../common/types/alerting';
 
 /**
  * Shared color maps, formatting utilities, and style constants
@@ -18,17 +25,53 @@ import type { Datasource, MonitorStatus, UnifiedRuleSummary } from '../../../com
 // Severity
 // ============================================================================
 
-/**
- * Maps UnifiedAlertSeverity values to OUI semantic badge color names.
- * Usage: <EuiBadge color={SEVERITY_COLORS[severity]}>{severity}</EuiBadge>
- */
-export const SEVERITY_COLORS: Record<string, string> = {
-  critical: 'danger',
-  high: 'warning',
-  medium: 'primary',
-  low: 'subdued',
-  info: 'default',
+/** Severity rank, most severe first. Unknown values sort after `info`. */
+export const SEVERITY_SORT_ORDER: Record<string, number> = {
+  critical: 0,
+  high: 1,
+  medium: 2,
+  low: 3,
+  info: 4,
 };
+
+/** Severities most severe first, so facets list Critical → Info rather than A → Z. */
+export function sortBySeverity(values: string[]): string[] {
+  return [...values].sort(
+    (a, b) => (SEVERITY_SORT_ORDER[a] ?? 5) - (SEVERITY_SORT_ORDER[b] ?? 5) || a.localeCompare(b)
+  );
+}
+
+/**
+ * The non-color severity cue: an icon before the word for the two highest levels, so a long
+ * list can be scanned by severity while red stays for the status. `SeverityTag` and the
+ * Severity filters on both tabs use it.
+ */
+export const SEVERITY_ICONS: Readonly<Record<string, string>> = {
+  critical: 'alert',
+  high: 'warning',
+};
+
+// ============================================================================
+// Breach rule
+// ============================================================================
+
+/**
+ * Whether a status means "breached" (red means breached, for every data
+ * source). An alert breaches when it is `active` (In alarm, Firing, Active). A
+ * rule breaches when it is `active` on Prometheus or CloudWatch; an OpenSearch
+ * rule's `active` only means enabled. Anomaly rows, errors and every other
+ * state are never a breach. The red dot (`getRuleStatusColor`), the
+ * `data-breached` marker and the Rules status sort (`ruleStatusSortRank`) all
+ * use this rule.
+ */
+export function isBreachStatus(
+  kind: 'alert' | 'rule',
+  datasourceType: string | undefined,
+  status?: string | null
+): boolean {
+  if (status !== 'active') return false;
+  return kind === 'alert' || (!!datasourceType && datasourceType !== 'opensearch');
+}
 
 // ============================================================================
 // Alert state
@@ -41,22 +84,49 @@ export const SEVERITY_COLORS: Record<string, string> = {
 export const STATE_COLORS: Record<string, string> = {
   active: 'danger',
   pending: 'warning',
+  // Absence of data is neutral, never warning yellow.
+  insufficient_data: 'subdued',
   acknowledged: 'primary',
   silenced: 'default',
   resolved: 'success',
-  error: 'danger',
+  // A monitor that fails to run needs attention but is not a breach: the warning yellow
+  // (shared with Pending), not red and not the neutral gray.
+  error: 'warning',
+  deleted: 'subdued',
 };
+
+/**
+ * CloudWatch alarm states take the same palette slot as the unified alert
+ * state they map to (ALARM → active, OK → resolved, INSUFFICIENT_DATA →
+ * insufficient_data), so a CloudWatch row never introduces its own colors.
+ * Labels stay CloudWatch's own ("In alarm", "OK", "Insufficient data").
+ */
+export const CLOUDWATCH_STATE_TO_UNIFIED: Record<CloudWatchAlarmState, string> = {
+  ALARM: 'active',
+  OK: 'resolved',
+  INSUFFICIENT_DATA: 'insufficient_data',
+};
+
+/** `EuiHealth` color for a CloudWatch alarm state. */
+export function getCloudWatchStateHealthColor(state?: CloudWatchAlarmState | null): string {
+  return (state && STATE_COLORS[CLOUDWATCH_STATE_TO_UNIFIED[state]]) || 'subdued';
+}
 
 // ============================================================================
 // Monitor status
 // ============================================================================
 
 /**
- * Maps MonitorStatus values to OUI semantic badge color names.
+ * Maps MonitorStatus values to the status palette (OUI semantic Health names).
+ * Red means an alarm condition only (see `getRuleStatusColor`): a rule that fails to
+ * initialize or run gets the warning color, like an OpenSearch alert in `error`.
+ * Yellow never means "no data": absence of data is neutral.
  */
 export const STATUS_COLORS: Record<string, string> = {
-  active: 'danger',
+  active: 'primary',
   pending: 'warning',
+  insufficient_data: 'subdued',
+  ok: 'success',
   muted: 'default',
   disabled: 'subdued',
   Running: 'success',
@@ -64,31 +134,130 @@ export const STATUS_COLORS: Record<string, string> = {
   Initializing: 'primary',
   Finished: 'success',
   'Feature required': 'warning',
-  'Initialization failure': 'danger',
-  'Unexpected failure': 'danger',
-  Failed: 'danger',
+  'Initialization failure': 'warning',
+  'Unexpected failure': 'warning',
+  Failed: 'warning',
   'Inactive stopped': 'subdued',
   'Inactive not started': 'subdued',
-  'Awaiting data to init': 'warning',
-  'Awaiting data to restart': 'warning',
+  'Awaiting data to init': 'subdued',
+  'Awaiting data to restart': 'subdued',
   'Initializing test': 'primary',
   'Initializing forecast': 'primary',
   'Test complete': 'success',
-  'Init forecast failure': 'danger',
-  'Forecast failure': 'danger',
-  'Init test failure': 'danger',
+  'Init forecast failure': 'warning',
+  'Forecast failure': 'warning',
+  'Init test failure': 'warning',
 };
+
+/**
+ * Rule status color. Red never means healthy or enabled, but it does mean an
+ * alarm condition. `active` is both: an enabled OpenSearch monitor (healthy,
+ * so primary), or a firing Prometheus rule / CloudWatch alarm in ALARM (an
+ * alarm, so danger, as CloudWatch shows it; see `isBreachStatus`). Every other
+ * status uses `STATUS_COLORS`. For `EuiHealth`.
+ */
+export function getRuleStatusColor(status?: string | null, datasourceType?: string): string {
+  if (isBreachStatus('rule', datasourceType, status)) return 'danger';
+  return (status && STATUS_COLORS[status]) || 'subdued';
+}
+
+/**
+ * `getRuleStatusColor` for an `EuiBadge`. `subdued` is an `EuiHealth` color
+ * but not a badge color, so badges use `default` for those statuses instead.
+ */
+export function getStatusBadgeColor(status?: string | null, datasourceType?: string): string {
+  const color = getRuleStatusColor(status, datasourceType);
+  return color === 'subdued' ? 'default' : color;
+}
+
+/**
+ * `EuiHealth` color for an alert's state, keyed by the word the row shows
+ * (`getNativeAlertStateLabel`), so one word has one color on both tabs: a resolved
+ * Prometheus alert reads "Inactive", like an inactive Prometheus rule, and takes that
+ * rule's color (`STATUS_COLORS.muted`), not the resolved green.
+ */
+export function getNativeAlertStateColor(
+  datasourceType: string | undefined,
+  state?: string | null
+): string {
+  if (!state) return 'subdued';
+  if (datasourceType === 'prometheus' && state === 'resolved') return STATUS_COLORS.muted;
+  return STATE_COLORS[state] || 'subdued';
+}
+
+// ============================================================================
+// Status filter keys and status order (Alerts and Rules tabs)
+// ============================================================================
+
+/**
+ * A Status filter option: `<datasourceType>:<state>`, so the same internal state reads in
+ * each source's own word, and each word is its own option ("In alarm" selects only CloudWatch
+ * rows; an OpenSearch rule's `active`, "Enabled", is not a Prometheus rule's "Firing").
+ */
+export function statusFilterKey(datasourceType: string, state: string): string {
+  return `${datasourceType}:${state}`;
+}
+
+/**
+ * The data source type and state of a `statusFilterKey` option. A key without `:` (the
+ * Alerts tab's `anomaly` row kind) is a state with no data source type.
+ */
+export function splitStatusFilterKey(key: string): { datasourceType: string; status: string } {
+  const sep = key.indexOf(':');
+  if (sep < 0) return { datasourceType: '', status: key };
+  return { datasourceType: key.slice(0, sep), status: key.slice(sep + 1) };
+}
+
+/**
+ * The Alerts tab's status order: Firing, Pending, No data, then the ended states. Anomaly,
+ * silenced, error, deleted and any other state sort last.
+ */
+const ALERT_STATUS_SORT_RANK: Readonly<Record<string, number>> = {
+  active: 0,
+  pending: 1,
+  insufficient_data: 2,
+  acknowledged: 3,
+  resolved: 4,
+};
+export function alertStatusSortRank(state: string): number {
+  return ALERT_STATUS_SORT_RANK[state] ?? 5;
+}
+
+/**
+ * The Rules tab's status order, the Alerts tab's order in rule terms: breach first, then the
+ * waiting and quiet states. Anything else sorts last.
+ */
+export const RULE_STATUS_ORDER: Readonly<Record<string, number>> = {
+  active: 0,
+  pending: 1,
+  insufficient_data: 2,
+  ok: 3,
+  muted: 4,
+  disabled: 5,
+};
+/**
+ * A rule status's place in `RULE_STATUS_ORDER`. `active` sorts with the breaches only when it
+ * is one (`isBreachStatus`): an OpenSearch rule's `active` ("Enabled") is healthy, so it
+ * sorts with `ok`.
+ */
+export function ruleStatusSortRank(status: string, datasourceType?: string): number {
+  if (status === 'active' && !isBreachStatus('rule', datasourceType, status)) {
+    return RULE_STATUS_ORDER.ok;
+  }
+  return RULE_STATUS_ORDER[status] ?? 9;
+}
 
 // ============================================================================
 // Monitor health
 // ============================================================================
 
 /**
- * Maps MonitorHealthStatus values to OUI semantic Health color names.
+ * Maps MonitorHealthStatus values to OUI semantic Health color names. A failing monitor needs
+ * attention but is not a breach, so it takes the warning color like a failed status, not red.
  */
 export const HEALTH_COLORS: Record<string, string> = {
   healthy: 'success',
-  failing: 'danger',
+  failing: 'warning',
   no_data: 'subdued',
 };
 
@@ -125,6 +294,47 @@ export const isStandardOpenSearchDatasource = (datasource: Datasource): boolean 
 // ============================================================================
 // Anomaly detection / forecasting lifecycle helpers
 // ============================================================================
+
+/** The default CloudWatch datasource id (shared with the server). */
+export { CLOUDWATCH_DATASOURCE_ID } from '../../../common/services/alerting/cloudwatch_datasource_id';
+
+export const isCloudWatchRule = (rule: UnifiedRuleSummary): boolean =>
+  rule.definitionType === 'cloudwatch_alarm' ||
+  rule.datasourceType === 'cloudwatch' ||
+  !!rule.cloudWatch;
+
+/**
+ * Rule status and health for a CloudWatch alarm state, as the server maps them
+ * (`cloudWatchStateToMonitorStatus` / `cloudWatchHealthStatus`). Used to show a CloudWatch row
+ * as it was at the end of the Rules tab's window.
+ */
+export function cloudWatchStateToStatus(state: CloudWatchAlarmState): MonitorStatus {
+  if (state === 'ALARM') return 'active';
+  if (state === 'INSUFFICIENT_DATA') return 'insufficient_data';
+  return 'ok';
+}
+/** The inverse of `cloudWatchStateToStatus`: the alarm state a CloudWatch rule status stands for. */
+export const CLOUDWATCH_STATE_FOR_RULE_STATUS: Readonly<Record<string, CloudWatchAlarmState>> = {
+  active: 'ALARM',
+  ok: 'OK',
+  insufficient_data: 'INSUFFICIENT_DATA',
+};
+export function cloudWatchStateToHealth(state: CloudWatchAlarmState): MonitorHealthStatus {
+  return state === 'INSUFFICIENT_DATA' ? 'no_data' : 'healthy';
+}
+
+/**
+ * Whether an alert can be acknowledged here. Only OpenSearch alerting monitors have an
+ * acknowledge API: Prometheus alerts are silenced in Alertmanager instead, and CloudWatch alarms
+ * have no acknowledgement (an alarm stays in ALARM until its metric recovers). Anomaly and
+ * forecast results aren't alerts.
+ */
+export const canAcknowledgeAlert = (alert: UnifiedAlertSummary): boolean =>
+  alert.state === 'active' &&
+  (alert.alertKind ?? 'alert') === 'alert' &&
+  !alert.cloudWatch &&
+  alert.datasourceType !== 'prometheus' &&
+  alert.datasourceType !== 'cloudwatch';
 
 export const isDetectorRule = (rule: UnifiedRuleSummary): boolean =>
   rule.definitionType === 'detector' || rule.monitorType === 'detector';
@@ -212,6 +422,8 @@ export function formatDatasourceType(type: string): string {
       return 'OpenSearch';
     case 'prometheus':
       return 'Prometheus';
+    case 'cloudwatch':
+      return 'CloudWatch';
     default:
       return type.charAt(0).toUpperCase() + type.slice(1);
   }

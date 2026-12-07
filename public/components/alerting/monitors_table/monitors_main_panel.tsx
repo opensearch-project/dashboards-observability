@@ -12,32 +12,43 @@
  * Like `MonitorsFiltersPanel`, this is a pure render of state + callbacks.
  * All state lives in the `MonitorsTable` parent (index.tsx).
  */
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   EuiButton,
+  EuiCode,
   EuiEmptyPrompt,
   EuiFieldSearch,
   EuiFlexGroup,
   EuiFlexItem,
+  EuiIconTip,
   EuiListGroup,
   EuiListGroupItem,
   EuiPanel,
   EuiPopover,
   EuiSpacer,
+  EuiSuperDatePicker,
   EuiText,
   EuiToolTip,
 } from '@elastic/eui';
 import { i18n } from '@osd/i18n';
 import { FormattedMessage } from '@osd/i18n/react';
-import { UnifiedRuleSummary } from '../../../../common/types/alerting';
+import { Datasource, UnifiedRuleSummary } from '../../../../common/types/alerting';
 import { DeleteModal } from '../../common/helpers/delete_modal';
+import { CloudWatchAlarmDetailFlyout } from '../cloudwatch_alarm_detail_flyout';
 import { DetectorDetailFlyout } from '../detector_detail_flyout';
 import { ForecasterDetailFlyout } from '../forecaster_detail_flyout';
 import { MonitorDetailFlyout } from '../monitor_detail_flyout';
-import { isAdResourceRunning } from '../shared_constants';
+import { isAdResourceRunning, isCloudWatchRule } from '../shared_constants';
 import { isDetectorDefinition, isForecasterDefinition } from './monitors_table_columns';
 import { MonitorsEuiTable } from './monitors_eui_table';
 import type { MonitorsEuiTableProps } from './monitors_eui_table';
+import { AlarmTimeWindow, describeTimeRange } from '../alarm_time_window';
+import type { UseTimeRangeResult } from '../hooks/use_time_range';
+import { TabRowActions } from '../tab_row_actions';
+import {
+  UnreachableDatasource,
+  UnreachableDatasourcesPrompt,
+} from '../unreachable_datasources_prompt';
 
 export interface MonitorsMainPanelProps {
   // Data
@@ -101,6 +112,8 @@ export interface MonitorsMainPanelProps {
    * hits zero datasources to query against.
    */
   noDatasourceSelected?: boolean;
+  /** Every selected datasource failed: an empty list names each with its error. */
+  unreachableDatasources?: UnreachableDatasource[];
   showCreatePopover: boolean;
   setShowCreatePopover: React.Dispatch<React.SetStateAction<boolean>>;
 
@@ -127,6 +140,14 @@ export interface MonitorsMainPanelProps {
    * flyout shows a loading spinner on the button until it resolves.
    */
   onToggleEnabled?: (monitor: UnifiedRuleSummary) => Promise<void> | void;
+  /**
+   * The Rules tab's time picker: a lens on CloudWatch alarm state and history (the Status and
+   * Health columns, and the alarm flyout's timeline, metric preview and state history), not a
+   * row filter.
+   */
+  rulesTime: UseTimeRangeResult;
+  /** Listed data sources by id: the rule flyouts' Data source tag names the rule's source. */
+  dsById?: Map<string, Datasource>;
 }
 
 export const MonitorsMainPanel: React.FC<MonitorsMainPanelProps> = ({
@@ -154,6 +175,7 @@ export const MonitorsMainPanel: React.FC<MonitorsMainPanelProps> = ({
   detectorCreateDisabled = false,
   forecasterCreateDisabled = false,
   noDatasourceSelected = false,
+  unreachableDatasources = [],
   onRefresh,
   refreshing = false,
   showCreatePopover,
@@ -173,7 +195,15 @@ export const MonitorsMainPanel: React.FC<MonitorsMainPanelProps> = ({
   onStopResources,
   lifecycleActionPending = false,
   onToggleEnabled,
+  rulesTime,
+  dsById,
 }) => {
+  // A `monitor_id:<id>` search is what an alert's "Open rule" link and old
+  // bookmarks put in the box. When it matches nothing (and no other filter is
+  // narrowing the list), the monitor is gone — say so instead of the generic
+  // "no rules match" copy.
+  const linkedMonitorId =
+    activeFilterCount === 0 ? /^monitor_id:(\S+)$/i.exec(searchQuery.trim())?.[1] : undefined;
   const selectedRules = filtered.filter((rule) => selectedIds.has(rule.id));
   const selectedAdResources = selectedRules.filter(
     (rule) => isDetectorDefinition(rule) || isForecasterDefinition(rule)
@@ -182,6 +212,305 @@ export const MonitorsMainPanel: React.FC<MonitorsMainPanelProps> = ({
     (resource) => !isAdResourceRunning(resource)
   );
   const selectedStoppableResources = selectedAdResources.filter(isAdResourceRunning);
+
+  // OpenSearch and Prometheus rules report no state history, so the picker only shows when
+  // CloudWatch alarms are listed. It doesn't filter rows, so the rule count doesn't change.
+  const rulesTimePickerHelp = i18n.translate(
+    'observability.alerting.monitorsTable.mainPanel.rulesTimePickerHelp',
+    {
+      defaultMessage:
+        "Applies to CloudWatch alarms only: their status, health and state history. It doesn't filter rules, and OpenSearch and Prometheus rules aren't affected.",
+    }
+  );
+  const showRulesTimePicker = rules.some(isCloudWatchRule);
+  // An inverted range (end before start) can't scope anything: the flyout falls back to its
+  // default window rather than asking CloudWatch for it.
+  const rulesWindow = useMemo<AlarmTimeWindow | undefined>(
+    () =>
+      rulesTime.isInvalid
+        ? undefined
+        : {
+            startMs: rulesTime.startMs,
+            endMs: rulesTime.endMs,
+            label: describeTimeRange(rulesTime.startTime, rulesTime.endTime),
+          },
+    [
+      rulesTime.isInvalid,
+      rulesTime.startMs,
+      rulesTime.endMs,
+      rulesTime.startTime,
+      rulesTime.endTime,
+    ]
+  );
+
+  // Page-level controls for the Rules tab (the rules time picker, Refresh and
+  // Create). In the Alert Manager they sit in the tab row; rendered on their
+  // own (no tab row), they keep their row above the search bar.
+  const rulesToolbarItems = onCreateMonitor ? (
+    <>
+      {showRulesTimePicker && (
+        <EuiFlexItem grow={false} data-test-subj="alertManagerRulesTimePicker">
+          <EuiFlexGroup gutterSize="xs" alignItems="center" responsive={false}>
+            <EuiFlexItem grow={false}>
+              {/* Hovering the picker says what it scopes, so it isn't read as a filter
+                  on every rule. */}
+              <EuiToolTip position="top" content={rulesTimePickerHelp}>
+                <EuiSuperDatePicker
+                  compressed
+                  start={rulesTime.startTime}
+                  end={rulesTime.endTime}
+                  onTimeChange={rulesTime.onTimeChange}
+                  // Refresh sits right next to it, so no second update button.
+                  showUpdateButton={false}
+                />
+              </EuiToolTip>
+            </EuiFlexItem>
+            <EuiFlexItem grow={false}>
+              <EuiIconTip
+                type="questionInCircle"
+                color="subdued"
+                content={rulesTimePickerHelp}
+                aria-label={i18n.translate(
+                  'observability.alerting.monitorsTable.mainPanel.rulesTimePickerHelpAria',
+                  { defaultMessage: 'About the time range' }
+                )}
+              />
+            </EuiFlexItem>
+          </EuiFlexGroup>
+        </EuiFlexItem>
+      )}
+      {onRefresh && (
+        <EuiFlexItem grow={false}>
+          <EuiButton
+            iconType="refresh"
+            size="s"
+            isLoading={refreshing}
+            onClick={() => {
+              // Re-resolve a relative window ("now-24h") to the current time too.
+              rulesTime.bumpRefreshToken();
+              onRefresh();
+            }}
+            data-test-subj="alertManagerRefreshRulesButton"
+          >
+            <FormattedMessage
+              id="observability.alerting.monitorsTable.mainPanel.refresh"
+              defaultMessage="Refresh"
+            />
+          </EuiButton>
+        </EuiFlexItem>
+      )}
+      <EuiFlexItem grow={false}>
+        <EuiPopover
+          button={
+            <EuiButton
+              fill
+              iconType="plusInCircle"
+              size="s"
+              onClick={() => setShowCreatePopover((prev) => !prev)}
+              data-test-subj="alertManagerCreateResourceButton"
+            >
+              <FormattedMessage
+                id="observability.alerting.monitorsTable.mainPanel.createMonitor"
+                defaultMessage="Create"
+              />
+            </EuiButton>
+          }
+          isOpen={showCreatePopover}
+          closePopover={() => setShowCreatePopover(false)}
+          panelPaddingSize="none"
+          anchorPosition="downRight"
+        >
+          <EuiListGroup flush style={{ width: 220 }}>
+            {logsCreateDisabled ? (
+              <EuiToolTip
+                position="left"
+                content={i18n.translate(
+                  'observability.alerting.monitorsTable.mainPanel.logsDisabledTooltip',
+                  {
+                    defaultMessage:
+                      'Logs rules require an OpenSearch datasource. Select one to enable.',
+                  }
+                )}
+              >
+                <EuiListGroupItem
+                  label={i18n.translate(
+                    'observability.alerting.monitorsTable.mainPanel.logsOption',
+                    {
+                      defaultMessage: 'Logs alert rule',
+                    }
+                  )}
+                  isDisabled
+                  aria-label={i18n.translate(
+                    'observability.alerting.monitorsTable.mainPanel.createLogsAriaLabel',
+                    {
+                      defaultMessage: 'Create logs rule',
+                    }
+                  )}
+                />
+              </EuiToolTip>
+            ) : (
+              <EuiListGroupItem
+                label={i18n.translate('observability.alerting.monitorsTable.mainPanel.logsOption', {
+                  defaultMessage: 'Logs alert rule',
+                })}
+                onClick={() => {
+                  setShowCreatePopover(false);
+                  onCreateMonitor('logs');
+                }}
+                aria-label={i18n.translate(
+                  'observability.alerting.monitorsTable.mainPanel.createLogsAriaLabel',
+                  {
+                    defaultMessage: 'Create logs rule',
+                  }
+                )}
+              />
+            )}
+            {metricsCreateDisabled ? (
+              <EuiToolTip
+                position="left"
+                content={i18n.translate(
+                  'observability.alerting.monitorsTable.mainPanel.metricsDisabledTooltip',
+                  {
+                    defaultMessage:
+                      'Metrics rules require a Prometheus datasource. Select one to enable.',
+                  }
+                )}
+              >
+                <EuiListGroupItem
+                  label={i18n.translate(
+                    'observability.alerting.monitorsTable.mainPanel.metricsOption',
+                    {
+                      defaultMessage: 'Metrics alert rule',
+                    }
+                  )}
+                  isDisabled
+                  aria-label={i18n.translate(
+                    'observability.alerting.monitorsTable.mainPanel.createMetricsAriaLabel',
+                    {
+                      defaultMessage: 'Create metrics rule',
+                    }
+                  )}
+                />
+              </EuiToolTip>
+            ) : (
+              <EuiListGroupItem
+                label={i18n.translate(
+                  'observability.alerting.monitorsTable.mainPanel.metricsOption',
+                  {
+                    defaultMessage: 'Metrics alert rule',
+                  }
+                )}
+                onClick={() => {
+                  setShowCreatePopover(false);
+                  onCreateMonitor('metrics');
+                }}
+                aria-label={i18n.translate(
+                  'observability.alerting.monitorsTable.mainPanel.createMetricsAriaLabel',
+                  {
+                    defaultMessage: 'Create metrics rule',
+                  }
+                )}
+              />
+            )}
+            {detectorCreateDisabled ? (
+              <EuiToolTip
+                position="left"
+                content={i18n.translate(
+                  'observability.alerting.monitorsTable.mainPanel.detectorDisabledTooltip',
+                  {
+                    defaultMessage:
+                      'Anomaly detection rules require a standard OpenSearch datasource. OpenSearch Serverless is not supported.',
+                  }
+                )}
+              >
+                <EuiListGroupItem
+                  label={i18n.translate(
+                    'observability.alerting.monitorsTable.mainPanel.detectorOption',
+                    {
+                      defaultMessage: 'Anomaly detection rule',
+                    }
+                  )}
+                  isDisabled
+                  aria-label={i18n.translate(
+                    'observability.alerting.monitorsTable.mainPanel.createDetectorAriaLabel',
+                    {
+                      defaultMessage: 'Create anomaly detection rule',
+                    }
+                  )}
+                />
+              </EuiToolTip>
+            ) : (
+              <EuiListGroupItem
+                label={i18n.translate(
+                  'observability.alerting.monitorsTable.mainPanel.detectorOption',
+                  {
+                    defaultMessage: 'Anomaly detection rule',
+                  }
+                )}
+                onClick={() => {
+                  setShowCreatePopover(false);
+                  onCreateMonitor('detector');
+                }}
+                aria-label={i18n.translate(
+                  'observability.alerting.monitorsTable.mainPanel.createDetectorAriaLabel',
+                  {
+                    defaultMessage: 'Create anomaly detection rule',
+                  }
+                )}
+              />
+            )}
+            {forecasterCreateDisabled ? (
+              <EuiToolTip
+                position="left"
+                content={i18n.translate(
+                  'observability.alerting.monitorsTable.mainPanel.forecasterDisabledTooltip',
+                  {
+                    defaultMessage:
+                      'Forecasting rules require a standard OpenSearch datasource. OpenSearch Serverless is not supported.',
+                  }
+                )}
+              >
+                <EuiListGroupItem
+                  label={i18n.translate(
+                    'observability.alerting.monitorsTable.mainPanel.forecasterOption',
+                    {
+                      defaultMessage: 'Forecasting rule',
+                    }
+                  )}
+                  isDisabled
+                  aria-label={i18n.translate(
+                    'observability.alerting.monitorsTable.mainPanel.createForecasterAriaLabel',
+                    {
+                      defaultMessage: 'Create forecasting rule',
+                    }
+                  )}
+                />
+              </EuiToolTip>
+            ) : (
+              <EuiListGroupItem
+                label={i18n.translate(
+                  'observability.alerting.monitorsTable.mainPanel.forecasterOption',
+                  {
+                    defaultMessage: 'Forecasting rule',
+                  }
+                )}
+                onClick={() => {
+                  setShowCreatePopover(false);
+                  onCreateMonitor('forecaster');
+                }}
+                aria-label={i18n.translate(
+                  'observability.alerting.monitorsTable.mainPanel.createForecasterAriaLabel',
+                  {
+                    defaultMessage: 'Create forecasting rule',
+                  }
+                )}
+              />
+            )}
+          </EuiListGroup>
+        </EuiPopover>
+      </EuiFlexItem>
+    </>
+  ) : null;
 
   return (
     <>
@@ -192,243 +521,21 @@ export const MonitorsMainPanel: React.FC<MonitorsMainPanelProps> = ({
       >
         {/* Create Monitor Button + Search bar */}
         <div style={{ flexShrink: 0 }}>
-          {onCreateMonitor && (
-            <EuiFlexGroup
-              justifyContent="flexEnd"
-              responsive={false}
-              gutterSize="s"
-              style={{ marginBottom: 8 }}
-            >
-              {onRefresh && (
-                <EuiFlexItem grow={false}>
-                  <EuiButton
-                    iconType="refresh"
-                    size="s"
-                    isLoading={refreshing}
-                    onClick={() => onRefresh()}
-                    data-test-subj="alertManagerRefreshRulesButton"
-                  >
-                    <FormattedMessage
-                      id="observability.alerting.monitorsTable.mainPanel.refresh"
-                      defaultMessage="Refresh"
-                    />
-                  </EuiButton>
-                </EuiFlexItem>
-              )}
-              <EuiFlexItem grow={false}>
-                <EuiPopover
-                  button={
-                    <EuiButton
-                      fill
-                      iconType="plusInCircle"
-                      size="s"
-                      onClick={() => setShowCreatePopover((prev) => !prev)}
-                      data-test-subj="alertManagerCreateResourceButton"
-                    >
-                      <FormattedMessage
-                        id="observability.alerting.monitorsTable.mainPanel.createMonitor"
-                        defaultMessage="Create"
-                      />
-                    </EuiButton>
-                  }
-                  isOpen={showCreatePopover}
-                  closePopover={() => setShowCreatePopover(false)}
-                  panelPaddingSize="none"
-                  anchorPosition="downRight"
+          {rulesToolbarItems && (
+            <TabRowActions
+              fallback={
+                <EuiFlexGroup
+                  justifyContent="flexEnd"
+                  responsive={false}
+                  gutterSize="s"
+                  style={{ marginBottom: 8 }}
                 >
-                  <EuiListGroup flush style={{ width: 220 }}>
-                    {logsCreateDisabled ? (
-                      <EuiToolTip
-                        position="left"
-                        content={i18n.translate(
-                          'observability.alerting.monitorsTable.mainPanel.logsDisabledTooltip',
-                          {
-                            defaultMessage:
-                              'Logs rules require an OpenSearch datasource. Select one to enable.',
-                          }
-                        )}
-                      >
-                        <EuiListGroupItem
-                          label={i18n.translate(
-                            'observability.alerting.monitorsTable.mainPanel.logsOption',
-                            {
-                              defaultMessage: 'Logs alert rule',
-                            }
-                          )}
-                          isDisabled
-                          aria-label={i18n.translate(
-                            'observability.alerting.monitorsTable.mainPanel.createLogsAriaLabel',
-                            {
-                              defaultMessage: 'Create logs rule',
-                            }
-                          )}
-                        />
-                      </EuiToolTip>
-                    ) : (
-                      <EuiListGroupItem
-                        label={i18n.translate(
-                          'observability.alerting.monitorsTable.mainPanel.logsOption',
-                          {
-                            defaultMessage: 'Logs alert rule',
-                          }
-                        )}
-                        onClick={() => {
-                          setShowCreatePopover(false);
-                          onCreateMonitor('logs');
-                        }}
-                        aria-label={i18n.translate(
-                          'observability.alerting.monitorsTable.mainPanel.createLogsAriaLabel',
-                          {
-                            defaultMessage: 'Create logs rule',
-                          }
-                        )}
-                      />
-                    )}
-                    {metricsCreateDisabled ? (
-                      <EuiToolTip
-                        position="left"
-                        content={i18n.translate(
-                          'observability.alerting.monitorsTable.mainPanel.metricsDisabledTooltip',
-                          {
-                            defaultMessage:
-                              'Metrics rules require a Prometheus datasource. Select one to enable.',
-                          }
-                        )}
-                      >
-                        <EuiListGroupItem
-                          label={i18n.translate(
-                            'observability.alerting.monitorsTable.mainPanel.metricsOption',
-                            {
-                              defaultMessage: 'Metrics alert rule',
-                            }
-                          )}
-                          isDisabled
-                          aria-label={i18n.translate(
-                            'observability.alerting.monitorsTable.mainPanel.createMetricsAriaLabel',
-                            {
-                              defaultMessage: 'Create metrics rule',
-                            }
-                          )}
-                        />
-                      </EuiToolTip>
-                    ) : (
-                      <EuiListGroupItem
-                        label={i18n.translate(
-                          'observability.alerting.monitorsTable.mainPanel.metricsOption',
-                          {
-                            defaultMessage: 'Metrics alert rule',
-                          }
-                        )}
-                        onClick={() => {
-                          setShowCreatePopover(false);
-                          onCreateMonitor('metrics');
-                        }}
-                        aria-label={i18n.translate(
-                          'observability.alerting.monitorsTable.mainPanel.createMetricsAriaLabel',
-                          {
-                            defaultMessage: 'Create metrics rule',
-                          }
-                        )}
-                      />
-                    )}
-                    {detectorCreateDisabled ? (
-                      <EuiToolTip
-                        position="left"
-                        content={i18n.translate(
-                          'observability.alerting.monitorsTable.mainPanel.detectorDisabledTooltip',
-                          {
-                            defaultMessage:
-                              'Anomaly detection rules require a standard OpenSearch datasource. OpenSearch Serverless is not supported.',
-                          }
-                        )}
-                      >
-                        <EuiListGroupItem
-                          label={i18n.translate(
-                            'observability.alerting.monitorsTable.mainPanel.detectorOption',
-                            {
-                              defaultMessage: 'Anomaly detection rule',
-                            }
-                          )}
-                          isDisabled
-                          aria-label={i18n.translate(
-                            'observability.alerting.monitorsTable.mainPanel.createDetectorAriaLabel',
-                            {
-                              defaultMessage: 'Create anomaly detection rule',
-                            }
-                          )}
-                        />
-                      </EuiToolTip>
-                    ) : (
-                      <EuiListGroupItem
-                        label={i18n.translate(
-                          'observability.alerting.monitorsTable.mainPanel.detectorOption',
-                          {
-                            defaultMessage: 'Anomaly detection rule',
-                          }
-                        )}
-                        onClick={() => {
-                          setShowCreatePopover(false);
-                          onCreateMonitor('detector');
-                        }}
-                        aria-label={i18n.translate(
-                          'observability.alerting.monitorsTable.mainPanel.createDetectorAriaLabel',
-                          {
-                            defaultMessage: 'Create anomaly detection rule',
-                          }
-                        )}
-                      />
-                    )}
-                    {forecasterCreateDisabled ? (
-                      <EuiToolTip
-                        position="left"
-                        content={i18n.translate(
-                          'observability.alerting.monitorsTable.mainPanel.forecasterDisabledTooltip',
-                          {
-                            defaultMessage:
-                              'Forecasting rules require a standard OpenSearch datasource. OpenSearch Serverless is not supported.',
-                          }
-                        )}
-                      >
-                        <EuiListGroupItem
-                          label={i18n.translate(
-                            'observability.alerting.monitorsTable.mainPanel.forecasterOption',
-                            {
-                              defaultMessage: 'Forecasting rule',
-                            }
-                          )}
-                          isDisabled
-                          aria-label={i18n.translate(
-                            'observability.alerting.monitorsTable.mainPanel.createForecasterAriaLabel',
-                            {
-                              defaultMessage: 'Create forecasting rule',
-                            }
-                          )}
-                        />
-                      </EuiToolTip>
-                    ) : (
-                      <EuiListGroupItem
-                        label={i18n.translate(
-                          'observability.alerting.monitorsTable.mainPanel.forecasterOption',
-                          {
-                            defaultMessage: 'Forecasting rule',
-                          }
-                        )}
-                        onClick={() => {
-                          setShowCreatePopover(false);
-                          onCreateMonitor('forecaster');
-                        }}
-                        aria-label={i18n.translate(
-                          'observability.alerting.monitorsTable.mainPanel.createForecasterAriaLabel',
-                          {
-                            defaultMessage: 'Create forecasting rule',
-                          }
-                        )}
-                      />
-                    )}
-                  </EuiListGroup>
-                </EuiPopover>
-              </EuiFlexItem>
-            </EuiFlexGroup>
+                  {rulesToolbarItems}
+                </EuiFlexGroup>
+              }
+            >
+              {rulesToolbarItems}
+            </TabRowActions>
           )}
 
           {/* Search bar with suggestions */}
@@ -437,8 +544,7 @@ export const MonitorsMainPanel: React.FC<MonitorsMainPanelProps> = ({
               placeholder={i18n.translate(
                 'observability.alerting.monitorsTable.mainPanel.searchPlaceholder',
                 {
-                  defaultMessage:
-                    'Search rules, detectors, or forecasters by name, labels (team:infra), annotations...',
+                  defaultMessage: 'Search rules by name, labels (team:infra), annotations...',
                 }
               )}
               value={searchQuery}
@@ -454,7 +560,7 @@ export const MonitorsMainPanel: React.FC<MonitorsMainPanelProps> = ({
               aria-label={i18n.translate(
                 'observability.alerting.monitorsTable.mainPanel.searchAriaLabel',
                 {
-                  defaultMessage: 'Search rules, detectors, or forecasters',
+                  defaultMessage: 'Search rules',
                 }
               )}
             />
@@ -506,8 +612,12 @@ export const MonitorsMainPanel: React.FC<MonitorsMainPanelProps> = ({
                   <EuiText size="s">
                     <FormattedMessage
                       id="observability.alerting.monitorsTable.mainPanel.monitorsCount"
-                      defaultMessage="{count} rules / detectors / forecasters"
-                      values={{ count: <strong>{filtered.length}</strong> }}
+                      // `plural` needs a number, so the bold count is a separate value.
+                      defaultMessage="{countBold} {count, plural, one {rule} other {rules}}"
+                      values={{
+                        count: filtered.length,
+                        countBold: <strong>{filtered.length}</strong>,
+                      }}
                     />
                     {selectedIds.size > 0 && (
                       <span>
@@ -606,8 +716,17 @@ export const MonitorsMainPanel: React.FC<MonitorsMainPanelProps> = ({
           className="monitors-table-wrapper"
           ref={tableWrapperRef}
         >
-          {!loading && filtered.length === 0 ? (
+          {!loading &&
+          filtered.length === 0 &&
+          rules.length === 0 &&
+          !noDatasourceSelected &&
+          unreachableDatasources.length > 0 ? (
+            <UnreachableDatasourcesPrompt datasources={unreachableDatasources} />
+          ) : !loading && filtered.length === 0 ? (
             <EuiEmptyPrompt
+              data-test-subj={
+                linkedMonitorId ? 'monitorsTableLinkedRuleMissing' : 'monitorsTableEmptyPrompt'
+              }
               title={
                 <h2>
                   {noDatasourceSelected ? (
@@ -615,10 +734,15 @@ export const MonitorsMainPanel: React.FC<MonitorsMainPanelProps> = ({
                       id="observability.alerting.monitorsTable.mainPanel.noDatasourceSelectedTitle"
                       defaultMessage="No datasource selected"
                     />
+                  ) : linkedMonitorId ? (
+                    <FormattedMessage
+                      id="observability.alerting.monitorsTable.mainPanel.linkedRuleMissingTitle"
+                      defaultMessage="No rule with this monitor ID"
+                    />
                   ) : (
                     <FormattedMessage
                       id="observability.alerting.monitorsTable.mainPanel.noMonitorsFoundTitle"
-                      defaultMessage="No rules, detectors, or forecasters found"
+                      defaultMessage="No rules found"
                     />
                   )}
                 </h2>
@@ -636,17 +760,23 @@ export const MonitorsMainPanel: React.FC<MonitorsMainPanelProps> = ({
                   {noDatasourceSelected ? (
                     <FormattedMessage
                       id="observability.alerting.monitorsTable.mainPanel.selectDatasourcePrompt"
-                      defaultMessage="Select a datasource in the filter panel to see rules, detectors, and forecasters."
+                      defaultMessage="Select a datasource in the filter panel to see rules."
+                    />
+                  ) : linkedMonitorId ? (
+                    <FormattedMessage
+                      id="observability.alerting.monitorsTable.mainPanel.linkedRuleMissingBody"
+                      defaultMessage="None of the selected datasources has a rule with monitor ID {monitorId}. The monitor may have been deleted, or it's on a datasource that isn't selected."
+                      values={{ monitorId: <EuiCode>{linkedMonitorId}</EuiCode> }}
                     />
                   ) : rules.length === 0 ? (
                     <FormattedMessage
                       id="observability.alerting.monitorsTable.mainPanel.noMonitorsConfigured"
-                      defaultMessage="No rules, anomaly detectors, or forecasters configured yet."
+                      defaultMessage="No rules configured yet."
                     />
                   ) : (
                     <FormattedMessage
                       id="observability.alerting.monitorsTable.mainPanel.noMonitorsMatch"
-                      defaultMessage="No rules, detectors, or forecasters match your current search and filters."
+                      defaultMessage="No rules match your current search and filters."
                     />
                   )}
                 </p>
@@ -694,7 +824,14 @@ export const MonitorsMainPanel: React.FC<MonitorsMainPanelProps> = ({
       )}
 
       {/* Rule / detector detail flyout */}
-      {selectedMonitor && isDetectorDefinition(selectedMonitor) ? (
+      {selectedMonitor && isCloudWatchRule(selectedMonitor) ? (
+        <CloudWatchAlarmDetailFlyout
+          rule={selectedMonitor}
+          datasource={dsById?.get(selectedMonitor.datasourceId)}
+          timeRange={rulesWindow}
+          onClose={() => setSelectedMonitor(null)}
+        />
+      ) : selectedMonitor && isDetectorDefinition(selectedMonitor) ? (
         <DetectorDetailFlyout
           detector={selectedMonitor}
           onClose={() => setSelectedMonitor(null)}
@@ -714,6 +851,7 @@ export const MonitorsMainPanel: React.FC<MonitorsMainPanelProps> = ({
       ) : selectedMonitor ? (
         <MonitorDetailFlyout
           monitor={selectedMonitor}
+          datasource={dsById?.get(selectedMonitor.datasourceId)}
           onClose={() => setSelectedMonitor(null)}
           onDelete={(id) => {
             onDelete([id]);

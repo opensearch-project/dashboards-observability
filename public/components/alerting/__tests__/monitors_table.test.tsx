@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 // Stub flyout to avoid pulling in its dependency tree
 jest.mock('../monitor_detail_flyout', () => ({
@@ -19,6 +19,18 @@ jest.mock('../forecaster_detail_flyout', () => ({
   ForecasterDetailFlyout: () => <div data-test-subj="forecasterFlyout" />,
 }));
 
+// A CloudWatch row's state at the window end, when a test sets one.
+let mockStateAt:
+  | ((rule: { id: string }) => { state?: string; atMs: number; complete: boolean } | undefined)
+  | undefined;
+jest.mock('../hooks/use_cloudwatch_states_at', () => {
+  const actual = jest.requireActual('../hooks/use_cloudwatch_states_at');
+  return {
+    ...actual,
+    useCloudWatchStatesAt: (params: unknown) =>
+      mockStateAt ? { stateAt: mockStateAt, loading: false } : actual.useCloudWatchStatesAt(params),
+  };
+});
 // monitors_table.tsx was moved to monitors_table/index.tsx;
 // `../monitors_table` still resolves via TS's implicit index.tsx resolution.
 import { MonitorsTable } from '../monitors_table';
@@ -62,12 +74,103 @@ const defaultProps = {
 };
 
 describe('MonitorsTable', () => {
+  it('passes the data source limit message to the Data source filter', () => {
+    render(<MonitorsTable {...defaultProps} datasourceLimitMessage="Limit reached" />);
+    expect(
+      within(screen.getByTestId('facetGroup-datasource')).getByTestId('datasourceFacetLimitMessage')
+    ).toHaveTextContent('Limit reached');
+  });
+  it('counts the region rows from the search-matched rules, like the other filters', () => {
+    const countRegions = jest.fn(() => ({}));
+    render(
+      <MonitorsTable
+        {...defaultProps}
+        rules={[sampleRule(), sampleRule({ id: 'r2', name: 'LowDisk' })]}
+        initialSearchQuery="LowDisk"
+        cloudWatch={{
+          regions: [
+            { id: 'us-east-1', name: 'us-east-1' },
+            { id: 'eu-west-1', name: 'eu-west-1' },
+          ],
+          selectedRegions: ['us-east-1'],
+          onRegionsChange: jest.fn(),
+          onPairCapReached: jest.fn(),
+          countRegions,
+        }}
+      />
+    );
+    const counted = countRegions.mock.calls[countRegions.mock.calls.length - 1] as unknown[];
+    expect((counted[0] as Array<{ id: string }>).map((r) => r.id)).toEqual(['r2']);
+  });
+  it('filters and counts a CloudWatch row by the state it shows at the window end', () => {
+    // OK now, in ALARM at the window end: the row reads "In alarm".
+    mockStateAt = (r) =>
+      r.id === 'cw-1'
+        ? { state: 'ALARM', atMs: Date.parse('2026-01-01T00:00:00Z'), complete: true }
+        : undefined;
+    try {
+      render(
+        <MonitorsTable
+          {...defaultProps}
+          rules={[
+            sampleRule({
+              id: 'cw-1',
+              name: 'checkout-errors',
+              datasourceId: 'cloudwatch',
+              datasourceType: 'cloudwatch',
+              status: 'ok',
+            }),
+          ]}
+        />
+      );
+      const status = within(screen.getByTestId('facetGroup-status'));
+      expect(status.queryByText('OK')).toBeNull();
+      const inAlarm = status.getByLabelText(/In alarm/);
+      expect(inAlarm.closest('.altFacetCheckboxRow')).toHaveTextContent('(1)');
+      fireEvent.click(inAlarm);
+      expect(screen.getByText('checkout-errors')).toBeInTheDocument();
+    } finally {
+      mockStateAt = undefined;
+    }
+  });
   it('renders the table with a rule row', () => {
     render(<MonitorsTable {...defaultProps} />);
     expect(screen.getByText('HighCPU')).toBeInTheDocument();
-    expect(screen.getByText(/rules/)).toBeInTheDocument();
+    expect(screen.getByText(/^rule$/)).toBeInTheDocument();
   });
 
+  it('counts rules in plain words, case-insensitively sorted by name', () => {
+    render(
+      <MonitorsTable
+        {...defaultProps}
+        rules={[
+          sampleRule({ id: 'r1', name: 'Observability Stack - Cluster Health Red' }),
+          sampleRule({ id: 'r2', name: 'always-in-alarm' }),
+        ]}
+      />
+    );
+    expect(screen.getByText(/^2$/).closest('div')).toHaveTextContent('2 rules');
+    const names = screen
+      .getAllByRole('row')
+      .slice(1)
+      .map((r) => r.textContent || '');
+    expect(names[0]).toContain('always-in-alarm');
+    expect(names[1]).toContain('Observability Stack');
+  });
+  it('names each failed datasource when every selected datasource failed', () => {
+    render(
+      <MonitorsTable
+        {...defaultProps}
+        rules={[]}
+        unreachableDatasources={[{ name: 'prom1', error: 'Could not connect. timeout' }]}
+      />
+    );
+    expect(screen.getByText("Couldn't reach the selected datasources")).toBeInTheDocument();
+    expect(screen.getByTestId('alertingUnreachableDatasources').textContent).toContain(
+      'prom1: Could not connect. timeout'
+    );
+    expect(screen.queryByText('No rules configured yet.')).toBeNull();
+  });
   it('selects a row checkbox', () => {
     render(<MonitorsTable {...defaultProps} />);
     const checkbox = screen.getByLabelText('Select HighCPU');
@@ -192,6 +295,29 @@ describe('MonitorsTable', () => {
     expect(onCreateMonitor).toHaveBeenCalledWith('forecaster');
   });
 
+  it('shows the CloudWatch time picker only when CloudWatch alarms are listed', async () => {
+    const { rerender } = render(<MonitorsTable {...defaultProps} onCreateMonitor={jest.fn()} />);
+    expect(screen.queryByTestId('alertManagerRulesTimePicker')).toBeNull();
+    rerender(
+      <MonitorsTable
+        {...defaultProps}
+        rules={[
+          sampleRule(),
+          sampleRule({ id: 'cw-1', name: 'checkout-errors-high', datasourceType: 'cloudwatch' }),
+        ]}
+        onCreateMonitor={jest.fn()}
+      />
+    );
+    expect(screen.getByTestId('alertManagerRulesTimePicker')).toBeInTheDocument();
+    // Hovering the picker says it only applies to CloudWatch alarms.
+    fireEvent.mouseOver(
+      screen.getByTestId('alertManagerRulesTimePicker').querySelector('[class*="ToolTipAnchor"]')!
+    );
+    expect(await screen.findByText(/Applies to CloudWatch alarms only/)).toBeInTheDocument();
+    // A lens on state, not a row filter: both rules are still listed.
+    expect(screen.getByText('HighCPU')).toBeInTheDocument();
+    expect(screen.getByText('checkout-errors-high')).toBeInTheDocument();
+  });
   it('disables detector and forecaster creation for an AOSS datasource', () => {
     const onCreateMonitor = jest.fn();
     render(

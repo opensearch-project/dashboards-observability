@@ -3,11 +3,17 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { matchesSearch } from '../monitors_table_filters';
+import {
+  emptyFilters,
+  matchesFilters,
+  matchesSearch,
+  ruleStatusKey,
+} from '../monitors_table_filters';
+import { splitStatusFilterKey } from '../../shared_constants';
 import type { UnifiedRuleSummary } from '../../../../../common/types/alerting';
 
 function rule(over: Partial<UnifiedRuleSummary> = {}): UnifiedRuleSummary {
-  return ({
+  return {
     id: 'rule-id-1',
     datasourceId: 'ds-1',
     datasourceType: 'opensearch',
@@ -25,7 +31,7 @@ function rule(over: Partial<UnifiedRuleSummary> = {}): UnifiedRuleSummary {
     createdAt: '',
     lastModified: '',
     ...over,
-  } as unknown) as UnifiedRuleSummary;
+  } as unknown as UnifiedRuleSummary;
 }
 
 describe('matchesSearch', () => {
@@ -54,5 +60,45 @@ describe('matchesSearch', () => {
     expect(matchesSearch(rule({ id: 'rule-id-1', name: 'foo monitor' }), 'monitor_id:foo')).toBe(
       false
     );
+  });
+});
+
+describe('Status filter keys', () => {
+  it('keys a rule by data source type and status', () => {
+    expect(ruleStatusKey(rule({ datasourceType: 'cloudwatch', status: 'active' }))).toBe(
+      'cloudwatch:active'
+    );
+    expect(splitStatusFilterKey('prometheus:muted')).toEqual({
+      datasourceType: 'prometheus',
+      status: 'muted',
+    });
+    expect(splitStatusFilterKey('active')).toEqual({ datasourceType: '', status: 'active' });
+  });
+
+  it('matches only the selected source, not the same status of another source', () => {
+    const filters = { ...emptyFilters(), status: ['cloudwatch:active'] };
+    expect(matchesFilters(rule({ datasourceType: 'cloudwatch', status: 'active' }), filters)).toBe(
+      true
+    );
+    expect(matchesFilters(rule({ datasourceType: 'opensearch', status: 'active' }), filters)).toBe(
+      false
+    );
+    expect(matchesFilters(rule({ datasourceType: 'prometheus', status: 'active' }), filters)).toBe(
+      false
+    );
+  });
+  it('keys and matches a CloudWatch row by the state it shows at the window end', () => {
+    // OK now, but in ALARM at the window end: the row reads "In alarm".
+    const alarm = rule({ datasourceType: 'cloudwatch', status: 'ok' });
+    const stateAt = () => ({ state: 'ALARM' as const });
+    expect(ruleStatusKey(alarm, stateAt)).toBe('cloudwatch:active');
+    const inAlarm = { ...emptyFilters(), status: ['cloudwatch:active'] };
+    expect(matchesFilters(alarm, inAlarm, stateAt)).toBe(true);
+    expect(matchesFilters(alarm, { ...emptyFilters(), status: ['cloudwatch:ok'] }, stateAt)).toBe(
+      false
+    );
+    // With no state at the window end, the current status.
+    expect(ruleStatusKey(alarm, () => ({}))).toBe('cloudwatch:ok');
+    expect(ruleStatusKey(alarm)).toBe('cloudwatch:ok');
   });
 });

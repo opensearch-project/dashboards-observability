@@ -35,12 +35,9 @@ import { i18n } from '@osd/i18n';
 import { FormattedMessage } from '@osd/i18n/react';
 import type { ADDetector, UnifiedRuleSummary } from '../../../common/types/alerting';
 import { useRuleDetail } from './hooks/use_rule_detail';
-import {
-  HEALTH_COLORS,
-  isAdResourceRunning,
-  SEVERITY_COLORS,
-  STATUS_COLORS,
-} from './shared_constants';
+import { HEALTH_COLORS, isAdResourceRunning, getStatusBadgeColor } from './shared_constants';
+import { SeverityTag } from './severity_tag';
+import { getMonitorStateLabel } from './enum_labels';
 
 export interface DetectorDetailFlyoutProps {
   detector: UnifiedRuleSummary;
@@ -123,7 +120,7 @@ const detectorFromSummary = (summary: UnifiedRuleSummary): ADDetector => ({
   detector_type: summary.labels.detector_type || summary.group,
   indices: summary.labels.indices ? summary.labels.indices.split(',') : undefined,
   time_field: summary.labels.time_field,
-  last_update_time: Date.parse(summary.lastModified),
+  last_update_time: Date.parse(summary.lastModified ?? ''),
   detection_interval: undefined,
   window_delay: undefined,
   feature_attributes: summary.annotations.features
@@ -302,14 +299,16 @@ export const DetectorDetailFlyout: React.FC<DetectorDetailFlyoutProps> = ({
                 </EuiBadge>
               </EuiFlexItem>
               <EuiFlexItem grow={false}>
-                <EuiBadge color={STATUS_COLORS[detector.status]}>{detector.status}</EuiBadge>
+                <EuiBadge color={getStatusBadgeColor(detector.status)}>
+                  {getMonitorStateLabel(detector.status)}
+                </EuiBadge>
               </EuiFlexItem>
               <EuiFlexItem grow={false}>
-                <EuiBadge color={SEVERITY_COLORS[detector.severity]}>{detector.severity}</EuiBadge>
+                <SeverityTag severity={detector.severity} data-test-subj="detectorDetailSeverity" />
               </EuiFlexItem>
               <EuiFlexItem grow={false}>
                 <EuiHealth color={HEALTH_COLORS[detector.healthStatus]}>
-                  {detector.healthStatus}
+                  {getMonitorStateLabel(detector.healthStatus)}
                 </EuiHealth>
               </EuiFlexItem>
             </EuiFlexGroup>

@@ -34,6 +34,7 @@ import { ChromeBreadcrumb } from '../../../../../../../src/core/public';
 import { useServices } from '../../shared/hooks/use_services';
 import { useServicesRedMetrics, serviceNodeKey } from '../../shared/hooks/use_services_red_metrics';
 import { useControlledPagination } from '../../shared/hooks/use_controlled_pagination';
+import { buildScopeFilters, PageScope } from '../../shared/utils/scope_filters';
 import { useApmConfig } from '../../config/apm_config_context';
 import { SloApiClient } from '../slos/slo_api_client';
 import {
@@ -52,14 +53,13 @@ import {
 import { coreRefs } from '../../../../framework/core_refs';
 import { ApmPageHeader } from '../../shared/components/apm_page_header';
 import { EmptyState } from '../../shared/components/empty_state';
-import { LanguageIcon } from '../../shared/components/language_icon';
+import { ServiceNodeIcon } from '../../shared/components/service_node_icon';
 import { MetricSparkline } from '../../shared/components/metric_sparkline';
 import { TopServicesByFaultRate } from '../../shared/components/fault_widgets/top_services_by_fault_rate';
 import { TopDependenciesByFaultRate } from '../../shared/components/fault_widgets/top_dependencies_by_fault_rate';
 import { TimeRange, ServiceTableItem } from '../../common/types/service_types';
 import { parseTimeRange } from '../../shared/utils/time_utils';
 import { usePersistentTimeRange } from '../../shared/hooks/use_persistent_time_range';
-import { parseEnvironmentType } from '../../query_services/query_requests/response_processor';
 import {
   navigateToServiceMap,
   navigateToServiceDetails,
@@ -74,7 +74,7 @@ import {
   THRESHOLD_LABELS,
 } from '../../shared/components/filters';
 import { ActiveFilterBadges, FilterBadge } from '../../shared/components/active_filter_badges';
-import { getEnvironmentDisplayName, APM_CONSTANTS } from '../../common/constants';
+import { getEnvironmentLabel, APM_CONSTANTS } from '../../common/constants';
 import {
   isDependencyType,
   getNodeTypeLabel,
@@ -85,6 +85,18 @@ import { servicesI18nTexts as i18nTexts } from './services_home_i18n';
 import { formatThroughput } from '../../common/format_utils';
 import { TruncatedLabel } from '../../../common/truncated_label';
 import '../../shared/styles/apm_common.scss';
+
+const toMetricsNode = (s: ServiceTableItem) => ({
+  serviceName: s.serviceName,
+  environment: s.environment,
+  type: s.type,
+});
+
+// Sort value for a metric that may be unavailable (its query failed): below every real value.
+const UNAVAILABLE_SORT_VALUE = -1;
+
+/** Initial node-type filter: services only (see selectedTypes). */
+const DEFAULT_TYPE_FILTER: Record<string, boolean> = { service: true };
 
 const LATENCY_PERCENTILE_OPTIONS = [
   { id: 'p99', label: 'P99' },
@@ -108,7 +120,16 @@ interface ServicesTablePanelProps {
   sortField: string;
   sortDirection: 'asc' | 'desc';
   refreshTrigger: number;
-  searchQuery: string;
+  /** The page's filtered scope, so the fault-rate widgets rank within it. */
+  pageScope: PageScope;
+  /** False while the service list for the time range is loading. */
+  scopeReady: boolean;
+  /** A metrics query failed: affected cells show "-". */
+  metricsFailed: boolean;
+  /** The filter was too broad to narrow the metrics queries. */
+  scopeFellBack: boolean;
+  /** The service list is partial (connection page cap reached, or a later page failed). */
+  catalogTruncated?: boolean;
   latencyPercentile: string;
   setLatencyPercentile: (v: 'p99' | 'p90' | 'p50') => void;
   onServiceClick?: (
@@ -153,7 +174,11 @@ const ServicesTablePanelUI: React.FC<ServicesTablePanelProps> = ({
   sortField,
   sortDirection,
   refreshTrigger,
-  searchQuery,
+  pageScope,
+  scopeReady,
+  metricsFailed,
+  scopeFellBack,
+  catalogTruncated,
   latencyPercentile,
   setLatencyPercentile,
   onServiceClick,
@@ -177,7 +202,8 @@ const ServicesTablePanelUI: React.FC<ServicesTablePanelProps> = ({
           }
         }}
         refreshTrigger={refreshTrigger}
-        searchQuery={searchQuery}
+        scope={pageScope}
+        enabled={scopeReady}
       />
       <TopDependenciesByFaultRate
         timeRange={timeRange}
@@ -194,7 +220,8 @@ const ServicesTablePanelUI: React.FC<ServicesTablePanelProps> = ({
             timeRange,
           });
         }}
-        searchQuery={searchQuery}
+        scope={pageScope}
+        enabled={scopeReady}
       />
     </EuiFlexGroup>
 
@@ -233,6 +260,8 @@ const ServicesTablePanelUI: React.FC<ServicesTablePanelProps> = ({
             <EuiFlexItem grow={false}>
               <EuiButtonGroup
                 legend="Select latency percentile"
+                // Primary, not the default dark-gray "text" fill, matching the other toggles.
+                color="primary"
                 options={LATENCY_PERCENTILE_OPTIONS}
                 idSelected={latencyPercentile}
                 onChange={(id) => setLatencyPercentile(id as 'p99' | 'p90' | 'p50')}
@@ -243,6 +272,49 @@ const ServicesTablePanelUI: React.FC<ServicesTablePanelProps> = ({
         </EuiFlexItem>
       </EuiFlexGroup>
       <EuiSpacer size="s" />
+
+      {catalogTruncated && (
+        <>
+          <EuiCallOut
+            size="s"
+            color="warning"
+            iconType="alert"
+            title={i18nTexts.metricsNotice.catalogPartialTitle}
+            data-test-subj="servicesCatalogPartialCallout"
+          >
+            {i18nTexts.metricsNotice.catalogPartialBody}
+          </EuiCallOut>
+          <EuiSpacer size="s" />
+        </>
+      )}
+      {metricsFailed && !isTableLoading && (
+        <>
+          <EuiCallOut
+            size="s"
+            color="warning"
+            iconType="alert"
+            title={i18nTexts.metricsNotice.failedTitle}
+            data-test-subj="servicesMetricsFailedCallout"
+          >
+            {i18nTexts.metricsNotice.failedBody}
+          </EuiCallOut>
+          <EuiSpacer size="s" />
+        </>
+      )}
+      {scopeFellBack && (
+        <>
+          <EuiCallOut
+            size="s"
+            color="primary"
+            iconType="iInCircle"
+            title={i18nTexts.metricsNotice.broadFilterTitle}
+            data-test-subj="servicesBroadFilterCallout"
+          >
+            {i18nTexts.metricsNotice.broadFilterBody}
+          </EuiCallOut>
+          <EuiSpacer size="s" />
+        </>
+      )}
 
       {!isTableLoading && displayedServices.length === 0 ? (
         <EmptyState
@@ -267,6 +339,7 @@ const ServicesTablePanelUI: React.FC<ServicesTablePanelProps> = ({
           }}
           loading={isTableLoading}
           onTableChange={onTableChange}
+          className="apmStandardRows"
           data-test-subj="servicesTable"
         />
       )}
@@ -316,8 +389,11 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
   const [flyoutState, setFlyoutState] = useState<FlyoutState | null>(null);
 
   const [selectedEnvironments, setSelectedEnvironments] = useState<Record<string, boolean>>({});
-  // Node-type filter (service / database / messaging / external).
-  const [selectedTypes, setSelectedTypes] = useState<Record<string, boolean>>({});
+  // Node-type filter (service / database / messaging / external). Defaults to services only:
+  // large deployments have many more dependencies than services, and the whole-range
+  // dependency metric queries (caller-derived, over every remote target) are the heaviest on
+  // the page. Selecting a dependency type (or clearing the filter) brings them in.
+  const [selectedTypes, setSelectedTypes] = useState<Record<string, boolean>>(DEFAULT_TYPE_FILTER);
   const [selectedGroupByAttributes, setSelectedGroupByAttributes] = useState<
     Record<string, Record<string, boolean>>
   >({});
@@ -394,6 +470,7 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
     isLoading,
     error,
     availableGroupByAttributes,
+    truncated: catalogTruncated,
     refetch,
   } = useServices({
     startTime: parsedTimeRange.startTime,
@@ -519,25 +596,26 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
     return result;
   }, [availableGroupByAttributes, attributeSearchQueries]);
 
-  // Extract unique environments from services data
+  // Unique environment values in the services data. Filtered by exact value (not by platform
+  // prefix) so e.g. `dev` and `fvt` are separate choices.
   const availableEnvironments = useMemo(() => {
     const envSet = new Set<string>();
     (services || []).forEach((service) => {
-      if (service.environment) {
-        const envDetails = parseEnvironmentType(service.environment);
-        const platform = envDetails.platform;
-        if (platform) {
-          envSet.add(platform);
-        }
-      }
+      if (service.environment) envSet.add(service.environment);
     });
-    return Array.from(envSet).sort((a, b) => a.localeCompare(b));
+    return Array.from(envSet).sort((a, b) =>
+      getEnvironmentLabel(a).localeCompare(getEnvironmentLabel(b))
+    );
   }, [services]);
 
   const filteredEnvironments = useMemo(() => {
     if (!environmentSearchQuery) return availableEnvironments;
     const searchLower = environmentSearchQuery.toLowerCase();
-    return availableEnvironments.filter((env) => env.toLowerCase().includes(searchLower));
+    return availableEnvironments.filter(
+      (env) =>
+        env.toLowerCase().includes(searchLower) ||
+        getEnvironmentLabel(env).toLowerCase().includes(searchLower)
+    );
   }, [availableEnvironments, environmentSearchQuery]);
 
   // Handle environment filter changes
@@ -610,14 +688,10 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
       );
     }
 
-    // Filter by environment (platform type)
+    // Filter by environment (exact value)
     const hasSelectedEnvironments = Object.values(selectedEnvironments).some((v) => v);
     if (hasSelectedEnvironments) {
-      filtered = filtered.filter((service) => {
-        const envDetails = parseEnvironmentType(service.environment);
-        const platform = envDetails.platform;
-        return selectedEnvironments[platform] === true;
-      });
+      filtered = filtered.filter((service) => selectedEnvironments[service.environment] === true);
     }
 
     // Filter by node type (service / database / messaging / external)
@@ -666,22 +740,57 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
     selectedGroupByAttributes,
   ]);
 
-  // Fetch RED (Request rate, Error rate, Duration) metrics for ALL services
-  // Fetched separately and before filtering to avoid re-fetching on filter changes
+  // Fetch RED (Request rate, Error rate, Duration) metrics. The instant queries
+  // scan the whole time range, so they are scoped to the rows the search /
+  // environment / type / attribute filters leave (the metric-range filters below
+  // are evaluated on these metrics). Narrowing after the full catalog has loaded
+  // reuses its data with no new request.
+  const catalogNodes = useMemo(() => (services || []).map(toMetricsNode), [services]);
+  const scopeNodes = useMemo(() => fullyFilteredItems.map(toMetricsNode), [fullyFilteredItems]);
+  // Push the environment facet down as a label matcher (short at any scale); search text and
+  // attribute facets can only be expressed as a name list.
+  const selectedEnvironmentList = useMemo(
+    () =>
+      Object.keys(selectedEnvironments)
+        .filter((k) => selectedEnvironments[k])
+        .sort(),
+    [selectedEnvironments]
+  );
+  const needsNameList =
+    !!searchQuery.trim() ||
+    Object.values(selectedGroupByAttributes).some((vals) => Object.values(vals).some(Boolean));
+  const scopeFilters = useMemo(
+    () =>
+      buildScopeFilters({
+        catalog: catalogNodes,
+        scope: scopeNodes,
+        environments: selectedEnvironmentList.length ? selectedEnvironmentList : undefined,
+        needsNameList,
+      }),
+    [catalogNodes, scopeNodes, selectedEnvironmentList, needsNameList]
+  );
+  const pageScope = useMemo<PageScope>(
+    () => ({ filters: scopeFilters, services: scopeNodes }),
+    [scopeFilters, scopeNodes]
+  );
   const {
     metricsMap,
     isLoading: metricsLoading,
+    error: metricsError,
+    scopeFellBack,
     refetch: refetchMetrics,
   } = useServicesRedMetrics({
-    services: (services || []).map((s) => ({
-      serviceName: s.serviceName,
-      environment: s.environment,
-      type: s.type,
-    })),
+    services: catalogNodes,
+    scopeServices: scopeNodes,
+    scopeFilters,
     sparklineServices: visibleServices,
     startTime: parsedTimeRange.startTime,
     endTime: parsedTimeRange.endTime,
     latencyPercentile,
+    // Wait for the service list of the current time range; querying with the
+    // previous range's list would be cancelled and re-sent when it lands, and a
+    // cancelled request still runs to completion in Prometheus.
+    enabled: !isLoading,
   });
 
   const handleRefresh = useCallback(() => {
@@ -785,9 +894,9 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
     if (isLatencyFilterActive) {
       filtered = filtered.filter((service) => {
         const metrics = metricsMap.get(serviceNodeKey(service.serviceName, service.environment));
-        if (!metrics) return false;
-        // Use average latency for filtering
-        const avgLatency = metrics.avgLatency || 0;
+        // An unavailable value (failed query) cannot be placed in the range.
+        if (metrics?.avgLatency === undefined) return false;
+        const avgLatency = metrics.avgLatency;
         return avgLatency >= latencyRange[0] && avgLatency <= latencyRange[1];
       });
     }
@@ -800,9 +909,9 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
     if (isThroughputFilterActive) {
       filtered = filtered.filter((service) => {
         const metrics = metricsMap.get(serviceNodeKey(service.serviceName, service.environment));
-        if (!metrics) return false;
+        if (metrics?.avgThroughput === undefined) return false;
         // Filter by total throughput over the time period
-        const avgThroughput = metrics.avgThroughput || 0;
+        const avgThroughput = metrics.avgThroughput;
         return avgThroughput >= throughputRange[0] && avgThroughput <= throughputRange[1];
       });
     }
@@ -811,9 +920,8 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
     if (selectedFailureRateThresholds.length > 0) {
       filtered = filtered.filter((service) => {
         const metrics = metricsMap.get(serviceNodeKey(service.serviceName, service.environment));
-        if (!metrics) return false;
-        // Use average failure ratio for filtering
-        const avgFailureRatio = metrics.avgFailureRatio || 0;
+        if (metrics?.avgFailureRatio === undefined) return false;
+        const avgFailureRatio = metrics.avgFailureRatio;
         return selectedFailureRateThresholds.some((threshold) =>
           matchesErrorRateThreshold(avgFailureRatio, threshold)
         );
@@ -879,14 +987,14 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
     const getSortVal = (item: ServiceTableItem): string | number => {
       const m = metricsMap.get(serviceNodeKey(item.serviceName, item.environment));
       switch (tableSortField) {
-        // Missing metrics fall back to 0 to match the column sort comparators,
+        // Unavailable metrics sort below real values, as in the column sort comparators,
         // so this derived visible slice stays in step with the rendered rows.
         case 'latency':
-          return m?.avgLatency || 0;
+          return m?.avgLatency ?? UNAVAILABLE_SORT_VALUE;
         case 'throughput':
-          return m?.avgThroughput || 0;
+          return m?.avgThroughput ?? UNAVAILABLE_SORT_VALUE;
         case 'failureRatio':
-          return m?.avgFailureRatio || 0;
+          return m?.avgFailureRatio ?? UNAVAILABLE_SORT_VALUE;
         case 'environment':
           return item.environment ?? '';
         case 'type':
@@ -926,7 +1034,7 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
     // Environment filter badges
     const selectedEnvValues = Object.entries(selectedEnvironments)
       .filter(([_, isSelected]) => isSelected)
-      .map(([env]) => env);
+      .map(([env]) => getEnvironmentLabel(env));
     if (selectedEnvValues.length > 0) {
       badges.push({
         key: 'environment',
@@ -940,12 +1048,19 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
     const selectedTypeValues = Object.entries(selectedTypes)
       .filter(([_, isSelected]) => isSelected)
       .map(([type]) => getNodeTypeLabel(type));
-    if (hasDependencyRows && selectedTypeValues.length > 0) {
+    // The services-only default is the baseline, not an applied filter: no badge for it.
+    const isDefaultTypes =
+      Object.keys(selectedTypes)
+        .filter((k) => selectedTypes[k])
+        .join('|') === Object.keys(DEFAULT_TYPE_FILTER).join('|');
+    if (hasDependencyRows && selectedTypeValues.length > 0 && !isDefaultTypes) {
       badges.push({
         key: 'type',
         category: i18nTexts.table.type,
         values: selectedTypeValues,
-        onRemove: () => setSelectedTypes({}),
+        // Back to the default (services only), not to every type: all types would bring back the
+        // whole-catalog dependency queries.
+        onRemove: () => setSelectedTypes(DEFAULT_TYPE_FILTER),
       });
     }
 
@@ -1032,7 +1147,7 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
   // Clear all filters handler
   const handleClearAllFilters = useCallback(() => {
     setSelectedEnvironments({});
-    setSelectedTypes({});
+    setSelectedTypes(DEFAULT_TYPE_FILTER);
     setLatencyRange([metricRanges.latencyMin, metricRanges.latencyMax]);
     setThroughputRange([metricRanges.throughputMin, metricRanges.throughputMax]);
     setSelectedFailureRateThresholds([]);
@@ -1053,16 +1168,23 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
         // sidebar claims its share) the failure-ratio header truncated
         // mid-word and the throughput sparkline visibly bled into the
         // failure-rate cell. Metric columns (latency / throughput /
-        // failure rate) need ~130px to fit `<value>` + the 60px sparkline;
-        // budget the remaining width proportionally.
-        width: '15%',
+        // failure rate) need ~130px to fit `<value>` + the 60px sparkline and
+        // share one width so the three trend charts line up; the remaining
+        // columns are budgeted from what is left.
+        width: '14%',
         render: (serviceName: string, item: ServiceTableItem) => {
           const language = item.groupByAttributes?.telemetry?.sdk?.language;
 
           return (
             <EuiFlexGroup gutterSize="s" alignItems="center" responsive={false}>
               <EuiFlexItem grow={false}>
-                <LanguageIcon language={language} size="m" />
+                <ServiceNodeIcon
+                  name={serviceName}
+                  nodeType={item.type}
+                  language={language}
+                  environment={item.environment}
+                  size="m"
+                />
               </EuiFlexItem>
               <EuiFlexItem>
                 <EuiLink
@@ -1163,19 +1285,20 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
             </EuiFlexItem>
           </EuiFlexGroup>
         ),
-        width: '23%',
+        width: '20%',
         align: 'center',
         sortable: (item: ServiceTableItem) => {
           if (!item?.serviceName) return 0;
           const metrics = metricsMap.get(serviceNodeKey(item.serviceName, item.environment));
-          return metrics?.avgLatency || 0;
+          return metrics?.avgLatency ?? UNAVAILABLE_SORT_VALUE;
         },
         render: (_fieldValue: any, item: ServiceTableItem) => {
           const metrics = metricsMap.get(serviceNodeKey(item.serviceName, item.environment));
           const latencyData = metrics?.latency || [];
           // Use average latency over the time period
-          const avgLatency = metrics?.avgLatency || 0;
-          const latencyMs = avgLatency.toFixed(0);
+          const avgLatency = metrics?.avgLatency;
+          const latencyText =
+            avgLatency === undefined ? i18nTexts.unavailable : `${avgLatency.toFixed(0)} ms`;
 
           return (
             <EuiFlexGroup
@@ -1184,8 +1307,8 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
               justifyContent="center"
               responsive={false}
             >
-              <EuiFlexItem grow={false} style={{ minWidth: '50px' }}>
-                <EuiText size="s">{latencyMs} ms</EuiText>
+              <EuiFlexItem grow={false} style={{ minWidth: APM_CONSTANTS.METRIC_VALUE_MIN_WIDTH }}>
+                <EuiText size="s">{latencyText}</EuiText>
               </EuiFlexItem>
               {/* Sparkline grows to fill the cell so wide screens get a
                   longer trend; minWidth keeps it readable when the column
@@ -1215,20 +1338,21 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
             </EuiFlexItem>
           </EuiFlexGroup>
         ),
-        width: '23%',
+        width: '20%',
         align: 'center',
         sortable: (item: ServiceTableItem) => {
           if (!item?.serviceName) return 0;
           const metrics = metricsMap.get(serviceNodeKey(item.serviceName, item.environment));
           // Sort by average throughput over the time period
-          return metrics?.avgThroughput || 0;
+          return metrics?.avgThroughput ?? UNAVAILABLE_SORT_VALUE;
         },
         render: (_fieldValue: any, item: ServiceTableItem) => {
           const metrics = metricsMap.get(serviceNodeKey(item.serviceName, item.environment));
           const throughputData = metrics?.throughput || [];
           // Display average throughput over the time period
-          const avgThroughput = metrics?.avgThroughput || 0;
-          const throughputFormatted = formatThroughput(avgThroughput);
+          const avgThroughput = metrics?.avgThroughput;
+          const throughputFormatted =
+            avgThroughput === undefined ? i18nTexts.unavailable : formatThroughput(avgThroughput);
 
           return (
             <EuiFlexGroup
@@ -1237,7 +1361,7 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
               justifyContent="center"
               responsive={false}
             >
-              <EuiFlexItem grow={false} style={{ minWidth: '70px' }}>
+              <EuiFlexItem grow={false} style={{ minWidth: APM_CONSTANTS.METRIC_VALUE_MIN_WIDTH }}>
                 <EuiText size="s">{throughputFormatted}</EuiText>
               </EuiFlexItem>
               <EuiFlexItem grow={1} style={{ minWidth: 60, maxWidth: 200 }}>
@@ -1264,19 +1388,22 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
             </EuiFlexItem>
           </EuiFlexGroup>
         ),
-        width: '13%',
+        width: '20%',
         align: 'center',
         sortable: (item: ServiceTableItem) => {
           if (!item?.serviceName) return 0;
           const metrics = metricsMap.get(serviceNodeKey(item.serviceName, item.environment));
-          return metrics?.avgFailureRatio || 0;
+          return metrics?.avgFailureRatio ?? UNAVAILABLE_SORT_VALUE;
         },
         render: (_fieldValue: any, item: ServiceTableItem) => {
           const metrics = metricsMap.get(serviceNodeKey(item.serviceName, item.environment));
           const failureData = metrics?.failureRatio || [];
           // Use average failure ratio over the time period
-          const avgFailureRatio = metrics?.avgFailureRatio || 0;
-          const failureFormatted = avgFailureRatio.toFixed(1);
+          const avgFailureRatio = metrics?.avgFailureRatio;
+          const failureFormatted =
+            avgFailureRatio === undefined
+              ? i18nTexts.unavailable
+              : `${avgFailureRatio.toFixed(1)}%`;
 
           return (
             <EuiFlexGroup
@@ -1285,8 +1412,8 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
               justifyContent="center"
               responsive={false}
             >
-              <EuiFlexItem grow={false} style={{ minWidth: '40px' }}>
-                <EuiText size="s">{failureFormatted}%</EuiText>
+              <EuiFlexItem grow={false} style={{ minWidth: APM_CONSTANTS.METRIC_VALUE_MIN_WIDTH }}>
+                <EuiText size="s">{failureFormatted}</EuiText>
               </EuiFlexItem>
               <EuiFlexItem grow={1} style={{ minWidth: 60, maxWidth: 200 }}>
                 <MetricSparkline
@@ -1310,11 +1437,12 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
         sortable: true,
         align: 'center',
         width: '8%',
-        // Widths: 15 + 8 + 19 + 19 + 13 + 8 + 18 = 100% (SLO health column
-        // adds 18% only when sloFeatureEnabled; without it the others
-        // distribute the remainder via EuiBasicTable's flex rules).
+        // Widths: 14 + 8 + 20 + 20 + 20 + 8 = 90%, plus 10% for the SLO health column
+        // (sloFeatureEnabled) = 100%. The Type column (10%, only with dependency rows) is
+        // not budgeted: with both shown the table is over 100% and EuiBasicTable's flex
+        // rules shrink the columns proportionally.
         render: (environment: string) => {
-          return <EuiText size="s">{getEnvironmentDisplayName(environment)}</EuiText>;
+          return <EuiText size="s">{getEnvironmentLabel(environment)}</EuiText>;
         },
       },
       ...(hasDependencyRows
@@ -1588,7 +1716,7 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
                                             )
                                         ).map((env) => ({
                                           id: env,
-                                          label: <TruncatedLabel text={env} />,
+                                          label: <TruncatedLabel text={getEnvironmentLabel(env)} />,
                                         }))}
                                         idToSelectedMap={selectedEnvironments}
                                         onChange={onEnvironmentChange}
@@ -1892,7 +2020,11 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
                           sortField={tableSortField}
                           sortDirection={tableSortDirection}
                           refreshTrigger={refreshTrigger}
-                          searchQuery={searchQuery}
+                          pageScope={pageScope}
+                          scopeReady={!isLoading}
+                          metricsFailed={!!metricsError}
+                          scopeFellBack={scopeFellBack}
+                          catalogTruncated={catalogTruncated}
                           latencyPercentile={latencyPercentile}
                           setLatencyPercentile={setLatencyPercentile}
                           onServiceClick={onServiceClick}

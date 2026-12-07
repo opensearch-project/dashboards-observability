@@ -41,7 +41,9 @@ import { FormattedMessage } from '@osd/i18n/react';
 import Plotly, { PlotData } from 'plotly.js-dist';
 import plotComponentFactory from 'react-plotly.js/factory';
 import { Datasource, UnifiedAlertSummary } from '../../../common/types/alerting';
-import { SEVERITY_COLORS, STATE_COLORS } from './shared_constants';
+import { getNativeAlertStateColor } from './shared_constants';
+import { SeverityTag } from './severity_tag';
+import { getStateLabel } from './enum_labels';
 
 const AD_APP_ID = 'anomaly-detection-dashboards';
 const PlotComponent = plotComponentFactory(Plotly);
@@ -441,7 +443,7 @@ export const AnomalyDetailContent: React.FC<AnomalyDetailContentProps> = ({
             },
             {
               title: i18n.translate('observability.alerting.anomalyDetailFlyout.datasource', {
-                defaultMessage: 'Datasource',
+                defaultMessage: 'Data source',
               }),
               description: dsName,
             },
@@ -562,14 +564,12 @@ export const AnomalyDetailFlyout: React.FC<AnomalyDetailFlyoutProps> = ({
                 </EuiBadge>
               </EuiFlexItem>
               <EuiFlexItem grow={false}>
-                <EuiHealth color={STATE_COLORS[anomaly.state] || 'subdued'}>
-                  {anomaly.state}
+                <EuiHealth color={getNativeAlertStateColor(anomaly.datasourceType, anomaly.state)}>
+                  {getStateLabel(anomaly.state)}
                 </EuiHealth>
               </EuiFlexItem>
               <EuiFlexItem grow={false}>
-                <EuiBadge color={SEVERITY_COLORS[anomaly.severity] || 'default'}>
-                  {anomaly.severity}
-                </EuiBadge>
+                <SeverityTag severity={anomaly.severity} data-test-subj="anomalyDetailSeverity" />
               </EuiFlexItem>
             </EuiFlexGroup>
           </EuiFlexItem>

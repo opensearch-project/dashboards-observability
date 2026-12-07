@@ -18,19 +18,23 @@
  *   - `collectUniqueValues` — unique-value collector over a projection
  */
 import {
+  CloudWatchAlarmState,
   MonitorHealthStatus,
   MonitorStatus,
   MonitorType,
   UnifiedAlertSeverity,
   UnifiedRuleSummary,
 } from '../../../../common/types/alerting';
+import { facetLabels } from '../../../../common/services/alerting/facet_labels';
+import { cloudWatchStateToStatus, statusFilterKey } from '../shared_constants';
 
 // ============================================================================
 // Types
 // ============================================================================
 
 export interface FilterState {
-  status: MonitorStatus[];
+  /** Status options, `<datasourceType>:<status>` (see `ruleStatusKey`). */
+  status: string[];
   severity: UnifiedAlertSeverity[];
   monitorType: MonitorType[];
   healthStatus: MonitorHealthStatus[];
@@ -48,6 +52,34 @@ export const emptyFilters = (): FilterState => ({
   createdBy: [],
   destinations: [],
 });
+
+/**
+ * A CloudWatch row's state at the end of the Rules tab's window, when the Status column shows
+ * that instead of the current state (`useCloudWatchStatesAt`).
+ */
+export type RuleStateAt = (
+  rule: UnifiedRuleSummary
+) => { state?: CloudWatchAlarmState | null } | undefined;
+
+/**
+ * The status the Status column shows for a rule: a CloudWatch row's state at the window end
+ * when there is one, else the rule's current status. The cell, the sort, the filter options,
+ * their counts and the filter match all use it, so they agree on what a row says.
+ */
+export function ruleShownStatus(rule: UnifiedRuleSummary, stateAt?: RuleStateAt): MonitorStatus {
+  const atState = stateAt?.(rule)?.state;
+  return atState ? cloudWatchStateToStatus(atState) : rule.status;
+}
+
+/**
+ * The Status filter's option for a rule: `<datasourceType>:<status>`, so each source's own
+ * word is its own option: CloudWatch "In alarm" selects only CloudWatch rules, and an
+ * OpenSearch rule's `active` ("Enabled") is not a Prometheus rule's `active` ("Firing").
+ * The status is the one the row shows (`ruleShownStatus`).
+ */
+export function ruleStatusKey(rule: UnifiedRuleSummary, stateAt?: RuleStateAt): string {
+  return statusFilterKey(rule.datasourceType, ruleShownStatus(rule, stateAt));
+}
 
 // ============================================================================
 // Suggestion Engine
@@ -98,8 +130,13 @@ export function matchesSearch(rule: UnifiedRuleSummary, query: string): boolean 
   });
 }
 
-export function matchesFilters(rule: UnifiedRuleSummary, filters: FilterState): boolean {
-  if (filters.status.length > 0 && !filters.status.includes(rule.status)) return false;
+export function matchesFilters(
+  rule: UnifiedRuleSummary,
+  filters: FilterState,
+  stateAt?: RuleStateAt
+): boolean {
+  if (filters.status.length > 0 && !filters.status.includes(ruleStatusKey(rule, stateAt)))
+    return false;
   if (filters.severity.length > 0 && !filters.severity.includes(rule.severity)) return false;
   if (filters.monitorType.length > 0 && !filters.monitorType.includes(rule.monitorType))
     return false;
@@ -110,9 +147,10 @@ export function matchesFilters(rule: UnifiedRuleSummary, filters: FilterState): 
     const hasMatch = rule.notificationDestinations.some((d) => filters.destinations.includes(d));
     if (!hasMatch) return false;
   }
+  const labels = facetLabels(rule);
   for (const [key, values] of Object.entries(filters.labels)) {
     if (values.length > 0) {
-      const ruleVal = rule.labels[key];
+      const ruleVal = labels[key];
       if (!ruleVal || !values.includes(ruleVal)) return false;
     }
   }
@@ -126,7 +164,7 @@ export function matchesFilters(rule: UnifiedRuleSummary, filters: FilterState): 
 export function collectLabelKeys(rules: UnifiedRuleSummary[]): string[] {
   const keys = new Set<string>();
   for (const r of rules) {
-    for (const k of Object.keys(r.labels)) keys.add(k);
+    for (const k of Object.keys(facetLabels(r))) keys.add(k);
   }
   return Array.from(keys).sort();
 }
@@ -147,7 +185,7 @@ export function collectUniqueValues(
 export function collectLabelValues(rules: UnifiedRuleSummary[], key: string): string[] {
   const set = new Set<string>();
   for (const r of rules) {
-    const v = r.labels[key];
+    const v = facetLabels(r)[key];
     if (v) set.add(v);
   }
   return Array.from(set).sort();

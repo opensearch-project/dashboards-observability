@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { render } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 // Mock echarts at the module level so the EchartsRender children render
 // without needing a real canvas. We capture the last setOption payload to
@@ -24,7 +24,8 @@ global.ResizeObserver = jest.fn().mockImplementation(() => ({
   unobserve: jest.fn(),
 }));
 
-import { AlertTimeline } from '../alerts_charts';
+import { AlertTimeline, AlertTimelineLegend, countAlertsStartedInWindow } from '../alerts_charts';
+import { SEVERITY_HEX } from '../alert_colors';
 import type { UnifiedAlertSummary } from '../../../../common/types/alerting';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -72,8 +73,33 @@ describe('alerts_charts', () => {
     const option = mockSetOption.mock.calls[0][0] as {
       series: Array<{ name: string; type: string; stack: string }>;
     };
-    expect(option.series.map((s) => s.name)).toEqual(['critical', 'high', 'medium', 'low', 'info']);
+    expect(option.series.map((s) => s.name)).toEqual(['Critical', 'High', 'Medium', 'Low', 'Info']);
     expect(option.series.every((s) => s.type === 'bar' && s.stack === 'severity')).toBe(true);
+  });
+
+  it('AlertTimeline draws no legend of its own; series use the severity palette', () => {
+    const now = Date.now();
+    render(<AlertTimeline alerts={[makeAlert({})]} startMs={now - HOUR_MS} endMs={now} />);
+    const opts = mockSetOption.mock.calls[mockSetOption.mock.calls.length - 1][0];
+    expect(opts.legend).toEqual({ show: false });
+    expect(opts.series.map((s: { itemStyle: { color: string } }) => s.itemStyle.color)).toEqual([
+      SEVERITY_HEX.critical,
+      SEVERITY_HEX.high,
+      SEVERITY_HEX.medium,
+      SEVERITY_HEX.low,
+      SEVERITY_HEX.info,
+    ]);
+  });
+
+  it('AlertTimelineLegend shows each severity with its badge-palette swatch', () => {
+    const { getByTestId, getByText } = render(<AlertTimelineLegend />);
+    (['critical', 'high', 'medium', 'low', 'info'] as const).forEach((key) => {
+      expect(getByTestId(`alertTimelineLegend-swatch-${key}`)).toHaveStyle({
+        backgroundColor: SEVERITY_HEX[key],
+      });
+    });
+    expect(getByText('Critical')).toBeInTheDocument();
+    expect(getByText('Info')).toBeInTheDocument();
   });
 
   it('AlertTimeline shows an empty-state message when there are no alerts', () => {
@@ -167,7 +193,7 @@ describe('alerts_charts', () => {
     const option = mockSetOption.mock.calls[0][0] as {
       series: Array<{ name: string; data: number[] }>;
     };
-    const critical = option.series.find((s) => s.name === 'critical');
+    const critical = option.series.find((s) => s.name === 'Critical');
     expect(critical).toBeDefined();
     const total = (critical!.data as number[]).reduce((a, b) => a + b, 0);
     expect(total).toBe(1);
@@ -200,7 +226,7 @@ describe('alerts_charts', () => {
     const option = mockSetOption.mock.calls[0][0] as {
       series: Array<{ name: string; data: number[] }>;
     };
-    const critical = option.series.find((s) => s.name === 'critical');
+    const critical = option.series.find((s) => s.name === 'Critical');
     expect(critical).toBeDefined();
     // Bucket 0 must not be inflated by the pre-window alert. The in-window
     // alert started at END-30m, which lands in a later bucket, so bucket 0 is 0.
@@ -210,7 +236,7 @@ describe('alerts_charts', () => {
     expect(total).toBe(1);
   });
 
-  it('AlertTimeline: excluded pre-window count is surfaced in the chart title (DVZ-AT1)', () => {
+  it('AlertTimeline: excluded pre-window count is surfaced in a note above the chart (DVZ-AT1)', () => {
     const start = END - HOUR_MS;
     const alerts = [
       makeAlert({ id: 'pre1', startTime: new Date(END - 2 * HOUR_MS).toISOString() }),
@@ -219,11 +245,83 @@ describe('alerts_charts', () => {
     ];
     render(<AlertTimeline alerts={alerts} startMs={start} endMs={END} />);
 
-    const option = mockSetOption.mock.calls[0][0] as { title?: { text: string } };
-    expect(option.title).toBeDefined();
-    // Two alerts started before the window; the count must appear in the title.
-    expect(option.title!.text).toContain('2');
-    expect(option.title!.text).toContain('before this window');
+    // Two alerts started before the window: explained by a note, not a title
+    // floating over the chart.
+    const option = mockSetOption.mock.calls[0][0] as { title?: unknown };
+    expect(option.title).toBeUndefined();
+    expect(screen.getByTestId('alertTimelineNote')).toHaveTextContent(
+      '2 alerts started before this window'
+    );
+  });
+
+  it('AlertTimeline: no alert started in the window shows a compact empty state with an extend action', () => {
+    const start = END - HOUR_MS;
+    const alerts = [
+      makeAlert({ id: 'pre1', startTime: new Date(END - 2 * HOUR_MS).toISOString() }),
+      makeAlert({ id: 'pre2', startTime: new Date(END - 3 * HOUR_MS).toISOString() }),
+    ];
+    const onShowLast30Days = jest.fn();
+    render(
+      <AlertTimeline
+        alerts={alerts}
+        startMs={start}
+        endMs={END}
+        onShowLast30Days={onShowLast30Days}
+      />
+    );
+    // No empty axes.
+    expect(mockSetOption).not.toHaveBeenCalled();
+    expect(screen.getByTestId('alertTimelineEmpty')).toHaveTextContent(
+      'No alerts started in the selected time range. 2 alerts started earlier. Show last 30 days'
+    );
+    fireEvent.click(screen.getByTestId('alertTimelineExtendRange'));
+    expect(onShowLast30Days).toHaveBeenCalledTimes(1);
+  });
+
+  it('AlertTimeline: the extend action is not offered for ranges of 30 days or more', () => {
+    const start = END - 31 * 24 * HOUR_MS;
+    const alerts = [makeAlert({ id: 'pre', startTime: new Date(start - HOUR_MS).toISOString() })];
+    render(
+      <AlertTimeline alerts={alerts} startMs={start} endMs={END} onShowLast30Days={jest.fn()} />
+    );
+    expect(screen.getByTestId('alertTimelineEmpty')).toBeInTheDocument();
+    expect(screen.queryByTestId('alertTimelineExtendRange')).not.toBeInTheDocument();
+  });
+
+  it('AlertTimeline: the empty state keeps the unknown-start note', () => {
+    const start = END - HOUR_MS;
+    const alerts = [
+      makeAlert({ id: 'pre', startTime: new Date(END - 2 * HOUR_MS).toISOString() }),
+      makeAlert({ id: 'bad', startTime: 'not a date' }),
+    ];
+    render(
+      <AlertTimeline alerts={alerts} startMs={start} endMs={END} onShowLast30Days={jest.fn()} />
+    );
+    expect(screen.getByTestId('alertTimelineEmpty')).toHaveTextContent(
+      '1 alert started earlier. 1 alert has an unknown start time.'
+    );
+  });
+
+  it("AlertTimeline: doesn't offer the last 30 days when no alert would land in them", () => {
+    const start = END - 24 * HOUR_MS;
+    const alerts = [
+      makeAlert({ id: 'old', startTime: new Date(END - 40 * 24 * HOUR_MS).toISOString() }),
+    ];
+    render(
+      <AlertTimeline alerts={alerts} startMs={start} endMs={END} onShowLast30Days={jest.fn()} />
+    );
+    expect(screen.getByTestId('alertTimelineEmpty')).toHaveTextContent('1 alert started earlier.');
+    expect(screen.queryByTestId('alertTimelineExtendRange')).not.toBeInTheDocument();
+  });
+
+  it('countAlertsStartedInWindow counts only alerts that start inside the range', () => {
+    const start = END - HOUR_MS;
+    const alerts = [
+      makeAlert({ id: 'pre', startTime: new Date(END - 2 * HOUR_MS).toISOString() }),
+      makeAlert({ id: 'in', startTime: new Date(END - 10 * 60 * 1000).toISOString() }),
+      makeAlert({ id: 'bad', startTime: 'not a date' }),
+    ];
+    expect(countAlertsStartedInWindow(alerts, start, END)).toBe(1);
   });
 
   it('AlertTimeline: no title is rendered when nothing was excluded', () => {
@@ -251,12 +349,11 @@ describe('alerts_charts', () => {
       series: Array<{ name: string; data: number[] }>;
     };
     // Only the in-window alert is on the bars.
-    const critical = option.series.find((s) => s.name === 'critical');
+    const critical = option.series.find((s) => s.name === 'Critical');
     const total = (critical!.data as number[]).reduce((a, b) => a + b, 0);
     expect(total).toBe(1);
-    // The bad one is reconcilable via the title note.
-    expect(option.title).toBeDefined();
-    expect(option.title!.text).toContain('unknown start time');
+    // The bad one is reconcilable via the note above the chart.
+    expect(screen.getByTestId('alertTimelineNote')).toHaveTextContent('unknown start time');
   });
 
   it('AlertTimeline: an alert starting exactly at endMs lands in the last bucket (not dropped)', () => {
@@ -269,7 +366,7 @@ describe('alerts_charts', () => {
     const option = mockSetOption.mock.calls[0][0] as {
       series: Array<{ name: string; data: number[] }>;
     };
-    const critical = option.series.find((s) => s.name === 'critical');
+    const critical = option.series.find((s) => s.name === 'Critical');
     const data = critical!.data as number[];
     // Counted, and specifically in the final bucket.
     expect(data.reduce((a, b) => a + b, 0)).toBe(1);

@@ -4,7 +4,12 @@
  */
 
 import { i18n } from '@osd/i18n';
-import type { UnifiedAlertSeverity, UnifiedAlertState } from '../../../common/types/alerting';
+import type {
+  CloudWatchAlarmState,
+  UnifiedAlertSeverity,
+  UnifiedAlertState,
+} from '../../../common/types/alerting';
+import { CLOUDWATCH_STATE_FOR_RULE_STATUS } from './shared_constants';
 
 /**
  * Human-readable, translatable labels for the raw alert enums.
@@ -47,6 +52,9 @@ export const STATE_LABELS: Record<UnifiedAlertState, string> = {
   pending: i18n.translate('observability.alerting.stateLabel.pending', {
     defaultMessage: 'Pending',
   }),
+  insufficient_data: i18n.translate('observability.alerting.stateLabel.insufficientData', {
+    defaultMessage: 'Insufficient data',
+  }),
   acknowledged: i18n.translate('observability.alerting.stateLabel.acknowledged', {
     defaultMessage: 'Acknowledged',
   }),
@@ -58,6 +66,9 @@ export const STATE_LABELS: Record<UnifiedAlertState, string> = {
   }),
   error: i18n.translate('observability.alerting.stateLabel.error', {
     defaultMessage: 'Error',
+  }),
+  deleted: i18n.translate('observability.alerting.stateLabel.deleted', {
+    defaultMessage: 'Rule deleted',
   }),
 };
 
@@ -114,6 +125,12 @@ const MONITOR_STATE_LABELS: Record<string, string> = {
   pending: i18n.translate('observability.alerting.monitorStateLabel.pending', {
     defaultMessage: 'Pending',
   }),
+  insufficient_data: i18n.translate('observability.alerting.monitorStateLabel.insufficientData', {
+    defaultMessage: 'Insufficient data',
+  }),
+  ok: i18n.translate('observability.alerting.monitorStateLabel.ok', {
+    defaultMessage: 'OK',
+  }),
   muted: i18n.translate('observability.alerting.monitorStateLabel.muted', {
     defaultMessage: 'Muted',
   }),
@@ -139,4 +156,121 @@ const MONITOR_STATE_LABELS: Record<string, string> = {
 export function getMonitorStateLabel(value?: string | null): string {
   if (!value) return EMPTY_VALUE;
   return MONITOR_STATE_LABELS[value] ?? humanizeUnknown(value);
+}
+
+/**
+ * CloudWatch's own alarm states, worded the way the CloudWatch console shows
+ * them ("In alarm", not the API's `ALARM`), so they read like every other
+ * state in the alert and rule views.
+ */
+const CLOUDWATCH_STATE_LABELS: Record<CloudWatchAlarmState, string> = {
+  ALARM: i18n.translate('observability.alerting.cloudWatchStateLabel.alarm', {
+    defaultMessage: 'In alarm',
+  }),
+  OK: i18n.translate('observability.alerting.cloudWatchStateLabel.ok', {
+    defaultMessage: 'OK',
+  }),
+  INSUFFICIENT_DATA: i18n.translate(
+    'observability.alerting.cloudWatchStateLabel.insufficientData',
+    {
+      defaultMessage: 'Insufficient data',
+    }
+  ),
+};
+
+/** Display label for a CloudWatch alarm state. Returns {@link EMPTY_VALUE} when absent. */
+export function getCloudWatchStateLabel(state?: string | null): string {
+  if (!state) return EMPTY_VALUE;
+  return CLOUDWATCH_STATE_LABELS[state as CloudWatchAlarmState] ?? humanizeUnknown(state);
+}
+// ============================================================================
+// Native status words
+// ============================================================================
+/**
+ * One status per row, in the data source's own word, with no source prefix:
+ * CloudWatch "In alarm / OK / Insufficient data", Prometheus "Firing / Pending /
+ * Inactive", OpenSearch "Active / Acknowledged / Completed". Only the listed
+ * states are mapped; anything else (anomaly rows, OpenSearch `error` /
+ * `deleted`, a state a backend adds later) keeps its unified word.
+ */
+const PROMETHEUS_INACTIVE = i18n.translate(
+  'observability.alerting.nativeStatus.prometheus.inactive',
+  {
+    defaultMessage: 'Inactive',
+  }
+);
+const PROMETHEUS_FIRING = i18n.translate('observability.alerting.nativeStatus.prometheus.firing', {
+  defaultMessage: 'Firing',
+});
+const NATIVE_ALERT_STATE_LABELS: Record<string, Partial<Record<string, string>>> = {
+  opensearch: {
+    active: STATE_LABELS.active,
+    acknowledged: STATE_LABELS.acknowledged,
+    resolved: i18n.translate('observability.alerting.nativeStatus.opensearch.completed', {
+      defaultMessage: 'Completed',
+    }),
+  },
+  prometheus: {
+    active: PROMETHEUS_FIRING,
+    pending: STATE_LABELS.pending,
+    resolved: PROMETHEUS_INACTIVE,
+  },
+  cloudwatch: {
+    active: CLOUDWATCH_STATE_LABELS.ALARM,
+    resolved: CLOUDWATCH_STATE_LABELS.OK,
+    insufficient_data: CLOUDWATCH_STATE_LABELS.INSUFFICIENT_DATA,
+  },
+};
+/**
+ * Display word for an alert's state in its data source's own vocabulary.
+ * Falls back to {@link getStateLabel} for unmapped states and sources.
+ */
+export function getNativeAlertStateLabel(
+  datasourceType: string | undefined,
+  state?: string | null
+): string {
+  if (!state) return EMPTY_VALUE;
+  return (
+    (datasourceType && NATIVE_ALERT_STATE_LABELS[datasourceType]?.[state]) || getStateLabel(state)
+  );
+}
+const PROMETHEUS_RULE_STATUS_LABELS: Record<string, string> = {
+  active: PROMETHEUS_FIRING,
+  pending: STATE_LABELS.pending,
+  // `promRuleToUnified` maps every non-firing, non-pending rule to `muted`.
+  muted: PROMETHEUS_INACTIVE,
+};
+/**
+ * Display word for a rule's status in its data source's own vocabulary.
+ * An OpenSearch rule's `active` means "enabled", while an OpenSearch alert's
+ * "Active" means breached, so the rule reads "Enabled" (one word, one meaning).
+ * `cloudWatchState` overrides the alarm's current state (e.g. the state at the
+ * end of the selected window).
+ */
+export function getNativeRuleStatusLabel(
+  rule: {
+    datasourceType?: string;
+    status?: string | null;
+    cloudWatch?: { state?: CloudWatchAlarmState | string } | null;
+  },
+  cloudWatchState?: CloudWatchAlarmState | string | null
+): string {
+  const { datasourceType, status } = rule;
+  if (datasourceType === 'cloudwatch') {
+    const cwState =
+      cloudWatchState ||
+      rule.cloudWatch?.state ||
+      (status ? CLOUDWATCH_STATE_FOR_RULE_STATUS[status] : undefined);
+    if (cwState) return getCloudWatchStateLabel(cwState);
+  }
+  if (!status) return EMPTY_VALUE;
+  if (datasourceType === 'prometheus' && PROMETHEUS_RULE_STATUS_LABELS[status]) {
+    return PROMETHEUS_RULE_STATUS_LABELS[status];
+  }
+  if (datasourceType === 'opensearch' && status === 'active') {
+    return i18n.translate('observability.alerting.nativeRuleStatus.opensearch.enabled', {
+      defaultMessage: 'Enabled',
+    });
+  }
+  return getMonitorStateLabel(status);
 }

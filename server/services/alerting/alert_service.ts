@@ -29,7 +29,6 @@ import {
   DatasourceFetchResult,
   DatasourceFetchStatus,
   DatasourceService,
-  DatasourceWarning,
   Logger,
   OpenSearchBackend,
   PrometheusBackend,
@@ -46,6 +45,13 @@ import {
   UnifiedRuleSummary,
 } from '../../../common/types/alerting';
 import { parseDateMathMs, computeStep } from '../../../common/services/alerting';
+import {
+  CLOUDWATCH_DATASOURCE_ID,
+  isCloudWatchDatasourceId,
+} from '../../../common/services/alerting/cloudwatch_datasource_id';
+import { ALERT_MANAGER_MAX_CLOUDWATCH_PAIRS } from '../../../common/constants/alerting_settings';
+import { classifyError, toClientPayload, ErrorCode, redactForDisplay } from '../../../common/error';
+import type { ClassifiedError } from '../../../common/error';
 import { TimeoutError } from './timeout_error';
 import { extractErrorMessage, isStatusCode } from './errors';
 import {
@@ -56,6 +62,8 @@ import {
   adAnomalyToUnified,
   adDetectorToUnifiedRuleSummary,
   adForecasterToUnifiedRuleSummary,
+  cloudWatchAlarmToUnifiedAlertSummary,
+  cloudWatchAlarmToUnifiedRuleSummary,
   extractADAnomalyResultIdsFromMonitor,
   extractADDetectorIdsFromMonitor,
   isAnomalyDetectorMonitor,
@@ -65,9 +73,46 @@ import {
   promRuleToUnified,
   requireDatasource as requireDatasourceImpl,
 } from './alert_utils';
+import { describeSourceError } from './cloudwatch/cloudwatch_backend';
+import type { CloudWatchBackend } from './cloudwatch/cloudwatch_backend';
+import { CloudWatchScopeUnavailableError } from './cloudwatch/types';
+import { CloudWatchTargetsUnavailableError } from './cloudwatch_targets_unavailable_error';
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const DEFAULT_MAX_RESULTS = 5_000;
+/** The `error` for a requested CloudWatch datasource the source doesn't offer. */
+const CLOUDWATCH_UNAVAILABLE_TEXT = 'CloudWatch datasource is not available';
+
+/** The `error` for a requested CloudWatch datasource past the per-request pair bound. */
+const CLOUDWATCH_TOO_MANY_PAIRS_TEXT =
+  'Too many CloudWatch account and region combinations in one request';
+
+/** The `error` for a requested CloudWatch datasource when the targets read failed. */
+const CLOUDWATCH_TARGETS_UNAVAILABLE_TEXT = 'CloudWatch account list is not available';
+/** A requested CloudWatch datasource that isn't read, and why. */
+interface UnavailableDatasource {
+  id: string;
+  error?: string;
+  errorDetail?: ClassifiedError;
+}
+/** A failed status for a requested CloudWatch datasource that isn't read. */
+function unavailableCloudWatchResult<T>(u: UnavailableDatasource): DatasourceFetchResult<T> {
+  return {
+    datasourceId: u.id,
+    // The browser shows its own name for the datasource; it matches statuses by id.
+    datasourceName: u.id,
+    datasourceType: 'cloudwatch',
+    status: 'error',
+    data: [],
+    error: u.error ?? CLOUDWATCH_UNAVAILABLE_TEXT,
+    ...(u.errorDetail ? { errorDetail: u.errorDetail } : {}),
+    durationMs: 0,
+  };
+}
+/** A stand-in datasource for classifying a failure of a CloudWatch id that wasn't resolved. */
+function cloudWatchStub(id: string): Datasource {
+  return { id, name: id, type: 'cloudwatch', url: 'cloudwatch', enabled: true };
+}
 /**
  * Concurrency cap on per-datasource fan-outs. The unified views fan a
  * single OSD request out to up to `ALERT_MANAGER_MAX_DATASOURCES_LIMIT`
@@ -93,6 +138,64 @@ export const FANOUT_CONCURRENCY = 5;
  * of chunk[1] from even starting. Workers consume the queue independently
  * so a fast datasource doesn't wait on a slow one in the same batch.
  */
+/**
+ * Classify a per-datasource fetch failure into a client-safe `ClassifiedError`
+ * for `DatasourceWarning.errorDetail` / `DatasourceFetchResult.errorDetail`.
+ *
+ * Returns `undefined` when only the UNKNOWN fallback matched — in that case
+ * the raw `error` string already on the warning is more informative than a
+ * generic "Something went wrong", so the UI keeps its existing wording.
+ *
+ * Sensitive details are always stripped here (no operator opt-in): warnings
+ * ride the 200 list responses, which bypass the route error boundary where
+ * the expose-sensitive policy is normally applied.
+ */
+export function classifyDatasourceFailure(
+  err: unknown,
+  ds: Datasource,
+  operation: string
+): ClassifiedError | undefined {
+  const e = err as {
+    name?: unknown;
+    message?: unknown;
+    $metadata?: { httpStatusCode?: unknown };
+  } | null;
+  const classified = classifyError({
+    operation,
+    sourceType: ds.type,
+    errorName: typeof e?.name === 'string' ? e.name : undefined,
+    message: typeof e?.message === 'string' ? e.message : err == null ? undefined : String(err),
+    httpStatus:
+      typeof e?.$metadata?.httpStatusCode === 'number' ? e.$metadata.httpStatusCode : undefined,
+  });
+  if (classified.code === ErrorCode.UNKNOWN_ERROR) return undefined;
+  return toClientPayload(classified, { exposeSensitive: false });
+}
+
+/**
+ * The `error` text for a datasource's failed fetch. CloudWatch errors can carry principal
+ * identifiers and account numbers, so for that datasource type it is the classified title (or the
+ * redacted message), never the raw provider text.
+ */
+export function datasourceErrorText(
+  err: unknown,
+  ds: Datasource,
+  errorDetail?: ClassifiedError
+): string {
+  const message = extractErrorMessage(err);
+  if (ds.type !== 'cloudwatch') return message;
+  return errorDetail?.title ?? redactForDisplay(message);
+}
+
+/** What a failed datasource fetch may log: CloudWatch failures by name and status only. */
+function datasourceErrorForLog(err: unknown, ds: Datasource): string {
+  return ds.type === 'cloudwatch' ? describeSourceError(err) : extractErrorMessage(err);
+}
+
+/** The CloudWatch backend for a request: an instance, or resolved lazily on first use. */
+export type CloudWatchBackendProvider =
+  CloudWatchBackend | (() => Promise<CloudWatchBackend | undefined>);
+
 export async function runWithConcurrencyLimit<T>(
   tasks: Array<() => Promise<T>>,
   concurrency: number = FANOUT_CONCURRENCY
@@ -299,6 +402,8 @@ function resolveRangeMsFromOptions(options?: {
 export class MultiBackendAlertService {
   private osBackend?: OpenSearchBackend;
   private promBackend?: PrometheusBackend;
+  private cwBackendProvider?: CloudWatchBackendProvider;
+  private cwBackendPromise?: Promise<CloudWatchBackend | undefined>;
 
   constructor(
     private readonly datasourceService: DatasourceService,
@@ -321,6 +426,27 @@ export class MultiBackendAlertService {
     this.promBackend = backend;
     // `debug` (not `info`): see registerOpenSearch.
     this.logger.debug('Registered Prometheus alerting backend');
+  }
+
+  /**
+   * The CloudWatch backend, resolved once per service on first use, so requests that never touch
+   * the CloudWatch datasource never build one.
+   */
+  getCloudWatchBackend(): Promise<CloudWatchBackend | undefined> {
+    if (!this.cwBackendProvider) return Promise.resolve(undefined);
+    if (!this.cwBackendPromise) {
+      const provider = this.cwBackendProvider;
+      this.cwBackendPromise =
+        typeof provider === 'function' ? provider() : Promise.resolve(provider);
+    }
+    return this.cwBackendPromise;
+  }
+
+  registerCloudWatch(provider: CloudWatchBackendProvider): void {
+    this.cwBackendProvider = provider;
+    this.cwBackendPromise = undefined;
+    // `debug` (not `info`): see registerOpenSearch.
+    this.logger.debug('Registered CloudWatch alerting backend');
   }
 
   // =========================================================================
@@ -431,7 +557,7 @@ export class MultiBackendAlertService {
     ctx?: RequestHandlerContext,
     sourceRequest?: OpenSearchDashboardsRequest
   ): Promise<ProgressiveResponse<UnifiedAlertSummary>> {
-    const datasources = await this.resolveDatasources(options?.dsIds);
+    const { datasources, unavailable } = await this.resolveDatasources(options?.dsIds);
     const timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const maxResults = options?.maxResults ?? DEFAULT_MAX_RESULTS;
     const fetchedAt = new Date().toISOString();
@@ -445,7 +571,13 @@ export class MultiBackendAlertService {
     const isResolver = typeof clientOrResolver === 'function';
     const dsResults = await runWithConcurrencyLimit(
       datasources.map((ds) => async () => {
-        const client = isResolver ? await clientOrResolver(ds.id) : clientOrResolver;
+        // The virtual CloudWatch datasource goes through its own source, not an OpenSearch client.
+        const client =
+          ds.type === 'cloudwatch'
+            ? undefined
+            : isResolver
+              ? await clientOrResolver(ds.id)
+              : clientOrResolver;
         return this.fetchAlertsFromDatasource(
           client,
           ds,
@@ -473,17 +605,27 @@ export class MultiBackendAlertService {
           datasourceType: datasources[i].type,
           status: 'error',
           data: [],
-          error: extractErrorMessage(settled.reason),
+          errorDetail: classifyDatasourceFailure(
+            settled.reason,
+            datasources[i],
+            'unified.alerts.fetch'
+          ),
           durationMs: timeoutMs,
         };
+        errResult.error = datasourceErrorText(
+          settled.reason,
+          datasources[i],
+          errResult.errorDetail
+        );
         statusList.push(errResult);
       }
     }
+    for (const u of unavailable) statusList.push(unavailableCloudWatchResult(u));
 
     return {
       results: allResults.slice(0, maxResults),
       datasourceStatus: statusList,
-      totalDatasources: datasources.length,
+      totalDatasources: datasources.length + unavailable.length,
       completedDatasources: statusList.filter((s) => s.status === 'success').length,
       fetchedAt,
     };
@@ -493,7 +635,7 @@ export class MultiBackendAlertService {
     clientOrResolver: AlertingOSClient | ((dsId: string) => Promise<AlertingOSClient>),
     options?: UnifiedFetchOptions
   ): Promise<ProgressiveResponse<UnifiedRuleSummary>> {
-    const datasources = await this.resolveDatasources(options?.dsIds);
+    const { datasources, unavailable } = await this.resolveDatasources(options?.dsIds);
     const timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const maxResults = options?.maxResults ?? DEFAULT_MAX_RESULTS;
     const fetchedAt = new Date().toISOString();
@@ -501,7 +643,13 @@ export class MultiBackendAlertService {
     const isResolver = typeof clientOrResolver === 'function';
     const dsResults = await runWithConcurrencyLimit(
       datasources.map((ds) => async () => {
-        const client = isResolver ? await clientOrResolver(ds.id) : clientOrResolver;
+        // The virtual CloudWatch datasource goes through its own source, not an OpenSearch client.
+        const client =
+          ds.type === 'cloudwatch'
+            ? undefined
+            : isResolver
+              ? await clientOrResolver(ds.id)
+              : clientOrResolver;
         return this.fetchRulesFromDatasource(client, ds, timeoutMs, options?.onProgress);
       })
     );
@@ -521,17 +669,27 @@ export class MultiBackendAlertService {
           datasourceType: datasources[i].type,
           status: 'error',
           data: [],
-          error: extractErrorMessage(settled.reason),
+          errorDetail: classifyDatasourceFailure(
+            settled.reason,
+            datasources[i],
+            'unified.rules.fetch'
+          ),
           durationMs: timeoutMs,
         };
+        errResult.error = datasourceErrorText(
+          settled.reason,
+          datasources[i],
+          errResult.errorDetail
+        );
         statusList.push(errResult);
       }
     }
+    for (const u of unavailable) statusList.push(unavailableCloudWatchResult(u));
 
     return {
       results: allResults.slice(0, maxResults),
       datasourceStatus: statusList,
-      totalDatasources: datasources.length,
+      totalDatasources: datasources.length + unavailable.length,
       completedDatasources: statusList.filter((s) => s.status === 'success').length,
       fetchedAt,
     };
@@ -595,7 +753,7 @@ export class MultiBackendAlertService {
   // =========================================================================
 
   private async fetchAlertsFromDatasource(
-    client: AlertingOSClient,
+    client: AlertingOSClient | undefined,
     ds: Datasource,
     timeoutMs: number,
     range: ResolvedRange | undefined,
@@ -608,7 +766,11 @@ export class MultiBackendAlertService {
       status: DatasourceFetchStatus,
       data: UnifiedAlertSummary[],
       error?: string,
-      extra?: { truncated?: boolean; fallback?: DatasourceFetchFallback }
+      extra?: {
+        truncated?: boolean;
+        fallback?: DatasourceFetchFallback;
+        errorDetail?: ClassifiedError;
+      }
     ): DatasourceFetchResult<UnifiedAlertSummary> => ({
       datasourceId: ds.id,
       datasourceName: ds.name,
@@ -619,6 +781,7 @@ export class MultiBackendAlertService {
       durationMs: Date.now() - start,
       ...(extra?.truncated !== undefined ? { truncated: extra.truncated } : {}),
       ...(extra?.fallback !== undefined ? { fallback: extra.fallback } : {}),
+      ...(extra?.errorDetail !== undefined ? { errorDetail: extra.errorDetail } : {}),
     });
 
     try {
@@ -635,15 +798,23 @@ export class MultiBackendAlertService {
       return result;
     } catch (err) {
       const isTimeout = err instanceof TimeoutError;
-      const result = makeResult(isTimeout ? 'timeout' : 'error', [], extractErrorMessage(err));
-      this.logger.error(`Failed to fetch alerts from ${ds.name}: ${extractErrorMessage(err)}`);
+      const errorDetail = classifyDatasourceFailure(err, ds, 'unified.alerts.fetch');
+      const result = makeResult(
+        isTimeout ? 'timeout' : 'error',
+        [],
+        datasourceErrorText(err, ds, errorDetail),
+        { errorDetail }
+      );
+      this.logger.error(
+        `Failed to fetch alerts from ${ds.name}: ${datasourceErrorForLog(err, ds)}`
+      );
       if (onProgress) onProgress(result);
       return result;
     }
   }
 
   private async fetchRulesFromDatasource(
-    client: AlertingOSClient,
+    client: AlertingOSClient | undefined,
     ds: Datasource,
     timeoutMs: number,
     onProgress?: (result: DatasourceFetchResult<UnifiedRuleSummary>) => void
@@ -652,7 +823,9 @@ export class MultiBackendAlertService {
     const makeResult = (
       status: DatasourceFetchStatus,
       data: UnifiedRuleSummary[],
-      error?: string
+      error?: string,
+      errorDetail?: ClassifiedError,
+      truncated?: boolean
     ): DatasourceFetchResult<UnifiedRuleSummary> => ({
       datasourceId: ds.id,
       datasourceName: ds.name,
@@ -661,21 +834,28 @@ export class MultiBackendAlertService {
       data,
       error,
       durationMs: Date.now() - start,
+      ...(errorDetail !== undefined ? { errorDetail } : {}),
+      ...(truncated ? { truncated } : {}),
     });
-
     try {
-      const data = await this.withTimeout(
+      const { rules, truncated } = await this.withTimeout(
         this.fetchRulesRaw(client, ds),
         timeoutMs,
         `Datasource ${ds.name} timed out after ${timeoutMs}ms`
       );
-      const result = makeResult('success', data);
+      const result = makeResult('success', rules, undefined, undefined, truncated);
       if (onProgress) onProgress(result);
       return result;
     } catch (err) {
       const isTimeout = err instanceof TimeoutError;
-      const result = makeResult(isTimeout ? 'timeout' : 'error', [], extractErrorMessage(err));
-      this.logger.error(`Failed to fetch rules from ${ds.name}: ${extractErrorMessage(err)}`);
+      const errorDetail = classifyDatasourceFailure(err, ds, 'unified.rules.fetch');
+      const result = makeResult(
+        isTimeout ? 'timeout' : 'error',
+        [],
+        datasourceErrorText(err, ds, errorDetail),
+        errorDetail
+      );
+      this.logger.error(`Failed to fetch rules from ${ds.name}: ${datasourceErrorForLog(err, ds)}`);
       if (onProgress) onProgress(result);
       return result;
     }
@@ -700,12 +880,27 @@ export class MultiBackendAlertService {
    *                            (current-active only).
    */
   private async fetchAlertsRaw(
-    client: AlertingOSClient,
+    maybeClient: AlertingOSClient | undefined,
     ds: Datasource,
     range?: ResolvedRange,
     ctx?: RequestHandlerContext,
     sourceRequest?: OpenSearchDashboardsRequest
   ): Promise<FetchAlertsRawResult> {
+    if (ds.type === 'cloudwatch') {
+      // CloudWatch alarms surface in the Alerts tab only when currently in
+      // ALARM. The range is intentionally ignored: CloudWatch alarm listing is
+      // point-in-time (DescribeAlarms has no historical-firing query), so we
+      // return what is breaching now rather than reconstructing episodes.
+      const cwBackend = await this.getCloudWatchBackend();
+      if (!cwBackend) return { alerts: [] };
+      const { alarms, truncated } = await cwBackend.describeAlarmingAlarms(ds);
+      return {
+        alerts: alarms.map((a) => cloudWatchAlarmToUnifiedAlertSummary(a, ds.id)),
+        ...(truncated ? { truncated } : {}),
+      };
+    }
+    if (!maybeClient) throw new Error(`No OpenSearch client for datasource ${ds.name}`);
+    const client = maybeClient;
     if (ds.type === 'opensearch' && this.osBackend) {
       const partialErrors: string[] = [];
       const [alertSettled, anomalySettled, detectorSettled, monitorSettled] =
@@ -1025,9 +1220,20 @@ export class MultiBackendAlertService {
   }
 
   private async fetchRulesRaw(
-    client: AlertingOSClient,
+    maybeClient: AlertingOSClient | undefined,
     ds: Datasource
-  ): Promise<UnifiedRuleSummary[]> {
+  ): Promise<{ rules: UnifiedRuleSummary[]; truncated?: boolean }> {
+    if (ds.type === 'cloudwatch') {
+      const cwBackend = await this.getCloudWatchBackend();
+      if (!cwBackend) return { rules: [] };
+      const { alarms, truncated } = await cwBackend.describeAlarms(ds);
+      return {
+        rules: alarms.map((a) => cloudWatchAlarmToUnifiedRuleSummary(a, ds.id)),
+        truncated,
+      };
+    }
+    if (!maybeClient) throw new Error(`No OpenSearch client for datasource ${ds.name}`);
+    const client = maybeClient;
     const results: UnifiedRuleSummary[] = [];
     if (ds.type === 'opensearch' && this.osBackend) {
       const monitors = await this.osBackend.getMonitors(client);
@@ -1054,7 +1260,7 @@ export class MultiBackendAlertService {
         }
       }
     }
-    return results;
+    return { rules: results };
   }
 
   private async fetchADDetectors(client: AlertingOSClient): Promise<ADDetector[]> {
@@ -1190,19 +1396,101 @@ export class MultiBackendAlertService {
   // Helpers
   // =========================================================================
 
-  private async resolveDatasources(dsIds?: string[]): Promise<Datasource[]> {
-    const all = await this.datasourceService.list();
+  /**
+   * The datasources to fan out to. A requested CloudWatch id the listing doesn't include (another
+   * region or account scope) is looked up on its own; one that doesn't resolve is `unavailable`,
+   * so the caller reports it. An unlisted `cloudwatch` is handled the same way only when other
+   * CloudWatch datasources are listed. Other unknown ids are dropped. With no `dsIds`, every
+   * listed datasource is requested.
+   *
+   * The CloudWatch targets are read only when a requested id is a CloudWatch id, or when no
+   * `dsIds` are given; OpenSearch- or Prometheus-only requests don't wait on them.
+   *
+   * At most `ALERT_MANAGER_MAX_CLOUDWATCH_PAIRS` CloudWatch datasources (listed or looked up) are
+   * read per request; any further CloudWatch id is `unavailable` with a fixed error. The
+   * max-datasources setting counts a CloudWatch account once, so this bounds the AWS calls.
+   * Every CloudWatch-shaped id tried counts, including ones that don't resolve, except one that
+   * turns out to name a saved object: it costs no AWS call. Once the bound is reached, further
+   * CloudWatch-shaped ids are not looked up at all.
+   */
+  private async resolveDatasources(
+    dsIds?: string[]
+  ): Promise<{ datasources: Datasource[]; unavailable: UnavailableDatasource[] }> {
+    const requested = dsIds && dsIds.length > 0 ? dsIds : undefined;
+    const includeCloudWatch = !requested || requested.some((id) => isCloudWatchDatasourceId(id));
+    const all = await this.datasourceService.list({ includeCloudWatch });
     const enabled = all.filter((ds) => ds.enabled);
-    if (!dsIds || dsIds.length === 0) return enabled;
-
-    const resolved: Datasource[] = [];
-    for (const id of dsIds) {
-      const match = enabled.filter((ds) => ds.id === id);
-      if (match.length > 0) resolved.push(match[0]);
+    const ids = requested ?? enabled.map((ds) => ds.id);
+    const datasources: Datasource[] = [];
+    const unavailable: UnavailableDatasource[] = [];
+    let cloudWatchPairs = 0;
+    for (const id of Array.from(new Set(ids))) {
+      const match = enabled.find((ds) => ds.id === id);
+      if (match && match.type !== 'cloudwatch') {
+        datasources.push(match);
+        continue;
+      }
+      if (!match && !isCloudWatchDatasourceId(id)) continue;
+      // With CloudWatch off (no CloudWatch entry listed), an unlisted `cloudwatch` is dropped as
+      // before; with per-scope entries listed, it is looked up and reported like the others.
+      if (
+        !match &&
+        id === CLOUDWATCH_DATASOURCE_ID &&
+        !enabled.some((ds) => ds.type === 'cloudwatch')
+      ) {
+        continue;
+      }
+      if (cloudWatchPairs >= ALERT_MANAGER_MAX_CLOUDWATCH_PAIRS) {
+        this.logger.debug(`CloudWatch datasource past the per-request bound: ${id}`);
+        unavailable.push({ id, error: CLOUDWATCH_TOO_MANY_PAIRS_TEXT });
+        continue;
+      }
+      let ds: Datasource | null;
+      try {
+        ds = match ?? (await this.datasourceService.get(id));
+      } catch (err) {
+        if (err instanceof CloudWatchTargetsUnavailableError) {
+          cloudWatchPairs++;
+          this.logger.debug(`CloudWatch account list not available for: ${id}`);
+          unavailable.push({
+            id,
+            error: CLOUDWATCH_TARGETS_UNAVAILABLE_TEXT,
+            errorDetail: classifyDatasourceFailure(
+              err.targetsError,
+              cloudWatchStub(id),
+              'unified.datasources.resolve'
+            ),
+          });
+          continue;
+        }
+        ds = null;
+      }
+      if (ds && ds.enabled && ds.type !== 'cloudwatch') {
+        // An id shaped like a CloudWatch id that names a saved object (e.g. a data connection).
+        // It isn't a CloudWatch pair, so it doesn't count toward the bound.
+        const found = ds;
+        if (!datasources.some((d) => d.id === found.id)) datasources.push(found);
+        continue;
+      }
+      // Every other CloudWatch id tried counts, resolved or not: the check above runs before the
+      // lookup, so CloudWatch reads and lookups of unlisted ids stay bounded.
+      cloudWatchPairs++;
+      if (ds && ds.enabled) {
+        datasources.push(ds);
+      } else {
+        this.logger.debug(`CloudWatch datasource not available: ${id}`);
+        unavailable.push({
+          id,
+          errorDetail: classifyDatasourceFailure(
+            new CloudWatchScopeUnavailableError(),
+            cloudWatchStub(id),
+            'unified.datasources.resolve'
+          ),
+        });
+      }
     }
-    return resolved;
+    return { datasources, unavailable };
   }
-
   private withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       let settled = false;

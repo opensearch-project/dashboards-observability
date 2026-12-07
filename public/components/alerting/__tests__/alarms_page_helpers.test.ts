@@ -4,6 +4,8 @@
  */
 
 import {
+  cloudWatchRegionIssues,
+  countCloudWatchItemsByRegion,
   ALERT_MANAGER_END_TIME_KEY,
   ALERT_MANAGER_START_TIME_KEY,
   DEFAULT_END_TIME,
@@ -18,8 +20,11 @@ import {
   persistSelection,
   persistTimeRange,
   resolveDatasourceTokens,
+  hasPersistedTimeRange,
+  rangeCoveringActiveAlerts,
 } from '../alarms_page_helpers';
-import type { Datasource } from '../../../../common/types/alerting';
+import type { CloudWatchTargets, Datasource } from '../../../../common/types/alerting';
+import { cloudWatchDatasourcesFor } from '../../../../common/services/alerting/cloudwatch_datasource_id';
 import type { MonitorFormState } from '../create_monitor';
 
 describe('alarms_page_helpers', () => {
@@ -110,6 +115,23 @@ describe('alarms_page_helpers', () => {
       expect(resolveDatasourceTokens(['ds-1', 5, null] as unknown as string[], ds)).toEqual([
         'ds-1',
       ]);
+    });
+
+    it('resolves a persisted `CloudWatch` selection to the per-scope rows default datasource', () => {
+      const targets: CloudWatchTargets = {
+        regions: [
+          { id: 'us-east-1', name: 'us-east-1' },
+          { id: 'eu-west-1', name: 'eu-west-1' },
+        ],
+        defaultRegion: 'us-east-1',
+        scopes: [
+          { label: 'My account', relation: 'own' },
+          { id: 'scope-b', label: 'Shared', relation: 'other' },
+        ],
+      };
+      const rows = cloudWatchDatasourcesFor(targets, ['us-east-1', 'eu-west-1']);
+      expect(rows.find((d) => d.id === 'cloudwatch')?.name).not.toBe('CloudWatch');
+      expect(resolveDatasourceTokens(['CloudWatch'], [...ds, ...rows])).toEqual(['cloudwatch']);
     });
   });
 
@@ -268,5 +290,120 @@ describe('alarms_page_helpers', () => {
     it('returns null for empty input', () => {
       expect(extractPplValidationError('')).toBeNull();
     });
+  });
+});
+
+describe('countCloudWatchItemsByRegion', () => {
+  const targets: CloudWatchTargets = {
+    regions: [
+      { id: 'us-east-1', name: 'us-east-1' },
+      { id: 'eu-west-1', name: 'eu-west-1' },
+    ],
+    defaultRegion: 'us-east-1',
+    scopes: [
+      { label: 'CloudWatch', relation: 'own' },
+      { id: 'b', label: 'Shared', relation: 'other' },
+    ],
+  };
+  it('counts CloudWatch items per region and leaves other items out', () => {
+    const datasources: Datasource[] = [
+      { id: 'os-1', name: 'Local', type: 'opensearch', url: '', enabled: true },
+      { id: 'cloudwatch', name: 'CloudWatch', type: 'cloudwatch', url: '', enabled: true },
+      ...cloudWatchDatasourcesFor(targets, ['us-east-1', 'eu-west-1']).filter(
+        (d) => d.id !== 'cloudwatch'
+      ),
+    ];
+    const items = ['os-1', 'cloudwatch', 'cloudwatch_eu-west-1', 'cloudwatch_eu-west-1_b'].map(
+      (datasourceId) => ({ datasourceId })
+    );
+    expect(countCloudWatchItemsByRegion(items, datasources, targets)).toEqual({
+      'us-east-1': 1,
+      'eu-west-1': 2,
+    });
+  });
+});
+describe('cloudWatchRegionIssues', () => {
+  const targets: CloudWatchTargets = {
+    regions: [
+      { id: 'us-east-1', name: 'us-east-1' },
+      { id: 'eu-west-1', name: 'eu-west-1' },
+      { id: 'ap-south-1', name: 'ap-south-1' },
+    ],
+    defaultRegion: 'us-east-1',
+    scopes: [
+      { label: 'CloudWatch', relation: 'own' },
+      { id: 'b', label: 'Shared', relation: 'other' },
+    ],
+  };
+  const datasources = cloudWatchDatasourcesFor(targets, ['us-east-1', 'eu-west-1', 'ap-south-1']);
+  const selected = datasources.map((d) => d.id);
+  const byRegion = (region: string) =>
+    datasources.filter((d) => (d.region ?? targets.defaultRegion) === region).map((d) => d.id);
+  const text = (i: { error: string }) => i.error;
+  it('marks a region failed only when every selected account in it failed', () => {
+    const [euOwn, euShared] = byRegion('eu-west-1');
+    const issues = [
+      { datasourceId: euOwn, error: 'timeout' },
+      { datasourceId: euShared, error: 'timeout' },
+      // One account of us-east-1 answered: the region was read.
+      { datasourceId: byRegion('us-east-1')[1], error: 'refused' },
+    ];
+    expect(cloudWatchRegionIssues(selected, datasources, targets, issues, text)).toEqual({
+      errors: { 'eu-west-1': 'timeout' },
+      unread: ['eu-west-1'],
+    });
+  });
+  it('keeps a region the caller may not read quiet, but without a count', () => {
+    const issues = byRegion('ap-south-1').map((datasourceId) => ({
+      datasourceId,
+      error: 'denied',
+      errorDetail: { category: 'PERMISSION_DENIED' },
+    }));
+    expect(cloudWatchRegionIssues(selected, datasources, targets, issues, text)).toEqual({
+      errors: {},
+      unread: ['ap-south-1'],
+    });
+  });
+  it('ignores issues of datasources that are not selected', () => {
+    const issues = byRegion('eu-west-1').map((datasourceId) => ({ datasourceId, error: 'x' }));
+    expect(
+      cloudWatchRegionIssues(byRegion('us-east-1'), datasources, targets, issues, text)
+    ).toEqual({ errors: {}, unread: [] });
+  });
+});
+describe('rangeCoveringActiveAlerts', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const now = Date.UTC(2026, 9, 22, 12);
+  const at = (msAgo: number) => new Date(now - msAgo).toISOString();
+
+  it('widens to cover the oldest active alert, with a day of padding', () => {
+    expect(
+      rangeCoveringActiveAlerts(
+        [
+          { state: 'active', startTime: at(63 * DAY + 7 * 60 * 60 * 1000) },
+          { state: 'active', startTime: at(2 * DAY) },
+        ],
+        now
+      )
+    ).toBe('now-65d');
+  });
+
+  it('keeps the default when active alerts are recent, and ignores inactive ones', () => {
+    expect(rangeCoveringActiveAlerts([{ state: 'active', startTime: at(DAY / 2) }], now)).toBe(
+      undefined
+    );
+    expect(
+      rangeCoveringActiveAlerts([{ state: 'resolved', startTime: at(90 * DAY) }], now)
+    ).toBeUndefined();
+    expect(rangeCoveringActiveAlerts([{ state: 'active', startTime: 'bad' }], now)).toBeUndefined();
+  });
+});
+
+describe('hasPersistedTimeRange', () => {
+  beforeEach(() => window.sessionStorage.clear());
+  it('is true only once a range is persisted', () => {
+    expect(hasPersistedTimeRange()).toBe(false);
+    persistTimeRange('now-7d', 'now');
+    expect(hasPersistedTimeRange()).toBe(true);
   });
 });

@@ -34,11 +34,13 @@ import {
   EuiConfirmModal,
   EuiLink,
   EuiLoadingContent,
+  EuiTextColor,
 } from '@elastic/eui';
 import { i18n } from '@osd/i18n';
 import { FormattedMessage } from '@osd/i18n/react';
 import {
   AlertHistoryEntry,
+  Datasource,
   OSMonitor,
   OSMonitorInput,
   UnifiedRuleSummary,
@@ -46,19 +48,37 @@ import {
 import { DeleteModal } from '../common/helpers/delete_modal';
 import { useMonitorDetail } from './hooks/use_monitor_detail';
 import { ConditionPreviewGraph } from './monitor_detail/condition_preview_graph';
+import { RuleNotifications } from './monitor_detail/rule_notifications';
 import { humanizeCondition } from './monitor_detail/humanize_condition';
 import { normalizeDuration } from './utils/duration';
 import { observabilityAlertingID } from '../../../common/constants/shared';
+import { navigateToSloDetail } from './slo_navigation';
 import { coreRefs } from '../../framework/core_refs';
 import { isPending } from './monitors_table/pending_rules';
 
-import { SEVERITY_COLORS, STATE_COLORS, STATUS_COLORS, HEALTH_COLORS } from './shared_constants';
+import {
+  getNativeAlertStateColor,
+  HEALTH_COLORS,
+  getRuleStatusColor,
+  isBreachStatus,
+} from './shared_constants';
+import {
+  getMonitorStateLabel,
+  getNativeAlertStateLabel,
+  getNativeRuleStatusLabel,
+} from './enum_labels';
+import { NativeStatus } from './native_status';
+import { SeverityTag } from './severity_tag';
+import { DatasourceTag } from './datasource_tag';
+import { stateHistoryUnavailableMessage } from './alarm_time_window';
 
 // Cap for the alert-history table in the flyout. `EuiBasicTable` doesn't
 // paginate by default; without this cap a monitor that has accumulated
 // thousands of historical alerts would render every row, freezing the
 // flyout. The Alerts tab is the right place to drill into the full history.
 const MAX_ALERT_HISTORY_ROWS = 50;
+/** A recent-alert message longer than this may scroll in its capped box, so it takes focus. */
+const HISTORY_MESSAGE_SCROLL_CHARS = 300;
 
 // Classic alerting app that hosts the full monitor editor. Its `monitors`
 // browser app mounts the `/monitors` hash route, so a deep link of the form
@@ -90,6 +110,8 @@ export interface MonitorDetailFlyoutProps {
    * explanatory tooltip until their edit path is implemented.
    */
   onToggleEnabled?: (monitor: UnifiedRuleSummary) => Promise<void> | void;
+  /** The rule's data source, when it is listed: the header's Data source tag names it. */
+  datasource?: Datasource;
 }
 
 /**
@@ -125,7 +147,15 @@ export const MonitorDetailFlyout: React.FC<MonitorDetailFlyoutProps> = ({
   onClone,
   onEdit,
   onToggleEnabled,
+  datasource,
 }) => {
+  const sloId = monitor.labels?.slo_id;
+  // The SLO detail page lives in the SLO app; the alert flyout's SLO link uses the same helper.
+  const openSlo = () => {
+    if (!sloId) return;
+    onClose();
+    navigateToSloDetail(sloId);
+  };
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showEditRedirectConfirm, setShowEditRedirectConfirm] = useState(false);
   const [isTogglingEnabled, setIsTogglingEnabled] = useState(false);
@@ -166,6 +196,21 @@ export const MonitorDetailFlyout: React.FC<MonitorDetailFlyoutProps> = ({
   const alertHistory = detail?.alertHistory ?? [];
   const conditionPreviewData = detail?.conditionPreviewData ?? [];
   const description = detail?.description ?? '';
+  // An OpenSearch rule's notifications: every trigger's actions from the detail, or the first
+  // action's template (`annotations.summary`) until the detail loads. They are shown in their
+  // own Notifications section, so the description paragraph is skipped when it is one of
+  // those templates (compared trimmed).
+  const isOpenSearchRule = monitor.datasourceType === 'opensearch';
+  const notifications = (isOpenSearchRule && detail?.notifications) || [];
+  const notificationMessage = isOpenSearchRule
+    ? (detail?.annotations?.summary ?? monitor.annotations?.summary ?? '')
+    : '';
+  const notificationTemplates = new Set(
+    [notificationMessage, ...notifications.map((n) => n.messageTemplate)]
+      .map((t) => t.trim())
+      .filter(Boolean)
+  );
+  const showDescription = !!description && !notificationTemplates.has(description.trim());
   const evaluationInterval = detail?.evaluationInterval ?? monitor.evaluationInterval ?? '—';
   const pendingPeriod = detail?.pendingPeriod ?? monitor.pendingPeriod ?? '—';
 
@@ -303,10 +348,14 @@ export const MonitorDetailFlyout: React.FC<MonitorDetailFlyoutProps> = ({
     },
     {
       field: 'state',
-      name: i18n.translate('observability.alerting.monitorDetailFlyout.history.state', {
-        defaultMessage: 'State',
+      name: i18n.translate('observability.alerting.monitorDetailFlyout.history.status', {
+        defaultMessage: 'Status',
       }),
-      render: (s: string) => <EuiHealth color={STATE_COLORS[s] || 'subdued'}>{s}</EuiHealth>,
+      render: (s: string) => (
+        <EuiHealth color={getNativeAlertStateColor(monitor.datasourceType, s)}>
+          {getNativeAlertStateLabel(monitor.datasourceType, s)}
+        </EuiHealth>
+      ),
     },
     {
       field: 'value',
@@ -320,7 +369,19 @@ export const MonitorDetailFlyout: React.FC<MonitorDetailFlyoutProps> = ({
       name: i18n.translate('observability.alerting.monitorDetailFlyout.history.message', {
         defaultMessage: 'Message',
       }),
-      truncateText: true,
+      // Error messages are long and can run without spaces (e.g. "Failed fetching inputs:
+      // OpenSearchStatusException[…]"): wrap anywhere so all of it is readable, in a box capped
+      // at about five lines that scrolls (`.altHistoryMessage`), so each row stays short. A
+      // message long enough to scroll is focusable, so it can be scrolled from the keyboard.
+      render: (message: string) => (
+        <span
+          data-test-subj="monitorDetailAlertHistoryMessage"
+          className="altHistoryMessage"
+          tabIndex={message && message.length > HISTORY_MESSAGE_SCROLL_CHARS ? 0 : undefined}
+        >
+          {message}
+        </span>
+      ),
     },
   ];
 
@@ -328,26 +389,47 @@ export const MonitorDetailFlyout: React.FC<MonitorDetailFlyoutProps> = ({
     <>
       <EuiFlyout onClose={onClose} size="m" ownFocus aria-labelledby="monitorDetailTitle">
         <EuiFlyoutHeader hasBorder>
-          <EuiFlexGroup alignItems="center" justifyContent="spaceBetween" responsive={false}>
-            <EuiFlexItem>
-              <EuiTitle size="m">
-                <h2 id="monitorDetailTitle">{monitor.name}</h2>
-              </EuiTitle>
+          {/* The same layout as the alert flyout: the title on its own row, wrapping anywhere
+              (rule names can be long with no spaces, e.g. generated SLO rule names), then one
+              wrapping row with Status, Severity, Data source and Health. */}
+          <EuiTitle size="m">
+            <h2 id="monitorDetailTitle" style={{ overflowWrap: 'anywhere' }}>
+              {monitor.name}
+            </h2>
+          </EuiTitle>
+          <EuiSpacer size="s" />
+          <EuiFlexGroup
+            gutterSize="m"
+            alignItems="flexStart"
+            responsive={false}
+            wrap
+            data-test-subj="monitorDetailHeaderRow"
+          >
+            {/* Status in the data source's own word (a breach is the red dot), severity
+                and the data source, in the table's order and style. Health stays (spec R3). */}
+            <EuiFlexItem grow={false}>
+              <NativeStatus
+                label={getNativeRuleStatusLabel(monitor)}
+                color={getRuleStatusColor(monitor.status, monitor.datasourceType)}
+                breached={isBreachStatus('rule', monitor.datasourceType, monitor.status)}
+                data-test-subj="monitorDetailStatus"
+              />
             </EuiFlexItem>
             <EuiFlexItem grow={false}>
-              <EuiFlexGroup gutterSize="xs" responsive={false}>
-                <EuiFlexItem grow={false}>
-                  <EuiBadge color={STATUS_COLORS[monitor.status]}>{monitor.status}</EuiBadge>
-                </EuiFlexItem>
-                <EuiFlexItem grow={false}>
-                  <EuiBadge color={SEVERITY_COLORS[monitor.severity]}>{monitor.severity}</EuiBadge>
-                </EuiFlexItem>
-                <EuiFlexItem grow={false}>
-                  <EuiHealth color={HEALTH_COLORS[monitor.healthStatus]}>
-                    {monitor.healthStatus}
-                  </EuiHealth>
-                </EuiFlexItem>
-              </EuiFlexGroup>
+              <SeverityTag severity={monitor.severity} data-test-subj="monitorDetailSeverity" />
+            </EuiFlexItem>
+            <EuiFlexItem grow={false} style={{ minWidth: 0 }}>
+              <DatasourceTag
+                ds={datasource}
+                cloudWatch={monitor.cloudWatch}
+                datasourceType={monitor.datasourceType}
+                data-test-subj="monitorDetailDatasource"
+              />
+            </EuiFlexItem>
+            <EuiFlexItem grow={false}>
+              <EuiHealth color={HEALTH_COLORS[monitor.healthStatus]}>
+                {getMonitorStateLabel(monitor.healthStatus)}
+              </EuiHealth>
             </EuiFlexItem>
           </EuiFlexGroup>
           <EuiSpacer size="s" />
@@ -486,10 +568,36 @@ export const MonitorDetailFlyout: React.FC<MonitorDetailFlyoutProps> = ({
                 </>
               )}
               {/* Description */}
-              <EuiText size="s">
-                <p>{description}</p>
-              </EuiText>
-              <EuiSpacer size="m" />
+              {showDescription && (
+                <>
+                  <EuiText size="s">
+                    <p>{description}</p>
+                  </EuiText>
+                  <EuiSpacer size="m" />
+                </>
+              )}
+              {/* The SLO this burn-rate rule belongs to, linked to the SLO detail page. */}
+              {sloId && (
+                <>
+                  <EuiDescriptionList
+                    type="column"
+                    compressed
+                    listItems={[
+                      {
+                        title: i18n.translate('observability.alerting.monitorDetailFlyout.slo', {
+                          defaultMessage: 'SLO',
+                        }),
+                        description: (
+                          <EuiLink onClick={openSlo} data-test-subj="monitorDetailSloLink">
+                            {monitor.labels?.slo_name ?? sloId}
+                          </EuiLink>
+                        ),
+                      },
+                    ]}
+                  />
+                  <EuiSpacer size="m" />
+                </>
+              )}
 
               {/* Query Definition — type-aware rendering */}
               <EuiAccordion
@@ -812,6 +920,19 @@ export const MonitorDetailFlyout: React.FC<MonitorDetailFlyoutProps> = ({
 
               <EuiSpacer size="m" />
 
+              {/* Notifications: an OpenSearch rule's actions, per trigger */}
+              {(notifications.length > 0 || notificationMessage) && (
+                <>
+                  <RuleNotifications
+                    ruleId={monitor.id}
+                    datasourceId={monitor.datasourceId}
+                    notifications={notifications}
+                    fallbackTemplate={notificationMessage}
+                  />
+                  <EuiSpacer size="m" />
+                </>
+              )}
+
               {/* Labels */}
               <EuiAccordion
                 id={`labels-${monitor.id}`}
@@ -998,6 +1119,21 @@ export const MonitorDetailFlyout: React.FC<MonitorDetailFlyoutProps> = ({
 
               <EuiSpacer size="m" />
 
+              {/* State history: OpenSearch and Prometheus rules don't report it, so say so
+                  rather than show an empty panel (CloudWatch alarms have their own flyout). */}
+              <EuiText size="s" data-test-subj="monitorDetailStateHistoryUnavailable">
+                <strong>
+                  {i18n.translate('observability.alerting.monitorDetailFlyout.stateHistory', {
+                    defaultMessage: 'State history',
+                  })}
+                </strong>{' '}
+                <EuiTextColor color="subdued">
+                  {stateHistoryUnavailableMessage(monitor.datasourceType)}
+                </EuiTextColor>
+              </EuiText>
+
+              <EuiSpacer size="m" />
+
               {/* Details — creation / modification metadata */}
               <EuiAccordion
                 id={`details-${monitor.id}`}
@@ -1028,14 +1164,18 @@ export const MonitorDetailFlyout: React.FC<MonitorDetailFlyoutProps> = ({
                         'observability.alerting.monitorDetailFlyout.history.createdAt',
                         { defaultMessage: 'Created At' }
                       ),
-                      description: new Date(monitor.createdAt).toLocaleString(),
+                      description: monitor.createdAt
+                        ? new Date(monitor.createdAt).toLocaleString()
+                        : '—',
                     },
                     {
                       title: i18n.translate(
                         'observability.alerting.monitorDetailFlyout.history.lastModified',
                         { defaultMessage: 'Last Modified' }
                       ),
-                      description: new Date(monitor.lastModified).toLocaleString(),
+                      description: monitor.lastModified
+                        ? new Date(monitor.lastModified).toLocaleString()
+                        : '—',
                     },
                     {
                       title: i18n.translate(
@@ -1056,7 +1196,7 @@ export const MonitorDetailFlyout: React.FC<MonitorDetailFlyoutProps> = ({
                     {
                       title: i18n.translate(
                         'observability.alerting.monitorDetailFlyout.history.datasourceId',
-                        { defaultMessage: 'Datasource ID' }
+                        { defaultMessage: 'Data source ID' }
                       ),
                       description: monitor.datasourceId,
                     },

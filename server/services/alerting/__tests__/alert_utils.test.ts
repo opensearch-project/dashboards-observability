@@ -19,7 +19,9 @@ import {
   adForecasterToUnifiedRuleSummary,
   extractADAnomalyResultIdsFromMonitor,
   osAlertToUnified,
+  osMonitorNotifications,
   osMonitorToUnifiedRuleSummary,
+  promAlertToUnified,
   promEpisodeToUnified,
   runtimeStateToMonitorStatus,
   stripTrailingComparison,
@@ -63,6 +65,35 @@ describe('stripTrailingComparison', () => {
   });
 });
 
+describe('promAlertToUnified', () => {
+  const series = (labels: Record<string, string>) => ({
+    labels: { alertname: 'rule-123', severity: 'medium', ...labels },
+    annotations: {},
+    state: 'firing' as const,
+    activeAt: '2024-01-15T12:00:00.000Z',
+    value: '1',
+  });
+  it('gives each series of one rule its own id, even without an instance label', () => {
+    const ids = [
+      series({ service: 'cart' }),
+      series({ service: 'checkout' }),
+      series({ service: 'cart', pod: 'p-2' }),
+    ].map((a) => promAlertToUnified(a, 'ds-prom').id);
+    expect(new Set(ids).size).toBe(3);
+    ids.forEach((id) => expect(id.startsWith('ds-prom-rule-123-')).toBe(true));
+  });
+  it('keeps the id stable when label order changes', () => {
+    const a = promAlertToUnified(series({ job: 'api', service: 'cart' }), 'ds-prom');
+    const b = promAlertToUnified(
+      {
+        ...series({}),
+        labels: { service: 'cart', job: 'api', severity: 'medium', alertname: 'rule-123' },
+      },
+      'ds-prom'
+    );
+    expect(a.id).toBe(b.id);
+  });
+});
 describe('promEpisodeToUnified', () => {
   const START = Date.UTC(2024, 0, 15, 12, 0, 0);
   const END = Date.UTC(2024, 0, 15, 13, 0, 0);
@@ -247,6 +278,18 @@ describe('osAlertToUnified', () => {
     expect(u.datasourceId).toBe('ds-os');
     expect(u.datasourceType).toBe('opensearch');
   });
+
+  it('maps each OpenSearch alert state, keeping a deleted-monitor alert out of active', () => {
+    const stateOf = (state: string) =>
+      osAlertToUnified({ ...baseAlert, state } as never, 'ds').state;
+    expect(stateOf('ACTIVE')).toBe('active');
+    expect(stateOf('ACKNOWLEDGED')).toBe('acknowledged');
+    expect(stateOf('COMPLETED')).toBe('resolved');
+    expect(stateOf('ERROR')).toBe('error');
+    // The monitor or trigger was deleted while the alert was open: it no
+    // longer fires and can't be acknowledged, so it must not read as active.
+    expect(stateOf('DELETED')).toBe('deleted');
+  });
 });
 
 // ============================================================================
@@ -258,6 +301,82 @@ describe('osAlertToUnified', () => {
 // other OpenSearch monitor — per-query, per-bucket, per-document — is surfaced
 // under a single "Log" type (the old apm/log/metric index-name heuristic was
 // removed because it guessed a data domain rather than the monitor mechanism).
+
+describe('osMonitorNotifications', () => {
+  const action = (name: string, template: string, extra: Record<string, unknown> = {}) => ({
+    id: `a-${name}`,
+    name,
+    destination_id: `channel-${name}`,
+    message_template: { source: template },
+    throttle_enabled: false,
+    ...extra,
+  });
+  it('lists every action of every trigger in order, not only the first', () => {
+    const monitor = {
+      id: 'mon-1',
+      type: 'monitor',
+      monitor_type: 'query_level_monitor',
+      name: 'm',
+      enabled: true,
+      schedule: { period: { interval: 1, unit: 'MINUTES' } },
+      inputs: [],
+      triggers: [
+        {
+          id: 't1',
+          name: 'High errors',
+          severity: '1',
+          condition: { script: { source: 'true', lang: 'painless' } },
+          actions: [
+            action('page', 'Errors at {{ctx.periodEnd}}', {
+              subject_template: { source: 'Errors high' },
+            }),
+            action('chat', 'See {{ctx.monitor.name}}'),
+          ],
+        },
+        {
+          id: 't2',
+          name: 'No data',
+          severity: '3',
+          condition: { script: { source: 'true', lang: 'painless' } },
+          actions: [action('mail', 'No data for {{ctx.monitor.name}}', { destination_id: '' })],
+        },
+      ],
+      last_update_time: 1700000000000,
+    } as unknown as OSMonitor;
+    expect(osMonitorNotifications(monitor)).toEqual([
+      {
+        triggerName: 'High errors',
+        actionName: 'page',
+        destinationId: 'channel-page',
+        subject: 'Errors high',
+        messageTemplate: 'Errors at {{ctx.periodEnd}}',
+      },
+      {
+        triggerName: 'High errors',
+        actionName: 'chat',
+        destinationId: 'channel-chat',
+        subject: undefined,
+        messageTemplate: 'See {{ctx.monitor.name}}',
+      },
+      {
+        triggerName: 'No data',
+        actionName: 'mail',
+        destinationId: undefined,
+        subject: undefined,
+        messageTemplate: 'No data for {{ctx.monitor.name}}',
+      },
+    ]);
+  });
+  it('reads a PPL trigger, and returns none for a monitor without actions', () => {
+    const ppl = {
+      triggers: [{ ppl_trigger: { name: 'Rows', severity: '2', actions: [action('hook', 'x')] } }],
+    } as unknown as OSMonitor;
+    expect(osMonitorNotifications(ppl).map((n) => [n.triggerName, n.actionName])).toEqual([
+      ['Rows', 'hook'],
+    ]);
+    expect(osMonitorNotifications({ triggers: [] } as unknown as OSMonitor)).toEqual([]);
+  });
+});
 
 describe('osMonitorToUnifiedRuleSummary — monitorType derivation', () => {
   function buildMonitor(indices: string[]): OSMonitor {

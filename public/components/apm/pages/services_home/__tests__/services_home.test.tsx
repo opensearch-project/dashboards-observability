@@ -20,7 +20,8 @@ jest.mock('../../../shared/hooks/use_services', () => ({
 const mockMetricsReturn = {
   metricsMap: new Map(),
   isLoading: false,
-  error: null,
+  error: null as Error | null,
+  scopeFellBack: false,
   refetch: jest.fn(),
 };
 const mockRedMetricsArgs = jest.fn();
@@ -84,9 +85,19 @@ jest.mock('../../../shared/components/service_correlations_flyout', () =>
   stub('ServiceCorrelationsFlyout')
 );
 jest.mock('../../../shared/components/active_filter_badges', () => ({
-  ActiveFilterBadges: ({ filters }: { filters: Array<{ category: string; values: string[] }> }) => (
+  ActiveFilterBadges: ({
+    filters,
+    onClearAll,
+  }: {
+    filters: Array<{ key: string; category: string; values: string[]; onRemove: () => void }>;
+    onClearAll: () => void;
+  }) => (
     <div data-test-subj="stub-ActiveFilterBadges">
       {filters.map((f) => `${f.category}: ${f.values.join(', ')}`).join(' | ')}
+      {filters.map((f) => (
+        <button key={f.key} data-test-subj={`stub-remove-${f.key}`} onClick={f.onRemove} />
+      ))}
+      <button data-test-subj="stub-clearAll" onClick={onClearAll} />
     </div>
   ),
   FilterBadge: () => null,
@@ -126,7 +137,8 @@ const makeService = (environment: string, serviceName: string) => ({
 
 const renderHome = (
   environments: string[],
-  availableGroupByAttributes: Record<string, string[]> = {}
+  availableGroupByAttributes: Record<string, string[]> = {},
+  servicesOverrides: Record<string, unknown> = {}
 ) => {
   mockUseServices.mockReturnValue({
     data: environments.map((env, i) => makeService(env, `svc-${i}`)),
@@ -134,6 +146,7 @@ const renderHome = (
     error: null,
     availableGroupByAttributes,
     refetch: jest.fn(),
+    ...servicesOverrides,
   });
   return render(
     <ServicesHome
@@ -144,16 +157,8 @@ const renderHome = (
   );
 };
 
-// Seven distinct platforms (before ':'); sorted -> dev, ec2, ecs, eks, lambda, prod, staging
-const SEVEN_ENVS = [
-  'prod:default',
-  'dev:default',
-  'staging:default',
-  'eks:cluster/ns',
-  'ec2:asg',
-  'ecs:cluster',
-  'lambda:default',
-];
+// Seven distinct environments; sorted -> dev, ec2, ecs, eks, lambda, prod, staging
+const SEVEN_ENVS = ['prod', 'dev', 'staging', 'eks', 'ec2', 'ecs', 'lambda'];
 
 const envGroup = () => screen.getByTestId('environmentCheckboxGroup');
 const checkedIds = () =>
@@ -229,6 +234,61 @@ describe('ServicesHome — Environment filter', () => {
     fireEvent.click(screen.getByTestId('environmentClearAll'));
     expect(checkedIds()).toEqual([]);
   });
+
+  const tableRows = () =>
+    screen
+      .getAllByRole('row')
+      .slice(1)
+      .map((r) => r.textContent ?? '');
+
+  it('lists each environment value separately, even when they share a platform prefix', () => {
+    renderHome(['dev', 'fvt', 'eks:cluster/dev', 'eks:cluster/fvt', 'generic:default']);
+
+    const labels = within(envGroup())
+      .getAllByRole('checkbox')
+      .map((el) => el.closest('div')?.textContent);
+    expect(labels).toEqual(['dev', 'eks:cluster/dev', 'eks:cluster/fvt', 'fvt', 'generic']);
+  });
+
+  it('filters the catalog to the selected environment only', () => {
+    mockUseServices.mockReturnValue({
+      data: [
+        makeService('fvt', 'checkout'),
+        makeService('dev', 'checkout'),
+        makeService('fvt', 'cart'),
+      ],
+      isLoading: false,
+      error: null,
+      availableGroupByAttributes: {},
+      refetch: jest.fn(),
+    });
+    render(
+      <ServicesHome
+        chrome={{ setBreadcrumbs: jest.fn() }}
+        parentBreadcrumb={{ text: 'APM', href: '#/' }}
+        onServiceClick={jest.fn()}
+      />
+    );
+    expect(tableRows()).toHaveLength(3);
+
+    fireEvent.click(within(envGroup()).getByLabelText('dev'));
+
+    const rows = tableRows();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toContain('checkout');
+    expect(rows[0]).toContain('dev');
+    expect(screen.getByTestId('stub-ActiveFilterBadges')).toHaveTextContent(
+      `${servicesI18nTexts.filters.environment}: dev`
+    );
+    // The metrics queries are scoped to the exact environment, not its platform.
+    const lastArgs = mockRedMetricsArgs.mock.calls[mockRedMetricsArgs.mock.calls.length - 1][0];
+    expect(JSON.stringify(lastArgs)).toContain('environment=~\\"dev\\"');
+  });
+
+  it('shows the full environment value in the table', () => {
+    renderHome(['eks:cluster/dev']);
+    expect(tableRows()[0]).toContain('eks:cluster/dev');
+  });
 });
 
 describe('ServicesHome — Node type column and filter', () => {
@@ -257,6 +317,20 @@ describe('ServicesHome — Node type column and filter', () => {
   const rowNames = () =>
     screen.queryAllByTestId(/^serviceLink-/).map((el) => el.textContent?.trim());
 
+  it('gives the latency, throughput and failure-rate columns the same width', () => {
+    renderTyped([{ serviceName: 'cart', type: 'service' }]);
+    const widthOf = (label: string) =>
+      (
+        screen
+          .getAllByRole('columnheader')
+          .find((th) => th.textContent?.includes(label)) as HTMLElement
+      ).style.width;
+    const latency = widthOf('Latency');
+    expect(latency).not.toBe('');
+    expect(widthOf(servicesI18nTexts.table.throughput)).toBe(latency);
+    expect(widthOf(servicesI18nTexts.table.failureRatio)).toBe(latency);
+  });
+
   it('service-only data (no dependency nodes) renders no Type column or filter', () => {
     renderTyped([
       { serviceName: 'cart', type: 'service' },
@@ -268,6 +342,43 @@ describe('ServicesHome — Node type column and filter', () => {
     expect(rowNames()).toEqual(['cart', 'checkout']);
   });
 
+  it('with dependency nodes, shows services only by default and does not scope in dependencies', () => {
+    renderTyped([
+      { serviceName: 'cart', type: 'service' },
+      { serviceName: 'postgresql:orders-db', type: 'database' },
+    ]);
+
+    expect(rowNames()).toEqual(['cart']);
+    // The default is the baseline, not a removable filter badge.
+    expect(screen.queryByTestId('stub-ActiveFilterBadges')?.textContent ?? '').not.toContain(
+      `${servicesI18nTexts.table.type}:`
+    );
+    // The (heavy, whole-range) dependency metric queries are not issued.
+    const args = mockRedMetricsArgs.mock.calls.slice(-1)[0][0];
+    expect(args.scopeFilters.runDependencies).toBe(false);
+    expect(args.scopeServices.map((s: { serviceName: string }) => s.serviceName)).toEqual(['cart']);
+  });
+
+  it('removing the Type badge, or Clear all, returns to services only (not every type)', () => {
+    renderTyped([
+      { serviceName: 'cart', type: 'service' },
+      { serviceName: 'postgresql:orders-db', type: 'database' },
+    ]);
+    const group = within(screen.getByTestId('typeCheckboxGroup'));
+    const lastScope = () => mockRedMetricsArgs.mock.calls.slice(-1)[0][0].scopeFilters;
+
+    fireEvent.click(group.getByLabelText('Database'));
+    expect(rowNames()).toEqual(['cart', 'postgresql:orders-db']);
+    fireEvent.click(screen.getByTestId('stub-remove-type'));
+    expect(rowNames()).toEqual(['cart']);
+    expect(lastScope().runDependencies).toBe(false);
+
+    fireEvent.click(group.getByLabelText('Database'));
+    fireEvent.click(screen.getByTestId('stub-clearAll'));
+    expect(rowNames()).toEqual(['cart']);
+    expect(lastScope().runDependencies).toBe(false);
+  });
+
   it('with dependency nodes, filters by type and shows a Type badge', () => {
     renderTyped([
       { serviceName: 'cart', type: 'service' },
@@ -276,7 +387,9 @@ describe('ServicesHome — Node type column and filter', () => {
     ]);
 
     expect(typeHeader()).toBeDefined();
-    fireEvent.click(within(screen.getByTestId('typeCheckboxGroup')).getByLabelText('Database'));
+    const group = within(screen.getByTestId('typeCheckboxGroup'));
+    fireEvent.click(group.getByLabelText('Service'));
+    fireEvent.click(group.getByLabelText('Database'));
 
     expect(rowNames()).toEqual(['postgresql:orders-db']);
     expect(screen.getByTestId('stub-ActiveFilterBadges')).toHaveTextContent(
@@ -291,7 +404,7 @@ describe('ServicesHome — Node type column and filter', () => {
     ]);
 
     const group = within(screen.getByTestId('typeCheckboxGroup'));
-    fireEvent.click(group.getByLabelText('Service'));
+    // "Service" is selected by default.
     expect(rowNames()).toEqual(['cart']);
     fireEvent.click(group.getByLabelText('Service'));
     fireEvent.click(group.getByLabelText('Other dependency'));
@@ -323,6 +436,8 @@ describe('ServicesHome — Node type column and filter', () => {
       { serviceName: 'c-db', type: 'database' },
     ]);
 
+    // Show every type (the default is services only), then sort by Type.
+    fireEvent.click(within(screen.getByTestId('typeCheckboxGroup')).getByLabelText('Service'));
     const header = typeHeader();
     expect(header).toBeDefined();
     fireEvent.click(within(header as HTMLElement).getByRole('button'));
@@ -333,5 +448,40 @@ describe('ServicesHome — Node type column and filter', () => {
       .sparklineServices.map((s: { serviceName: string }) => s.serviceName);
     expect(shown).toEqual(['c-db', 'b-broker', 'a-service']);
     expect(sparkline).toEqual(shown);
+  });
+});
+
+describe('ServicesHome — metrics notices', () => {
+  beforeEach(() => jest.clearAllMocks());
+  afterEach(() => {
+    mockMetricsReturn.error = null;
+    mockMetricsReturn.scopeFellBack = false;
+  });
+
+  it('warns when a metrics query failed and shows "-" for the missing values', () => {
+    mockMetricsReturn.error = new Error('Read timed out');
+    renderHome(['prod:default']);
+    expect(screen.getByTestId('servicesMetricsFailedCallout')).toBeInTheDocument();
+    expect(screen.queryByText('0 ms')).not.toBeInTheDocument();
+  });
+
+  it('explains when the filter was too broad to narrow the queries', () => {
+    mockMetricsReturn.scopeFellBack = true;
+    renderHome(['prod:default']);
+    expect(screen.getByTestId('servicesBroadFilterCallout')).toBeInTheDocument();
+  });
+
+  it('shows no notice when metrics loaded', () => {
+    renderHome(['prod:default']);
+    expect(screen.queryByTestId('servicesMetricsFailedCallout')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('servicesBroadFilterCallout')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('servicesCatalogPartialCallout')).not.toBeInTheDocument();
+  });
+
+  it('says so when the service list is partial', () => {
+    renderHome(['prod:default'], {}, { truncated: true });
+    expect(screen.getByTestId('servicesCatalogPartialCallout')).toHaveTextContent(
+      'Narrow the time range'
+    );
   });
 });
