@@ -28,9 +28,11 @@ global.ResizeObserver = jest.fn().mockImplementation(() => ({
 // (exercises the structured bucket view), or reject (exercises the
 // detail-unavailable / suppressed-error-banner branches).
 const mockGetRuleDetail = jest.fn();
+const mockGetNotificationConfigs = jest.fn();
 jest.mock('../query_services/alerting_opensearch_service', () => ({
   AlertingOpenSearchService: jest.fn().mockImplementation(() => ({
     getRuleDetail: mockGetRuleDetail,
+    getNotificationConfigs: mockGetNotificationConfigs,
   })),
 }));
 
@@ -44,7 +46,11 @@ jest.mock('../../../framework/core_refs', () => ({
 
 import { MonitorDetailFlyout } from '../monitor_detail_flyout';
 import { coreRefs } from '../../../framework/core_refs';
-import type { UnifiedRule, UnifiedRuleSummary } from '../../../../common/types/alerting';
+import type {
+  Datasource,
+  UnifiedRule,
+  UnifiedRuleSummary,
+} from '../../../../common/types/alerting';
 
 const navigateToApp = coreRefs.application!.navigateToApp as jest.Mock;
 
@@ -435,5 +441,234 @@ describe('MonitorDetailFlyout', () => {
         path: '#/monitors/mon-1?action=edit-monitor&monitorType=doc_level_monitor&dataSourceId=',
       });
     });
+  });
+});
+
+describe('MonitorDetailFlyout header and rows', () => {
+  beforeEach(() => {
+    mockGetRuleDetail.mockReset();
+    mockGetRuleDetail.mockResolvedValue(null);
+    navigateToApp.mockClear();
+  });
+
+  const renderFlyout = (monitor: UnifiedRuleSummary, datasource?: Datasource) =>
+    render(
+      <MonitorDetailFlyout
+        monitor={monitor}
+        datasource={datasource}
+        onClose={jest.fn()}
+        onDelete={jest.fn()}
+        onClone={jest.fn()}
+      />
+    );
+
+  it('reads "Enabled" for an OpenSearch rule, never as a breach, with the tags in table order', () => {
+    const { getByTestId } = renderFlyout(mockMonitor, {
+      id: 'ds-1',
+      name: 'logs-cluster',
+      type: 'opensearch',
+      url: '',
+      enabled: true,
+    });
+    const status = getByTestId('monitorDetailStatus');
+    expect(status).toHaveTextContent('Enabled');
+    expect(status).not.toHaveAttribute('data-breached');
+    expect(getByTestId('monitorDetailSeverity')).toHaveAttribute('data-severity', 'medium');
+    expect(getByTestId('monitorDetailDatasource')).toHaveTextContent('logs-cluster');
+    const order = Array.from(
+      getByTestId('monitorDetailHeaderRow').querySelectorAll('[data-test-subj]')
+    ).map((el) => el.getAttribute('data-test-subj'));
+    expect(order.indexOf('monitorDetailStatus')).toBeLessThan(
+      order.indexOf('monitorDetailSeverity')
+    );
+    expect(order.indexOf('monitorDetailSeverity')).toBeLessThan(
+      order.indexOf('monitorDetailDatasource')
+    );
+  });
+
+  it('puts a long rule name on its own wrapping row, above the tags', () => {
+    const longName = 'slo-burn-rate-' + 'x'.repeat(120);
+    const { getByTestId, getByRole } = renderFlyout({ ...mockMonitor, name: longName });
+    const title = getByRole('heading', { name: longName });
+    expect(title).toHaveStyle({ overflowWrap: 'anywhere' });
+    const row = getByTestId('monitorDetailHeaderRow');
+    expect(row).toHaveClass('euiFlexGroup--wrap');
+    // The tags have their own row under the title, so its length can't push them out of view.
+    expect(row).not.toContainElement(title);
+    expect(row).toContainElement(getByTestId('monitorDetailStatus'));
+    expect(row).toContainElement(getByTestId('monitorDetailSeverity'));
+    expect(row).toContainElement(getByTestId('monitorDetailDatasource'));
+  });
+  it('shows a firing Prometheus rule as the red "Firing" tag', () => {
+    const { getByTestId } = renderFlyout({ ...mockMonitor, datasourceType: 'prometheus' });
+    expect(getByTestId('monitorDetailStatus')).toHaveTextContent('Firing');
+    expect(getByTestId('monitorDetailStatus')).toHaveAttribute('data-breached', 'true');
+  });
+
+  it('names the history column "Status" and the id row "Data source ID"', async () => {
+    const { findByText, queryByText } = renderFlyout(mockMonitor);
+    expect(await findByText('Data source ID')).toBeInTheDocument();
+    expect(queryByText('Datasource ID')).toBeNull();
+    expect(queryByText('State')).toBeNull();
+  });
+
+  it('caps a long recent-alert message in a scroll box that the keyboard can reach', async () => {
+    const message = `Failed fetching inputs: ${'OpenSearchStatusException[reason=timeout] '.repeat(
+      50
+    )}`;
+    mockGetRuleDetail.mockResolvedValue({
+      ...mockMonitor,
+      alertHistory: [{ timestamp: new Date().toISOString(), state: 'error', value: '1', message }],
+      conditionPreviewData: [],
+    } as unknown as UnifiedRule);
+    const { findByTestId } = renderFlyout(mockMonitor);
+    const cell = await findByTestId('monitorDetailAlertHistoryMessage');
+    expect(cell).toHaveClass('altHistoryMessage');
+    expect(cell).toHaveAttribute('tabindex', '0');
+  });
+  it('shows the full message of a recent alert, wrapped instead of truncated', async () => {
+    const message =
+      'Failed fetching inputs: OpenSearchStatusException[OpenSearch exception [type=index_not_found_exception, reason=no such index [app-logs-2026.11.01]]]';
+    mockGetRuleDetail.mockResolvedValue({
+      ...mockMonitor,
+      alertHistory: [{ timestamp: new Date().toISOString(), state: 'error', value: '1', message }],
+      conditionPreviewData: [],
+    } as unknown as UnifiedRule);
+    const { findByTestId, getByText } = renderFlyout(mockMonitor);
+    const cell = await findByTestId('monitorDetailAlertHistoryMessage');
+    expect(cell).toHaveTextContent(message);
+    // `.altHistoryMessage` wraps anywhere and caps the height (alerting.scss).
+    expect(cell).toHaveClass('altHistoryMessage');
+    expect(cell.closest('.euiTableCellContent--truncateText')).toBeNull();
+    // A short message isn't a scroll box, so it takes no tab stop.
+    expect(cell).not.toHaveAttribute('tabindex');
+    // The other columns stay.
+    for (const column of ['Time', 'Status', 'Value', 'Message']) {
+      expect(getByText(column, { selector: '.euiTableCellContent__text' })).toBeInTheDocument();
+    }
+  });
+  it('links a burn-rate rule to its SLO', async () => {
+    const { findByTestId } = renderFlyout({
+      ...mockMonitor,
+      datasourceType: 'prometheus',
+      labels: { slo_id: 'slo/1', slo_name: 'Checkout availability' },
+    });
+    const link = await findByTestId('monitorDetailSloLink');
+    expect(link).toHaveTextContent('Checkout availability');
+    fireEvent.click(link);
+    expect(navigateToApp).toHaveBeenCalledWith('observability-apm-slo', {
+      path: `#/slos/${encodeURIComponent('slo/1')}`,
+    });
+  });
+
+  it('shows no SLO row without an slo_id', async () => {
+    const { findByText, queryByTestId } = renderFlyout(mockMonitor);
+    await findByText('Data source ID');
+    expect(queryByTestId('monitorDetailSloLink')).toBeNull();
+  });
+  const template =
+    'Monitor {{ctx.monitor.name}} just entered alert status. Please investigate the issue. - Trigger: {{ctx.trigger.name}} - Severity: {{ctx.trigger.severity}} - Period start: {{ctx.periodStart}} UTC - Period end: {{ctx.periodEnd}} UTC';
+  it('shows an OpenSearch action message template once, in its own section after Conditions & Evaluation', async () => {
+    const monitor = { ...mockMonitor, annotations: { summary: template } };
+    mockGetRuleDetail.mockResolvedValue({
+      ...monitor,
+      description: template,
+      alertHistory: [],
+      conditionPreviewData: [],
+    } as unknown as UnifiedRule);
+    const { findByTestId, getByTestId, getAllByText, getByText } = renderFlyout(monitor);
+    const section = await findByTestId('monitorDetailNotificationMessage');
+    expect(section).toHaveTextContent('Notifications');
+    expect(section).toHaveTextContent('Message template');
+    expect(getByTestId('monitorDetailNotificationMessageText')).toHaveTextContent(template);
+    expect(getAllByText(template)).toHaveLength(1);
+    const conditions = getByText('Conditions & Evaluation');
+    const sections = Array.from(document.querySelectorAll('.euiAccordion'));
+    const conditionsIndex = sections.findIndex((el) => el.contains(conditions));
+    expect(conditionsIndex).toBeGreaterThanOrEqual(0);
+    expect(sections.indexOf(section)).toBeGreaterThan(conditionsIndex);
+  });
+  it('lists every trigger and action, with the channel name, subject and template', async () => {
+    mockGetNotificationConfigs.mockResolvedValue({
+      destinations: [{ id: 'channel-1', name: 'On-call channel', type: 'slack' }],
+      totalDestinations: 1,
+      truncated: false,
+    });
+    const monitor = { ...mockMonitor, annotations: { summary: 'First {{ctx.monitor.name}}' } };
+    mockGetRuleDetail.mockResolvedValue({
+      ...monitor,
+      // The server's description is the first template; a trailing newline isn't a new text.
+      description: 'First {{ctx.monitor.name}}\n',
+      notifications: [
+        {
+          triggerName: 'High errors',
+          actionName: 'page',
+          destinationId: 'channel-1',
+          subject: 'Errors high',
+          messageTemplate: 'First {{ctx.monitor.name}}',
+        },
+        {
+          triggerName: 'High errors',
+          actionName: 'chat',
+          destinationId: 'channel-2',
+          messageTemplate: 'Second',
+        },
+        { triggerName: 'No data', actionName: 'mail', messageTemplate: 'Third' },
+      ],
+      alertHistory: [],
+      conditionPreviewData: [],
+    } as unknown as UnifiedRule);
+    const { findAllByTestId, getAllByTestId, findByText, queryByText } = renderFlyout(monitor);
+    const triggers = await findAllByTestId('monitorDetailNotificationTrigger');
+    expect(triggers.map((t) => t.querySelector('h4')?.textContent)).toEqual([
+      'Trigger: High errors',
+      'Trigger: No data',
+    ]);
+    const actions = getAllByTestId('monitorDetailNotificationAction');
+    expect(actions).toHaveLength(3);
+    expect(actions[0]).toHaveTextContent('page');
+    expect(actions[0]).toHaveTextContent('Errors high');
+    // The channel by name once the channel list loads; an unknown one by its id.
+    expect(await findByText('On-call channel')).toBeInTheDocument();
+    // Only this rule's distinct channels are read, not every channel.
+    expect(mockGetNotificationConfigs).toHaveBeenLastCalledWith(expect.any(String), [
+      'channel-1',
+      'channel-2',
+    ]);
+    expect(actions[1]).toHaveTextContent('channel-2');
+    expect(actions[2]).not.toHaveTextContent('Channel');
+    expect(
+      getAllByTestId('monitorDetailNotificationMessageText').map((el) => el.textContent)
+    ).toEqual(['First {{ctx.monitor.name}}', 'Second', 'Third']);
+    // The description equals the first template once trimmed, so it isn't shown twice.
+    expect(queryByText('First {{ctx.monitor.name}}', { selector: 'p' })).toBeNull();
+  });
+  it('keeps the generated description of an OpenSearch rule with no action', async () => {
+    const description = 'Bucket aggregation monitor targeting logs-*';
+    mockGetRuleDetail.mockResolvedValue({
+      ...mockMonitor,
+      description,
+      alertHistory: [],
+      conditionPreviewData: [],
+    } as unknown as UnifiedRule);
+    const { findByText, queryByTestId } = renderFlyout(mockMonitor);
+    expect(await findByText(description)).toBeInTheDocument();
+    expect(queryByTestId('monitorDetailNotificationMessage')).toBeNull();
+  });
+  it('shows no notification message section for a Prometheus rule', async () => {
+    const monitor = {
+      ...mockMonitor,
+      datasourceType: 'prometheus' as const,
+      annotations: { summary: 'High error rate' },
+    };
+    mockGetRuleDetail.mockResolvedValue({
+      ...monitor,
+      description: 'High error rate',
+      alertHistory: [],
+      conditionPreviewData: [],
+    } as unknown as UnifiedRule);
+    const { findByText, queryByTestId } = renderFlyout(monitor);
+    expect(await findByText('High error rate')).toBeInTheDocument();
+    expect(queryByTestId('monitorDetailNotificationMessage')).toBeNull();
   });
 });

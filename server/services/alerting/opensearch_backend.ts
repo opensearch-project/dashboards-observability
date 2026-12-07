@@ -699,10 +699,11 @@ export class HttpOpenSearchBackend implements OpenSearchBackend {
     // OpenSearch returns triggers in different formats depending on monitor_type
     // For query_level_monitor: { query_level_trigger: { ... } }
     // For bucket_level_monitor: { bucket_level_trigger: { ... } }
+    // For doc_level_monitor: { document_level_trigger: { ... } }
     // Normalize to flat trigger format
     const inner = (t.query_level_trigger ||
       t.bucket_level_trigger ||
-      t.doc_level_trigger ||
+      t.document_level_trigger ||
       t) as OSRawTrigger;
     return {
       id: inner.id || '',

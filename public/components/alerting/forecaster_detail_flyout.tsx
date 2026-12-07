@@ -35,13 +35,9 @@ import { i18n } from '@osd/i18n';
 import { FormattedMessage } from '@osd/i18n/react';
 import type { ADForecaster, UnifiedRuleSummary } from '../../../common/types/alerting';
 import { useRuleDetail } from './hooks/use_rule_detail';
-import {
-  HEALTH_COLORS,
-  isAdResourceRunning,
-  SEVERITY_COLORS,
-  getStatusBadgeColor,
-} from './shared_constants';
-import { getMonitorStateLabel, getSeverityLabel } from './enum_labels';
+import { HEALTH_COLORS, isAdResourceRunning, getStatusBadgeColor } from './shared_constants';
+import { SeverityTag } from './severity_tag';
+import { getMonitorStateLabel } from './enum_labels';
 
 export interface ForecasterDetailFlyoutProps {
   forecaster: UnifiedRuleSummary;
@@ -323,9 +319,10 @@ export const ForecasterDetailFlyout: React.FC<ForecasterDetailFlyoutProps> = ({
                 </EuiBadge>
               </EuiFlexItem>
               <EuiFlexItem grow={false}>
-                <EuiBadge color={SEVERITY_COLORS[forecaster.severity]}>
-                  {getSeverityLabel(forecaster.severity)}
-                </EuiBadge>
+                <SeverityTag
+                  severity={forecaster.severity}
+                  data-test-subj="forecasterDetailSeverity"
+                />
               </EuiFlexItem>
               <EuiFlexItem grow={false}>
                 <EuiHealth color={HEALTH_COLORS[forecaster.healthStatus]}>

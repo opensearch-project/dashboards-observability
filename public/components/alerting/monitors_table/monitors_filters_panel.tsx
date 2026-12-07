@@ -31,15 +31,26 @@ import { FormattedMessage } from '@osd/i18n/react';
 import {
   Datasource,
   MonitorHealthStatus,
-  MonitorStatus,
   MonitorType,
   UnifiedAlertSeverity,
   UnifiedRuleSummary,
 } from '../../../../common/types/alerting';
 import { FacetFilterGroup } from '../facet_filter_panel';
-import { DatasourceFacet, DatasourceFacetCloudWatch } from '../datasource_facet';
-import { HEALTH_COLORS, SEVERITY_COLORS, STATUS_COLORS, TYPE_LABELS } from '../shared_constants';
-import { getMonitorStateLabel, getSeverityLabel } from '../enum_labels';
+import {
+  DATASOURCE_TYPE_ORDER,
+  DatasourceFacet,
+  DatasourceFacetCloudWatch,
+  datasourceTypeLabel,
+} from '../datasource_facet';
+import {
+  getRuleStatusColor,
+  HEALTH_COLORS,
+  ruleStatusSortRank,
+  SEVERITY_ICONS,
+  splitStatusFilterKey,
+  TYPE_LABELS,
+} from '../shared_constants';
+import { getMonitorStateLabel, getNativeRuleStatusLabel, getSeverityLabel } from '../enum_labels';
 import { collectLabelValues, FilterState } from './monitors_table_filters';
 import { INTERNAL_LABEL_KEYS, SavedSearch } from './monitors_table_helpers';
 
@@ -58,6 +69,11 @@ export interface MonitorsFiltersPanelProps {
   datasourceErrorMap?: Record<string, string>;
   /** CloudWatch regions for the Datasource facet's CloudWatch group; omitted without targets. */
   cloudWatch?: DatasourceFacetCloudWatch;
+  /**
+   * The Data source filter's limit message, shown at the bottom of the filter after a refused
+   * selection. Set and cleared by the page.
+   */
+  datasourceLimitMessage?: React.ReactNode;
 
   filters: FilterState;
   activeFilterCount: number;
@@ -102,6 +118,7 @@ export const MonitorsFiltersPanel: React.FC<MonitorsFiltersPanelProps> = ({
   onDatasourceCapReached,
   datasourceErrorMap,
   cloudWatch,
+  datasourceLimitMessage,
   filters,
   activeFilterCount,
   clearAllFilters,
@@ -140,9 +157,45 @@ export const MonitorsFiltersPanel: React.FC<MonitorsFiltersPanelProps> = ({
   // raw value (FacetFilterGroup's onChange keeps the original option), so this
   // is display-only and cannot change which rows match. Mirrors how the Type
   // facet already uses TYPE_LABELS.
-  const statusDisplayMap = useMemo(
-    () => Object.fromEntries(uniqueStatuses.map((s) => [s, getMonitorStateLabel(s)])),
+  // Status options are `<datasourceType>:<status>`, shown in the source's own word under a
+  // heading per source, with the table cell's dot color.
+  const statusOptions = useMemo(
+    () =>
+      [...uniqueStatuses].sort((a, b) => {
+        const ka = splitStatusFilterKey(a);
+        const kb = splitStatusFilterKey(b);
+        // Within a data source: `RULE_STATUS_ORDER`, then by name.
+        return (
+          ruleStatusSortRank(ka.status, ka.datasourceType) -
+            ruleStatusSortRank(kb.status, kb.datasourceType) || ka.status.localeCompare(kb.status)
+        );
+      }),
     [uniqueStatuses]
+  );
+  const statusDisplayMap = useMemo(
+    () =>
+      Object.fromEntries(
+        statusOptions.map((key) => [key, getNativeRuleStatusLabel(splitStatusFilterKey(key))])
+      ),
+    [statusOptions]
+  );
+  const statusColorMap = useMemo(
+    () =>
+      Object.fromEntries(
+        statusOptions.map((key) => {
+          const { datasourceType, status } = splitStatusFilterKey(key);
+          return [key, getRuleStatusColor(status, datasourceType)];
+        })
+      ),
+    [statusOptions]
+  );
+  const statusOptionGroups = useMemo(
+    () =>
+      DATASOURCE_TYPE_ORDER.map((type) => ({
+        label: datasourceTypeLabel(type),
+        options: statusOptions.filter((k) => splitStatusFilterKey(k).datasourceType === type),
+      })),
+    [statusOptions]
   );
   const severityDisplayMap = useMemo(
     () => Object.fromEntries(uniqueSeverities.map((s) => [s, getSeverityLabel(s)])),
@@ -164,7 +217,9 @@ export const MonitorsFiltersPanel: React.FC<MonitorsFiltersPanelProps> = ({
     displayMap?: Record<string, string>,
     colorMap?: Record<string, string>,
     defaultCollapsed = false,
-    showOptionCount = false
+    showOptionCount = false,
+    optionGroups?: Array<{ label: string; options: string[] }>,
+    iconMap?: Record<string, string>
   ) => (
     <FacetFilterGroup
       key={id}
@@ -176,7 +231,8 @@ export const MonitorsFiltersPanel: React.FC<MonitorsFiltersPanelProps> = ({
       counts={counts}
       displayMap={displayMap}
       colorMap={colorMap}
-      colorStyle={id === 'severity' ? 'swatch' : 'health'}
+      optionGroups={optionGroups}
+      iconMap={iconMap}
       showOptionCount={showOptionCount}
       isCollapsed={isFacetCollapsed(id, defaultCollapsed)}
       onToggleCollapse={(facetId) => toggleFacetCollapse(facetId, defaultCollapsed)}
@@ -227,10 +283,11 @@ export const MonitorsFiltersPanel: React.FC<MonitorsFiltersPanelProps> = ({
           onCapReached={onDatasourceCapReached}
           errorMap={datasourceErrorMap}
           cloudWatch={cloudWatch}
+          limitMessage={datasourceLimitMessage}
           searchAriaLabel={i18n.translate(
             'observability.alerting.monitorsTable.filtersPanel.searchDatasourcesAriaLabel',
             {
-              defaultMessage: 'Search datasources',
+              defaultMessage: 'Search data sources',
             }
           )}
           isCollapsed={isFacetCollapsed('datasource')}
@@ -242,12 +299,15 @@ export const MonitorsFiltersPanel: React.FC<MonitorsFiltersPanelProps> = ({
           i18n.translate('observability.alerting.monitorsTable.filtersPanel.status', {
             defaultMessage: 'Status',
           }),
-          uniqueStatuses,
+          statusOptions,
           filters.status,
-          (v) => updateFilter('status', v as MonitorStatus[]),
+          (v) => updateFilter('status', v),
           facetCounts.counts.status,
           statusDisplayMap,
-          STATUS_COLORS
+          statusColorMap,
+          false,
+          false,
+          statusOptionGroups
         )}
         {renderFacetGroup(
           'severity',
@@ -259,7 +319,12 @@ export const MonitorsFiltersPanel: React.FC<MonitorsFiltersPanelProps> = ({
           (v) => updateFilter('severity', v as UnifiedAlertSeverity[]),
           facetCounts.counts.severity,
           severityDisplayMap,
-          SEVERITY_COLORS
+          // No swatches: severity is a neutral tag, with the tag's icons.
+          undefined,
+          false,
+          false,
+          undefined,
+          SEVERITY_ICONS
         )}
         {renderFacetGroup(
           'monitorType',

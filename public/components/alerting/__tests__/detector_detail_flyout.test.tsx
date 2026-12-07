@@ -81,6 +81,23 @@ const detectorDetail = (): UnifiedRule => ({
 describe('DetectorDetailFlyout', () => {
   beforeEach(() => useRuleDetailMock.mockReset());
 
+  it('shows severity as the neutral outlined tag, like the other flyouts', () => {
+    useRuleDetailMock.mockReturnValue({
+      data: detectorDetail(),
+      isLoading: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    render(
+      <I18nProvider>
+        <DetectorDetailFlyout detector={detectorSummary} onClose={jest.fn()} />
+      </I18nProvider>
+    );
+    const severity = screen.getByTestId('detectorDetailSeverity');
+    expect(severity).toHaveTextContent('Info');
+    expect(severity).toHaveClass('euiBadge--hollow');
+    expect(severity).toHaveAttribute('data-severity', 'info');
+  });
   it('renders detector configuration from the full detector detail response', () => {
     useRuleDetailMock.mockReturnValue({
       data: detectorDetail(),

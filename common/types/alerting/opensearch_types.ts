@@ -183,7 +183,8 @@ export interface OSRawTrigger {
   actions?: OSRawAction[];
   query_level_trigger?: Record<string, unknown>;
   bucket_level_trigger?: Record<string, unknown>;
-  doc_level_trigger?: Record<string, unknown>;
+  /** The wrapper OpenSearch Alerting returns for a document-level monitor's trigger. */
+  document_level_trigger?: Record<string, unknown>;
   ppl_trigger?: OSRawPPLTrigger;
 }
 

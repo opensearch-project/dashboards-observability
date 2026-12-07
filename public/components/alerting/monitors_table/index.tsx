@@ -32,6 +32,7 @@ import {
   FilterState,
   matchesFilters,
   matchesSearch,
+  ruleStatusKey,
 } from './monitors_table_filters';
 import { SavedSearch } from './monitors_table_helpers';
 import { DEFAULT_WIDTHS, useResizableColumns } from './resizable_columns';
@@ -92,6 +93,11 @@ interface MonitorsTableProps {
   /** CloudWatch accounts and regions for the Datasource facet; omitted without CloudWatch targets. */
   cloudWatch?: DatasourceFacetCloudWatch;
   /**
+   * The Data source filter's limit message, shown at the bottom of the filter after a refused
+   * selection. Set and cleared by the page.
+   */
+  datasourceLimitMessage?: React.ReactNode;
+  /**
    * Optional pre-fill for the search box. Used by deep links from the SLO
    * detail page so users can jump straight to a specific recording rule
    * without typing it. Empty / undefined leaves the box blank.
@@ -130,6 +136,7 @@ export const MonitorsTable: React.FC<MonitorsTableProps> = ({
   datasourceErrorMap,
   unreachableDatasources,
   cloudWatch,
+  datasourceLimitMessage,
   initialSearchQuery,
   initialSearchQueryKey,
   onInitialSearchQueryEdited,
@@ -249,10 +256,24 @@ export const MonitorsTable: React.FC<MonitorsTableProps> = ({
     return () => document.removeEventListener('mousedown', handler);
   }, []);
 
+  // The Rules tab's own window (picker in the main panel). For CloudWatch rows the Status and
+  // Health columns show the state at its end; other rules have no state history. The Status
+  // filter's options, counts and matches use the same shown status.
+  const rulesTime = useTimeRange({ startKey: RULES_START_TIME_KEY, endKey: RULES_END_TIME_KEY });
+  const { stateAt: cloudWatchStateAt } = useCloudWatchStatesAt({
+    rules,
+    endMs: rulesTime.endMs,
+    refreshToken: rulesTime.refreshToken,
+    disabled: rulesTime.isInvalid,
+  });
+
   // Filter (sorting is handled by EuiInMemoryTable via the column `sortable` keys)
   const filtered = useMemo(
-    () => rules.filter((r) => matchesSearch(r, searchQuery) && matchesFilters(r, filters)),
-    [rules, searchQuery, filters]
+    () =>
+      rules.filter(
+        (r) => matchesSearch(r, searchQuery) && matchesFilters(r, filters, cloudWatchStateAt)
+      ),
+    [rules, searchQuery, filters, cloudWatchStateAt]
   );
   // Pending (optimistic, unconfirmed) rows carry a synthetic id the backend
   // doesn't know yet, so they must not be checkbox-selectable — a bulk delete
@@ -346,16 +367,6 @@ export const MonitorsTable: React.FC<MonitorsTableProps> = ({
     [lifecycleActionPending]
   );
 
-  // The Rules tab's own window (picker in the main panel). For CloudWatch rows the Status and
-  // Health columns show the state at its end; other rules have no state history.
-  const rulesTime = useTimeRange({ startKey: RULES_START_TIME_KEY, endKey: RULES_END_TIME_KEY });
-  const { stateAt: cloudWatchStateAt } = useCloudWatchStatesAt({
-    rules,
-    endMs: rulesTime.endMs,
-    refreshToken: rulesTime.refreshToken,
-    disabled: rulesTime.isInvalid,
-  });
-
   const cloudWatchIconType = useCloudWatchIconType();
   // Build table columns from visible set
   const tableColumns = useMemo(() => {
@@ -392,7 +403,10 @@ export const MonitorsTable: React.FC<MonitorsTableProps> = ({
   useResizableColumns(tableWrapperRef, columnWidths, setColumnWidths, visibleColumns);
 
   // Unique values for filter dropdowns
-  const uniqueStatuses = useMemo(() => collectUniqueValues(rules, (r) => r.status), [rules]);
+  const uniqueStatuses = useMemo(
+    () => collectUniqueValues(rules, (r) => ruleStatusKey(r, cloudWatchStateAt)),
+    [rules, cloudWatchStateAt]
+  );
   const uniqueSeverities = useMemo(
     () => sortBySeverity(collectUniqueValues(rules, (r) => r.severity)),
     [rules]
@@ -435,9 +449,20 @@ export const MonitorsTable: React.FC<MonitorsTableProps> = ({
   };
 
   // Facet helper: count items per value for a given field
+  // Count against the search-matched (but not filter-matched) rules so counts update with search
+  const searchMatched = useMemo(
+    () => rules.filter((r) => matchesSearch(r, searchQuery)),
+    [rules, searchQuery]
+  );
+  // The Regions rows count the same search-matched rules as the other filters.
+  const cloudWatchFacet = useMemo(
+    () =>
+      cloudWatch?.countRegions
+        ? { ...cloudWatch, regionCounts: cloudWatch.countRegions(searchMatched) }
+        : cloudWatch,
+    [cloudWatch, searchMatched]
+  );
   const facetCounts = useMemo(() => {
-    // Count against the search-matched (but not filter-matched) rules so counts update with search
-    const searchMatched = rules.filter((r) => matchesSearch(r, searchQuery));
     const counts: Record<string, Record<string, number>> = {
       status: {},
       severity: {},
@@ -446,7 +471,8 @@ export const MonitorsTable: React.FC<MonitorsTableProps> = ({
       createdBy: {},
     };
     for (const r of searchMatched) {
-      counts.status[r.status] = (counts.status[r.status] || 0) + 1;
+      const statusKey = ruleStatusKey(r, cloudWatchStateAt);
+      counts.status[statusKey] = (counts.status[statusKey] || 0) + 1;
       counts.severity[r.severity] = (counts.severity[r.severity] || 0) + 1;
       counts.monitorType[r.monitorType] = (counts.monitorType[r.monitorType] || 0) + 1;
       counts.healthStatus[r.healthStatus] = (counts.healthStatus[r.healthStatus] || 0) + 1;
@@ -462,7 +488,7 @@ export const MonitorsTable: React.FC<MonitorsTableProps> = ({
       }
     }
     return { counts, labelCounts };
-  }, [rules, searchQuery, labelKeys]);
+  }, [searchMatched, labelKeys, cloudWatchStateAt]);
 
   // Collapsible facet sections state (shared hook)
   const { toggleFacetCollapse, isCollapsed: isFacetCollapsed } = useFacetCollapse();
@@ -489,7 +515,8 @@ export const MonitorsTable: React.FC<MonitorsTableProps> = ({
                 maxDatasources={maxDatasources}
                 onDatasourceCapReached={onDatasourceCapReached}
                 datasourceErrorMap={datasourceErrorMap}
-                cloudWatch={cloudWatch}
+                cloudWatch={cloudWatchFacet}
+                datasourceLimitMessage={datasourceLimitMessage}
                 filters={filters}
                 activeFilterCount={activeFilterCount}
                 clearAllFilters={clearAllFilters}
@@ -574,6 +601,7 @@ export const MonitorsTable: React.FC<MonitorsTableProps> = ({
                 lifecycleActionPending={lifecycleActionPending}
                 onToggleEnabled={onToggleEnabled}
                 rulesTime={rulesTime}
+                dsById={dsById}
               />
             </EuiResizablePanel>
           </>

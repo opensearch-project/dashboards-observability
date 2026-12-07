@@ -7,11 +7,11 @@ import { euiPaletteGray } from '@elastic/eui';
 import { euiThemeVars } from '@osd/ui-shared-deps/theme';
 import { SEVERITY_HEX, STATE_HEX, UNKNOWN_HEX } from '../alert_colors';
 import {
-  SEVERITY_COLORS,
+  HEALTH_COLORS,
   STATE_COLORS,
   STATUS_COLORS,
-  getCloudWatchStateBadgeColor,
   getCloudWatchStateHealthColor,
+  getNativeAlertStateColor,
   getRuleStatusColor,
   getStatusBadgeColor,
 } from '../shared_constants';
@@ -19,10 +19,6 @@ import {
 // Palette rules for the Alerts and Rules tabs: one severity palette, kept apart
 // from the status colors; status colors never paint "active" red or "no data" yellow.
 describe('alerting palette rules', () => {
-  it('badges use the same severity palette as swatches and the timeline', () => {
-    expect(SEVERITY_COLORS).toEqual(SEVERITY_HEX);
-  });
-
   it('severity colors are never the status colors or the UI primary', () => {
     const reserved = [
       euiThemeVars.euiColorPrimary,
@@ -116,8 +112,29 @@ describe('alerting palette rules', () => {
     expect(getCloudWatchStateHealthColor('ALARM')).toBe(STATE_COLORS.active);
     expect(getCloudWatchStateHealthColor('OK')).toBe(STATE_COLORS.resolved);
     expect(getCloudWatchStateHealthColor('INSUFFICIENT_DATA')).toBe(STATE_COLORS.insufficient_data);
-    // No yellow for missing data, and badges only get named badge colors.
-    expect(getCloudWatchStateBadgeColor('INSUFFICIENT_DATA')).toBe('default');
-    expect(getCloudWatchStateBadgeColor(undefined)).toBe('default');
+  });
+  it('red means breach only: errors and failed rules get the warning color', () => {
+    expect(STATE_COLORS.error).toBe('warning');
+    for (const status of [
+      'Initialization failure',
+      'Unexpected failure',
+      'Failed',
+      'Init forecast failure',
+      'Forecast failure',
+      'Init test failure',
+    ]) {
+      expect(getRuleStatusColor(status, 'opensearch')).toBe('warning');
+    }
+    // A failing monitor's health is not a breach either: the same warning, not red.
+    expect(HEALTH_COLORS.failing).toBe('warning');
+    expect(HEALTH_COLORS.failing).toBe(getRuleStatusColor('Failed', 'opensearch'));
+  });
+  it('one word, one color: "Inactive" is the same gray for a Prometheus alert and rule', () => {
+    expect(getNativeAlertStateColor('prometheus', 'resolved')).toBe(
+      getRuleStatusColor('muted', 'prometheus')
+    );
+    expect(getNativeAlertStateColor('opensearch', 'resolved')).toBe(STATE_COLORS.resolved);
+    expect(getNativeAlertStateColor('cloudwatch', 'active')).toBe('danger');
+    expect(getNativeAlertStateColor('opensearch', undefined)).toBe('subdued');
   });
 });

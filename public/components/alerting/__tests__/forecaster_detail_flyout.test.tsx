@@ -81,6 +81,23 @@ const forecasterDetail = (): UnifiedRule => ({
 describe('ForecasterDetailFlyout', () => {
   beforeEach(() => useRuleDetailMock.mockReset());
 
+  it('shows severity as the neutral outlined tag, like the other flyouts', () => {
+    useRuleDetailMock.mockReturnValue({
+      data: forecasterDetail(),
+      isLoading: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    render(
+      <I18nProvider>
+        <ForecasterDetailFlyout forecaster={forecasterSummary} onClose={jest.fn()} />
+      </I18nProvider>
+    );
+    const severity = screen.getByTestId('forecasterDetailSeverity');
+    expect(severity).toHaveTextContent('Info');
+    expect(severity).toHaveClass('euiBadge--hollow');
+    expect(severity).toHaveAttribute('data-severity', 'info');
+  });
   it('renders forecaster configuration from the full forecaster detail response', () => {
     useRuleDetailMock.mockReturnValue({
       data: forecasterDetail(),
