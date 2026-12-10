@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { DEFAULT_DATA_SOURCE_TYPE } from '../../../../../common/constants/data_sources';
+import { searchMetaDataSlice } from '../../../../components/event_analytics/redux/slices/search_meta_data_slice';
 import { ExplorerSavedObjectLoader } from '../explorer_saved_object_loader';
 
 const buildSavedQueryObject = (dataSources?: string) => {
@@ -76,7 +78,30 @@ const createLoader = (savedObjectData: unknown) => {
   return { loader, addError, dispatch, fetchData };
 };
 
+const finalSearchMetaData = async (dispatch: jest.Mock) => {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  return dispatch.mock.calls
+    .map(([action]) => action)
+    .filter((action) => action?.type?.startsWith(`${searchMetaDataSlice.name}/`))
+    .reduce(searchMetaDataSlice.reducer, {})['tab-1'];
+};
+
 describe('ExplorerSavedObjectLoader data source parsing', () => {
+  it('selects the default cluster for a saved visualization that is missing data_sources', async () => {
+    const { loader, dispatch } = createLoader({
+      savedVisualization: {
+        ...buildSavedQueryObject(undefined).savedQuery,
+        type: 'bar',
+      },
+    });
+
+    await loader.load();
+
+    const searchMetaData = await finalSearchMetaData(dispatch);
+    expect(searchMetaData.datasources).toHaveLength(1);
+    expect(searchMetaData.datasources[0].type).toEqual(DEFAULT_DATA_SOURCE_TYPE);
+  });
+
   it('opens a saved object that is missing data_sources without erroring (backend drops the field)', async () => {
     const { loader, addError, fetchData } = createLoader(buildSavedQueryObject(undefined));
 

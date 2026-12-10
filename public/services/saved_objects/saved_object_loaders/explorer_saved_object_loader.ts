@@ -69,9 +69,7 @@ interface LoadContext {
   setStartTime: (startTime: string) => void;
   setEndTime: (endTime: string) => void;
   queryManager: QueryManager;
-  getDefaultVisConfig: (
-    statsToken: statsChunk
-  ) => {
+  getDefaultVisConfig: (statsToken: statsChunk) => {
     [AGGREGATIONS]: IField[];
     [GROUPBY]: IField[];
     [BREAKDOWNS]?: IField[];
@@ -246,7 +244,7 @@ export class ExplorerSavedObjectLoader extends SavedObjectLoaderBase implements 
         updateSearchMetaData({
           tabId,
           data: {
-            datasources: dataSources,
+            ...(dataSources.length > 0 && { datasources: dataSources }),
             lang: objectData.query_lang,
           },
         })
