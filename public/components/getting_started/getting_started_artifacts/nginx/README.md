@@ -1,6 +1,6 @@
 # Nginx Integration
 
->  Nginx Logs schema, see protocol details [protocol](https://docs.nginx.com/nginx/admin-guide/monitoring/logging/)
+>  Nginx Logs schema, see protocol details [protocol](https://docs.f5.com/nginx/admin-guide/monitoring/logging/)
 
 # Nginx Integration
 
