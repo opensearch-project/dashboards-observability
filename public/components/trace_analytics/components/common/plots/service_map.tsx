@@ -20,10 +20,9 @@ import {
   EuiToolTip,
 } from '@elastic/eui';
 import React, { useEffect, useMemo, useState } from 'react';
-// @ts-ignore
-import Graph from 'react-graph-vis';
 import { ServiceNodeDetails } from '../../../../../../common/types/trace_analytics';
 import { FilterType } from '../filters/filters';
+import { VisGraph } from './vis_graph';
 import {
   calculateTicks,
   getServiceMapGraph,
@@ -520,7 +519,7 @@ export function ServiceMap({
             <EuiFlexItem>
               <div style={{ position: 'relative' }}>
                 {items?.graph && (
-                  <Graph
+                  <VisGraph
                     key={graphKey}
                     graph={items.graph}
                     options={options}

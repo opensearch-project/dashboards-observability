@@ -11,15 +11,10 @@ import { act } from '@testing-library/react';
 import { ServiceMap } from '../service_map';
 import { EuiFieldSearch, EuiSelectable } from '@elastic/eui';
 import { TEST_SERVICE_MAP, MOCK_CANVAS_CONTEXT } from '../../../../../../../test/constants';
-import Graph from 'react-graph-vis';
+import { VisGraph } from '../vis_graph';
 import toJson from 'enzyme-to-json';
 
 configure({ adapter: new Adapter() });
-
-// Mock uuid
-jest.mock('uuid', () => ({
-  v4: jest.fn(() => 'static-uuid'),
-}));
 
 // Normalize dynamic values in snapshots
 expect.addSnapshotSerializer({
@@ -39,10 +34,9 @@ jest
     contextId === '2d' ? ((MOCK_CANVAS_CONTEXT as unknown) as CanvasRenderingContext2D) : null
   );
 
-jest.mock('react-graph-vis', () => {
-  const GraphMock = () => <div data-testid="mock-graph">Mock Graph</div>;
-  return GraphMock;
-});
+jest.mock('../vis_graph', () => ({
+  VisGraph: () => <div data-testid="mock-graph">Mock Graph</div>,
+}));
 
 async function setFocusOnService(wrapper: ReturnType<typeof mount>, serviceName: string) {
   const searchField = wrapper.find(EuiFieldSearch).first();
@@ -179,7 +173,7 @@ describe('ServiceMap Component', () => {
       await setFocusOnService(wrapper, 'order');
 
       // Verify that the graph exists and has nodes
-      const graph = wrapper.find(Graph);
+      const graph = wrapper.find(VisGraph);
       expect(graph.exists()).toBeTruthy();
 
       const graphProps = graph.props() as { graph: { nodes: any[] } };
@@ -198,7 +192,7 @@ describe('ServiceMap Component', () => {
   describe('Empty state', () => {
     it('handles empty service map', () => {
       const wrapper = mount(<ServiceMap {...defaultProps} serviceMap={{}} />);
-      expect(wrapper.find('Graph').exists()).toBeFalsy();
+      expect(wrapper.find(VisGraph).exists()).toBeFalsy();
     });
   });
 });
