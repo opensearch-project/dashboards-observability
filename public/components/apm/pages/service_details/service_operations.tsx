@@ -24,6 +24,7 @@ import {
   EuiResizableContainer,
 } from '@elastic/eui';
 import { i18n } from '@osd/i18n';
+import { QueryWarning, QueryWarningsCallout } from '../../../common/query_warnings';
 import { TimeRange } from '../../common/types/service_details_types';
 import { PromQLLineChart } from '../../shared/components/promql_line_chart';
 import {
@@ -269,6 +270,7 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
     data: operationsData,
     isLoading: opsLoading,
     error: opsError,
+    warnings: opsWarnings,
   } = useOperations({
     serviceName,
     environment: normalizedEnvironment,
@@ -931,6 +933,7 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
   return (
     <div data-test-subj="serviceOperations">
       <EuiSpacer size="m" />
+      <QueryWarningsCallout warnings={opsWarnings} />
 
       {/* Search bar and latency selector - at top */}
       <EuiFlexGroup gutterSize="m" alignItems="center">

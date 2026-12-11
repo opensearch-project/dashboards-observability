@@ -24,6 +24,7 @@ import {
   EuiLink,
 } from '@elastic/eui';
 import { i18n } from '@osd/i18n';
+import { QueryWarningsCallout } from '../../../common/query_warnings';
 import { TimeRange, GroupedDependency } from '../../common/types/service_details_types';
 import { PromQLLineChart } from '../../shared/components/promql_line_chart';
 import { navigateToServiceDetails } from '../../shared/utils/navigation_utils';
@@ -274,6 +275,7 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
     groupedData: dependenciesData,
     isLoading: depsLoading,
     error: depsError,
+    warnings: depsWarnings,
   } = useDependencies({
     serviceName,
     environment,
@@ -1007,6 +1009,7 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
   return (
     <div data-test-subj="serviceDependencies">
       <EuiSpacer size="m" />
+      <QueryWarningsCallout warnings={depsWarnings} />
 
       {/* Search bar and latency selector - at top under tabs */}
       <EuiFlexGroup gutterSize="m" alignItems="center">

@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { QueryWarning } from '../../../common/query_warnings';
+
 /**
  * Represents a span data row in the correlations flyout
  */
@@ -49,4 +51,6 @@ export interface LogDatasetResult {
    * no `coalesce`) and the rows were fetched wider to be filtered client-side instead.
    */
   filterFallback?: boolean;
+  /** Partial-result warnings of this dataset's logs query. */
+  warnings?: QueryWarning[];
 }

@@ -184,6 +184,69 @@ describe('PPLSearchService', () => {
     });
   });
 
+  describe('partial-result warnings', () => {
+    const warning = {
+      type: 'PARTIAL_RESULT',
+      message: 'Results are partial: 1 of 4 shards did not return data.',
+      detail: '_shards: total 4, successful 3, skipped 0, failed 0',
+    };
+
+    it('passes the warnings of a data frame response through to the result', async () => {
+      (coreRefs.http!.post as jest.Mock).mockResolvedValue({
+        body: {
+          fields: [{ name: 'operation.name', values: ['GET /users'] }],
+          size: 1,
+          meta: { warnings: [warning] },
+        },
+      });
+
+      const result = await service.listServiceOperations({
+        queryIndex: 'test-index',
+        startTime: 1000,
+        endTime: 2000,
+        keyAttributes: { Environment: 'prod', Name: 'api-gateway' },
+        dataset: mockDataset,
+      });
+
+      expect(result.warnings).toEqual([warning]);
+    });
+
+    it('returns no warnings for a complete response', async () => {
+      (coreRefs.http!.post as jest.Mock).mockResolvedValue({
+        body: { fields: [{ name: 'operation.name', values: ['GET /users'] }], size: 1 },
+      });
+
+      const result = await service.listServiceOperations({
+        queryIndex: 'test-index',
+        startTime: 1000,
+        endTime: 2000,
+        keyAttributes: { Environment: 'prod', Name: 'api-gateway' },
+        dataset: mockDataset,
+      });
+
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('gathers the warnings of the service list query', async () => {
+      (coreRefs.http!.post as jest.Mock).mockResolvedValue({
+        body: {
+          fields: [{ name: 'service.name', values: ['svc1'] }],
+          size: 1,
+          meta: { warnings: [warning] },
+        },
+      });
+
+      const result = await service.listServices({
+        queryIndex: 'test-index',
+        startTime: 1000,
+        endTime: 2000,
+        dataset: mockDataset,
+      });
+
+      expect(result.warnings).toEqual([warning]);
+    });
+  });
+
   describe('listServiceOperations', () => {
     it('should execute PPL query and transform operations', async () => {
       const mockResponse = {

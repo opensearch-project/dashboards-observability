@@ -4,6 +4,7 @@
  */
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
+import { QueryWarning } from '../../../common/query_warnings';
 import { PPLSearchService } from '../../query_services/ppl_search_service';
 import { DatasetConfig } from '../../common/types/apm_types';
 import { useApmConfig } from '../../config/apm_config_context';
@@ -29,6 +30,8 @@ export interface UseServiceMapResult {
   availableGroupByAttributes: Record<string, string[]>;
   /** True when the edge query hit its row cap, so the topology is incomplete. */
   truncated: boolean;
+  /** Partial-result warnings of the queries behind the topology. */
+  warnings: QueryWarning[];
   refetch: () => void;
 }
 
@@ -49,6 +52,7 @@ export const useServiceMap = (params: UseServiceMapParams): UseServiceMapResult 
   const [nodes, setNodes] = useState<ServiceMapNode[]>([]);
   const [edges, setEdges] = useState<ServiceMapEdge[]>([]);
   const [truncated, setTruncated] = useState(false);
+  const [warnings, setWarnings] = useState<QueryWarning[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [availableGroupByAttributes, setAvailableGroupByAttributes] = useState<
@@ -123,6 +127,7 @@ export const useServiceMap = (params: UseServiceMapParams): UseServiceMapResult 
         setNodes(response.Nodes || []);
         setEdges(response.Edges || []);
         setTruncated(response.truncated ?? false);
+        setWarnings(response.warnings ?? []);
         setAvailableGroupByAttributes(response.AvailableGroupByAttributes || {});
       } catch (err) {
         if (abortController.signal.aborted) return;
@@ -131,6 +136,7 @@ export const useServiceMap = (params: UseServiceMapParams): UseServiceMapResult 
         setNodes([]);
         setEdges([]);
         setTruncated(false);
+        setWarnings([]);
       } finally {
         if (!abortController.signal.aborted) {
           setIsLoading(false);
@@ -164,6 +170,7 @@ export const useServiceMap = (params: UseServiceMapParams): UseServiceMapResult 
     error,
     availableGroupByAttributes,
     truncated,
+    warnings,
     refetch,
   };
 };

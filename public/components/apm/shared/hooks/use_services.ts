@@ -4,6 +4,7 @@
  */
 
 import { useState, useEffect, useMemo, useRef } from 'react';
+import { QueryWarning } from '../../../common/query_warnings';
 import { PPLSearchService } from '../../query_services/ppl_search_service';
 import { ServiceTableItem } from '../../common/types/service_types';
 import { DatasetConfig } from '../../common/types/apm_types';
@@ -23,6 +24,8 @@ export interface UseServicesResult {
   availableGroupByAttributes: Record<string, string[]>;
   /** The catalog is partial: the connection page cap was reached or a later page failed. */
   truncated: boolean;
+  /** Partial-result warnings of the queries behind the list. */
+  warnings: QueryWarning[];
   refetch: () => void;
 }
 
@@ -46,6 +49,7 @@ export const useServices = (params: UseServicesParams): UseServicesResult => {
   const [availableGroupByAttributes, setAvailableGroupByAttributes] = useState<
     Record<string, string[]>
   >({});
+  const [warnings, setWarnings] = useState<QueryWarning[]>([]);
   const [refetchTrigger, setRefetchTrigger] = useState(0);
 
   // Get config values
@@ -117,6 +121,7 @@ export const useServices = (params: UseServicesParams): UseServicesResult => {
         const response = await pplSearchService.listServices(fetchParams, controller.signal);
         if (!isCurrent()) return;
         setTruncated(!!response.truncated);
+        setWarnings(response.warnings ?? []);
 
         // Response is now an object with ServiceSummaries and AvailableGroupByAttributes
         const availableAttributes = response.AvailableGroupByAttributes || {};
@@ -146,6 +151,7 @@ export const useServices = (params: UseServicesParams): UseServicesResult => {
         setError(err instanceof Error ? err : new Error('Unknown error'));
         setData([]);
         setTruncated(false);
+        setWarnings([]);
       }
       setLoadedRequest(request);
       setIsLoading(false);
@@ -170,6 +176,7 @@ export const useServices = (params: UseServicesParams): UseServicesResult => {
     error,
     availableGroupByAttributes,
     truncated,
+    warnings,
     refetch,
   };
 };

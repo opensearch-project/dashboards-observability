@@ -35,6 +35,7 @@ import {
   EuiDescriptionListTitle,
   EuiDescriptionListDescription,
 } from '@elastic/eui';
+import { QueryWarning, QueryWarningsCallout } from '../../../common/query_warnings';
 import { coreRefs } from '../../../../framework/core_refs';
 import { useApmConfig } from '../../config/apm_config_context';
 import { useCorrelatedLogs } from '../hooks/use_apm_config';
@@ -145,6 +146,7 @@ export const ServiceCorrelationsFlyout: React.FC<ServiceCorrelationsFlyoutProps>
     undefined
   );
   const [spansError, setSpansError] = useState<Error | null>(null);
+  const [spansWarnings, setSpansWarnings] = useState<QueryWarning[]>([]);
   const [expandedSpanRows, setExpandedSpanRows] = useState<Record<string, React.ReactNode>>({});
 
   // Logs state - one entry per correlated dataset
@@ -380,6 +382,7 @@ export const ServiceCorrelationsFlyout: React.FC<ServiceCorrelationsFlyoutProps>
         }));
 
         setSpans(spansData);
+        setSpansWarnings(response.warnings ?? []);
 
         // Extract unique traceIds for log correlation
         const traceIds = [
@@ -575,6 +578,7 @@ export const ServiceCorrelationsFlyout: React.FC<ServiceCorrelationsFlyoutProps>
               logs: logsData,
               loading: false,
               filterFallback,
+              warnings: response.warnings ?? [],
               dataSourceId: dataset.dataSourceId,
               dataSourceTitle: dataset.dataSourceTitle,
             },
@@ -1249,6 +1253,14 @@ export const ServiceCorrelationsFlyout: React.FC<ServiceCorrelationsFlyoutProps>
   // Build tabs - conditionally include Attributes tab based on filters.
   // Not memoized: the tab-content values it depends on (spans/logs/attributes)
   // are recomputed each render, so a useMemo here would never hit its cache.
+  // The spans and logs tabs each run their own PPL queries, so the line follows the open tab.
+  const tabWarnings =
+    selectedTabId === 'spans'
+      ? spansWarnings
+      : selectedTabId === 'logs'
+        ? logResults.flatMap((result) => result.warnings ?? [])
+        : [];
+
   const tabs: EuiTabbedContentTab[] = ((): EuiTabbedContentTab[] => {
     const tabList: EuiTabbedContentTab[] = [];
 
@@ -1371,6 +1383,7 @@ export const ServiceCorrelationsFlyout: React.FC<ServiceCorrelationsFlyoutProps>
         )}
       </EuiFlyoutHeader>
       <EuiFlyoutBody>
+        <QueryWarningsCallout warnings={tabWarnings} />
         <EuiTabbedContent
           tabs={tabs}
           initialSelectedTab={initialSelectedTab}

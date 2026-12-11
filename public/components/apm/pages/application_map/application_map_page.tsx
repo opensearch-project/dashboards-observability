@@ -22,6 +22,7 @@ import {
   EuiPanel,
   EuiText,
 } from '@elastic/eui';
+import { QueryWarningsCallout } from '../../../common/query_warnings';
 import { ChromeStart, NotificationsStart } from '../../../../../../../src/core/public';
 import { useOpenOnUrlMarker } from '../../../../../../../src/plugins/opensearch_dashboards_utils/public';
 import { useApmConfig } from '../../config/apm_config_context';
@@ -1176,6 +1177,8 @@ export const ApplicationMapPage: React.FC<ApplicationMapPageProps> = ({
                 />
               </>
             )}
+
+            <QueryWarningsCallout warnings={full.warnings} />
 
             {/* Edge-cap truncation notice: the graph's node-count notice does
                 not cover a dense mesh where edges are cut before the node cap. */}

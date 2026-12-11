@@ -132,6 +132,7 @@ import { DirectQueryRunning } from './direct_query_running';
 import { DataGrid } from './events_views/data_grid';
 import { LogPatterns } from './log_patterns/log_patterns';
 import { NoResults } from './no_results';
+import { QueryWarningsCallout } from '../../common/query_warnings';
 import { ObservabilitySideBar } from './sidebar/observability_sidebar';
 import { getTimeRangeFromCountDistribution, HitsCounter, Timechart } from './timechart';
 import { ExplorerVisualizations } from './visualizations';
@@ -210,6 +211,7 @@ export const Explorer = ({
     return explorerSearchMeta.datasources?.[0]?.type
       ? dataSourcePluggables[explorerSearchMeta?.datasources[0]?.type]
       : dataSourcePluggables.DEFAULT_INDEX_PATTERNS;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [explorerSearchMeta.datasources]);
   const { ui } =
     currentPluggable?.getComponentSetForVariation(
@@ -328,6 +330,7 @@ export const Explorer = ({
         setEndTime(endTimeRange);
       }
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -355,6 +358,7 @@ export const Explorer = ({
           setRefresh({});
         });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const getErrorHandler = (title: string) => {
@@ -473,6 +477,7 @@ export const Explorer = ({
         callbackInApp(() => prepareAvailability());
       }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appBasedRef.current]);
 
   useEffect(() => {
@@ -482,6 +487,7 @@ export const Explorer = ({
     ) {
       setSelectedContentTab(TAB_CHART_ID);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -489,6 +495,7 @@ export const Explorer = ({
       updateTabData(savedObjectId);
       isObjectIdUpdatedFromSave.current = false;
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [savedObjectId]);
 
   const handleTimePickerChange = async (timeRange: string[]) => {
@@ -576,6 +583,7 @@ export const Explorer = ({
       return hits;
     }
     return 0;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [countDistribution?.data]);
 
   const showTimeBasedComponents =
@@ -586,6 +594,7 @@ export const Explorer = ({
   const mainContent = useMemo(() => {
     return (
       <div className="dscWrapper">
+        <QueryWarningsCallout warnings={explorerData?.warnings ?? []} />
         {explorerData && !isEmpty(explorerData.jsonData) ? (
           <EuiFlexGroup direction="column" gutterSize="none">
             {showTimeBasedComponents && (
@@ -705,6 +714,7 @@ export const Explorer = ({
         )}
       </div>
     );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     isPanelTextFieldInvalid,
     explorerData,
@@ -737,6 +747,7 @@ export const Explorer = ({
       appData: { fromApp: appLogEvents },
       explorer: { explorerData, explorerFields, query, http, pplService },
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [curVisId, explorerVisualizations, explorerFields, query, userVizConfigs]);
 
   const callbackForConfig = (childFunc: () => void) => {
@@ -767,6 +778,7 @@ export const Explorer = ({
         }
       />
     );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     query,
     curVisId,
@@ -914,6 +926,7 @@ export const Explorer = ({
       }
     }
     soClient.save();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     query,
     curVisId,
@@ -934,7 +947,7 @@ export const Explorer = ({
     delayTime: number
   ) => {
     setLiveTailName(name);
-    setLiveTailTabId((curSelectedTabId.current as unknown) as string);
+    setLiveTailTabId(curSelectedTabId.current as unknown as string);
     setIsLiveTailOn(true);
     setToast('Live tail On', 'success', '', 'right', 2000);
     setIsLiveTailPopoverOpen(false);
@@ -968,6 +981,7 @@ export const Explorer = ({
     if (isEqual(selectedContentTabId, TAB_CHART_ID) || !browserTabFocus) {
       stopLive();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedContentTabId, browserTabFocus]);
 
   // stop live tail if the page is moved using breadcrumbs
@@ -999,6 +1013,7 @@ export const Explorer = ({
       await updateQueryInStore(tempQuery);
       fetchData(startingTime, endingTime);
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [tempQuery]
   );
 
