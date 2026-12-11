@@ -12,6 +12,7 @@
  */
 
 import type { Suggestion, SuggestionKind } from './suggest_engine';
+import { escapePromQLLabel } from '../../query_services/query_requests/escape_utils';
 
 export type WindowOption = '1h' | '24h' | '7d';
 
@@ -56,7 +57,7 @@ export function buildLiveQueries(
 // --- APM span-derived (gauges) ---
 
 function buildApmAvailabilityQueries(service: string, win: WindowOption): [string, string, string] {
-  const selector = `service="${service}",remoteService="",namespace="span_derived"`;
+  const selector = `service="${escapePromQLLabel(service)}",remoteService="",namespace="span_derived"`;
   const ratio =
     `(sum(sum_over_time(request{${selector}}[${win}])) - sum(sum_over_time(fault{${selector}}[${win}]))) ` +
     `/ sum(sum_over_time(request{${selector}}[${win}]))`;
@@ -70,7 +71,7 @@ function buildApmLatencyQueries(service: string, win: WindowOption): [string, st
   // `le` series reports observations in the bucket range, not "≤ le". The raw
   // bucket-based fraction-under-threshold SLI is unreliable here, so we only
   // emit observed p99; the UI compares it against the template's bound.
-  const selector = `service="${service}",remoteService="",namespace="span_derived"`;
+  const selector = `service="${escapePromQLLabel(service)}",remoteService="",namespace="span_derived"`;
   const p99 = `histogram_quantile(0.99, sum by (le)(sum_over_time(latency_seconds_bucket{${selector}}[${win}]))) * 1000`;
   const samples = `sum(sum_over_time(latency_seconds_count{${selector}}[${win}]))`;
   return [LIVE_NO_EMIT, samples, p99];
@@ -86,11 +87,11 @@ function buildApmLatencyQueries(service: string, win: WindowOption): [string, st
 function otelDimensionSelector(suggestion: Suggestion): string {
   const dims =
     suggestion.input.spec.sli.type === 'single' ? suggestion.input.spec.sli.dimensions : [];
-  const parts = dims.filter((d) => d.value).map((d) => `${d.name}="${d.value}"`);
+  const parts = dims.filter((d) => d.value).map((d) => `${d.name}="${escapePromQLLabel(d.value)}"`);
   // Fallback: scope to the spec's service field via `service_name`. Better to
   // over-match than to emit an unscoped aggregate.
   if (parts.length === 0 && suggestion.input.spec.service) {
-    parts.push(`service_name="${suggestion.input.spec.service}"`);
+    parts.push(`service_name="${escapePromQLLabel(suggestion.input.spec.service)}"`);
   }
   return parts.join(',');
 }
@@ -133,7 +134,7 @@ function buildRpcAvailabilityQueries(
 ): [string, string, string] {
   const metric = 'rpc_server_duration_seconds_count';
   const bucketMetric = 'rpc_server_duration_seconds_bucket';
-  const selector = `rpc_service="${rpcService}"`;
+  const selector = `rpc_service="${escapePromQLLabel(rpcService)}"`;
   const ratio =
     `sum(rate(${metric}{${selector},rpc_grpc_status_code="0"}[${win}])) ` +
     `/ sum(rate(${metric}{${selector}}[${win}]))`;
@@ -145,7 +146,7 @@ function buildRpcAvailabilityQueries(
 function buildRpcLatencyQueries(rpcService: string, win: WindowOption): [string, string, string] {
   const metric = 'rpc_server_duration_seconds_bucket';
   const countMetric = 'rpc_server_duration_seconds_count';
-  const selector = `rpc_service="${rpcService}"`;
+  const selector = `rpc_service="${escapePromQLLabel(rpcService)}"`;
   const p99 = `histogram_quantile(0.99, sum by (le)(rate(${metric}{${selector}}[${win}]))) * 1000`;
   const samples = `sum(increase(${countMetric}{${selector}}[${win}]))`;
   return [LIVE_NO_EMIT, samples, p99];

@@ -128,6 +128,22 @@ describe('generateSuggestionsFromServices (back-compat alias)', () => {
     expect(dimsByName.remoteService).toBe('');
   });
 
+  it('escapes the service name in the generated PromQL selectors', () => {
+    const [avail] = generateSuggestionsFromServices({
+      datasourceId: 'ds-2',
+      services: [{ serviceName: 'we"ird\\svc' }],
+    });
+    const def = getPromSli(avail.input.spec.sli);
+    const expr =
+      def.customExpr?.mode === 'events'
+        ? def.customExpr
+        : (undefined as never as { goodQuery: string; totalQuery: string });
+    expect(expr.totalQuery).toContain('service="we\\"ird\\\\svc"');
+    expect(expr.goodQuery).toContain('service="we\\"ird\\\\svc"');
+    // The raw name is still what `detected` reports.
+    expect(avail.detected.service).toBe('we"ird\\svc');
+  });
+
   it('propagates environment into the `detected` map when present', () => {
     const [avail] = generateSuggestionsFromServices({
       datasourceId: 'ds-2',

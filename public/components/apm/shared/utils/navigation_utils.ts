@@ -336,9 +336,9 @@ export function navigateToExploreTraces(
   filterPpl?: string
 ): void {
   // PPL query - URL encoded via encodeURIComponent
-  let pplQuery = `| where serviceName = "${serviceName}"`;
+  let pplQuery = `| where serviceName = "${escapePplString(serviceName)}"`;
   if (operationFilter) {
-    pplQuery += ` | where name = "${operationFilter}"`;
+    pplQuery += ` | where name = "${escapePplString(operationFilter)}"`;
   }
   if (filterPpl) pplQuery += filterPpl;
 
@@ -556,9 +556,9 @@ export function navigateToExploreLogs(
 ): void {
   // PPL query - URL encoded via encodeURIComponent below
   // Note: Use double quotes for string literals to avoid RISON single-quote conflicts
-  let pplQuery = `| where \`${serviceNameField}\` = "${serviceName}"`;
+  let pplQuery = `| where \`${serviceNameField}\` = "${escapePplString(serviceName)}"`;
   if (traceIds && traceIds.length > 0 && traceIdField) {
-    const traceIdList = traceIds.map((id) => `"${id}"`).join(', ');
+    const traceIdList = traceIds.map((id) => `"${escapePplString(id)}"`).join(', ');
     pplQuery += ` | where \`${traceIdField}\` IN (${traceIdList})`;
   }
   if (filterPpl) pplQuery += filterPpl;

@@ -344,4 +344,66 @@ describe('ServiceCorrelationsFlyout time range', () => {
     fireEvent.click(await screen.findByTestId('apmCorrelationsExploreTraces'));
     expect((navigateToExploreTraces as jest.Mock).mock.calls.pop()[5]).toBe('Local Cluster');
   });
+
+  describe('escaping of names interpolated into PPL', () => {
+    // Injection-shaped and quote/backslash-bearing values must stay inside their literal.
+    const hostile = "x' or serviceName = 'flagd";
+
+    it('escapes the service and operation names in the span query', async () => {
+      render(
+        <ServiceCorrelationsFlyout
+          {...props}
+          serviceName={hostile}
+          operationFilter={"GET /it's\\path"}
+          timeRange={fixedRange}
+        />
+      );
+      await waitFor(() =>
+        expect(queries().some((q) => q.includes('otel-v1-apm-span*'))).toBe(true)
+      );
+      const spanQuery = queries().find((q) => q.includes('otel-v1-apm-span*')) as string;
+      expect(spanQuery).toContain("where serviceName = 'x'' or serviceName = ''flagd'");
+      expect(spanQuery).toContain("where name = 'GET /it''s\\\\path'");
+      // The hostile value never closes its literal: the only unescaped quotes are the
+      // delimiters of the two string literals.
+      expect(spanQuery).not.toContain("serviceName = 'x' or");
+    });
+
+    it('escapes the trace ids in the filtered log query', async () => {
+      mockExecuteQuery.mockImplementation(async (q: string) =>
+        q.includes('otel-v1-apm-span*')
+          ? { jsonData: [{ ...span("a'b"), traceId: "t' or 1=1 --" }] }
+          : { jsonData: [] }
+      );
+      render(
+        <ServiceCorrelationsFlyout
+          {...props}
+          operationFilter="op"
+          initialTab="logs"
+          timeRange={fixedRange}
+        />
+      );
+      await waitFor(() =>
+        expect(queries().some((q) => q.includes('otel-logs*') && q.includes('IN ('))).toBe(true)
+      );
+      const logQuery = queries().find(
+        (q) => q.includes('otel-logs*') && q.includes('IN (')
+      ) as string;
+      expect(logQuery).toContain("IN ('t'' or 1=1 --')");
+    });
+
+    it('escapes the service name in the log query', async () => {
+      render(
+        <ServiceCorrelationsFlyout
+          {...props}
+          serviceName={hostile}
+          initialTab="logs"
+          timeRange={fixedRange}
+        />
+      );
+      await waitFor(() => expect(queries().some((q) => q.includes('otel-logs*'))).toBe(true));
+      const logQuery = queries().find((q) => q.includes('otel-logs*')) as string;
+      expect(logQuery).toContain("`serviceName` = 'x'' or serviceName = ''flagd'");
+    });
+  });
 });
