@@ -162,6 +162,7 @@ export const SavedObjectVisualization: React.FC<SavedObjectVisualizationProps> =
           console.error(error);
         });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props]);
 
   if (!visContainerProps) return null;

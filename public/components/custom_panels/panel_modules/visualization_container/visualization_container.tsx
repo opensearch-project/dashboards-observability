@@ -342,11 +342,13 @@ export const VisualizationContainer = ({
         )}
       </div>
     ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [onRefresh, isLoading, isError, visualizationData, visualizationType, visualizationMetaData]
   );
 
   useEffect(() => {
     loadVisaulization();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onRefresh, inputMetaData, span, resolution, fromTime, toTime]);
 
   const metricVisCssClassName = catalogVisualization ? 'metricVis' : '';

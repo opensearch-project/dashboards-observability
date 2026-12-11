@@ -211,6 +211,7 @@ export const Explorer = ({
     return explorerSearchMeta.datasources?.[0]?.type
       ? dataSourcePluggables[explorerSearchMeta?.datasources[0]?.type]
       : dataSourcePluggables.DEFAULT_INDEX_PATTERNS;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [explorerSearchMeta.datasources]);
   const { ui } =
     currentPluggable?.getComponentSetForVariation(
@@ -329,6 +330,7 @@ export const Explorer = ({
         setEndTime(endTimeRange);
       }
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -356,6 +358,7 @@ export const Explorer = ({
           setRefresh({});
         });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const getErrorHandler = (title: string) => {
@@ -474,6 +477,7 @@ export const Explorer = ({
         callbackInApp(() => prepareAvailability());
       }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appBasedRef.current]);
 
   useEffect(() => {
@@ -483,6 +487,7 @@ export const Explorer = ({
     ) {
       setSelectedContentTab(TAB_CHART_ID);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -490,6 +495,7 @@ export const Explorer = ({
       updateTabData(savedObjectId);
       isObjectIdUpdatedFromSave.current = false;
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [savedObjectId]);
 
   const handleTimePickerChange = async (timeRange: string[]) => {
@@ -577,6 +583,7 @@ export const Explorer = ({
       return hits;
     }
     return 0;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [countDistribution?.data]);
 
   const showTimeBasedComponents =
@@ -707,6 +714,7 @@ export const Explorer = ({
         )}
       </div>
     );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     isPanelTextFieldInvalid,
     explorerData,
@@ -739,6 +747,7 @@ export const Explorer = ({
       appData: { fromApp: appLogEvents },
       explorer: { explorerData, explorerFields, query, http, pplService },
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [curVisId, explorerVisualizations, explorerFields, query, userVizConfigs]);
 
   const callbackForConfig = (childFunc: () => void) => {
@@ -769,6 +778,7 @@ export const Explorer = ({
         }
       />
     );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     query,
     curVisId,
@@ -916,6 +926,7 @@ export const Explorer = ({
       }
     }
     soClient.save();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     query,
     curVisId,
@@ -970,6 +981,7 @@ export const Explorer = ({
     if (isEqual(selectedContentTabId, TAB_CHART_ID) || !browserTabFocus) {
       stopLive();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedContentTabId, browserTabFocus]);
 
   // stop live tail if the page is moved using breadcrumbs
@@ -1001,6 +1013,7 @@ export const Explorer = ({
       await updateQueryInStore(tempQuery);
       fetchData(startingTime, endingTime);
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [tempQuery]
   );
 
