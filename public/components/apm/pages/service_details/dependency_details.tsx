@@ -17,6 +17,7 @@ import {
   EuiTitle,
 } from '@elastic/eui';
 import { i18n } from '@osd/i18n';
+import { QueryWarning, QueryWarningsCallout } from '../../../common/query_warnings';
 import { TimeRange } from '../../common/types/service_details_types';
 import { PromQLMetricCard } from '../../shared/components/promql_metric_card';
 import { PromQLLineChart } from '../../shared/components/promql_line_chart';
@@ -126,6 +127,7 @@ export const DependencyDetails: React.FC<DependencyDetailsProps> = ({
   const [spans, setSpans] = useState<SpanRow[]>([]);
   const [spansLoading, setSpansLoading] = useState(false);
   const [spansError, setSpansError] = useState<string | null>(null);
+  const [spansWarnings, setSpansWarnings] = useState<QueryWarning[]>([]);
 
   const promqlService = useMemo(() => {
     if (!prometheusConnectionId) return null;
@@ -208,6 +210,7 @@ export const DependencyDetails: React.FC<DependencyDetailsProps> = ({
         // Service-map documents written before dependencyAttributes existed have none
         // mapped; the node name is parsed instead, without querying for them.
         let attributes: Record<string, string> = {};
+        const warnings: QueryWarning[] = [];
         const hasDependencyAttributes = Array.from(serviceMapFields).some((f) =>
           f.startsWith('targetNode.dependencyAttributes.')
         );
@@ -224,6 +227,7 @@ export const DependencyDetails: React.FC<DependencyDetailsProps> = ({
             signal
           );
           if (signal.aborted) return;
+          warnings.push(...(attrResp.warnings ?? []));
           attributes = flattenDependencyAttributes(
             attrResp.jsonData?.[0]?.['targetNode.dependencyAttributes']
           );
@@ -252,10 +256,12 @@ export const DependencyDetails: React.FC<DependencyDetailsProps> = ({
           startTime: item.startTime || '',
         }));
         setSpans(rows);
+        setSpansWarnings([...warnings, ...(resp.warnings ?? [])]);
       } catch (e) {
         if (!signal.aborted) {
           console.error('[DependencyDetails] Failed to fetch dependency spans:', e);
           setSpans([]);
+          setSpansWarnings([]);
           setSpansError(errorMessage(e));
         }
       } finally {
@@ -380,6 +386,7 @@ export const DependencyDetails: React.FC<DependencyDetailsProps> = ({
   return (
     <div data-test-subj="dependencyDetails">
       <EuiSpacer size="m" />
+      <QueryWarningsCallout warnings={spansWarnings} />
       {/* Name is already shown in the page chrome header; here we add the type badge
           and a short explanation of where the metrics come from. */}
       <EuiFlexGroup alignItems="center" gutterSize="s" responsive={false}>
