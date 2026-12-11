@@ -132,6 +132,7 @@ import { DirectQueryRunning } from './direct_query_running';
 import { DataGrid } from './events_views/data_grid';
 import { LogPatterns } from './log_patterns/log_patterns';
 import { NoResults } from './no_results';
+import { QueryWarningsCallout } from '../../common/query_warnings';
 import { ObservabilitySideBar } from './sidebar/observability_sidebar';
 import { getTimeRangeFromCountDistribution, HitsCounter, Timechart } from './timechart';
 import { ExplorerVisualizations } from './visualizations';
@@ -586,6 +587,7 @@ export const Explorer = ({
   const mainContent = useMemo(() => {
     return (
       <div className="dscWrapper">
+        <QueryWarningsCallout warnings={explorerData?.warnings ?? []} />
         {explorerData && !isEmpty(explorerData.jsonData) ? (
           <EuiFlexGroup direction="column" gutterSize="none">
             {showTimeBasedComponents && (
@@ -934,7 +936,7 @@ export const Explorer = ({
     delayTime: number
   ) => {
     setLiveTailName(name);
-    setLiveTailTabId((curSelectedTabId.current as unknown) as string);
+    setLiveTailTabId(curSelectedTabId.current as unknown as string);
     setIsLiveTailOn(true);
     setToast('Live tail On', 'success', '', 'right', 2000);
     setIsLiveTailPopoverOpen(false);

@@ -1,0 +1,89 @@
+// Light-theme values are tuned from OUI colors to the UX mock; dark theme keeps OUI's shades.
+$obsQueryWarningsBg: lightOrDarkTheme(
+  mix($euiColorWarning, $euiColorEmptyShade, 13%),
+  shade($euiColorWarning, 70%)
+);
+$obsQueryWarningsBorder: lightOrDarkTheme(shade($euiColorWarning, 7%), $euiColorWarning);
+$obsQueryWarningsInk: lightOrDarkTheme(shade($euiColorWarning, 50%), $euiColorWarningText);
+$obsQueryWarningsIcon: lightOrDarkTheme(shade($euiColorWarning, 40%), $euiColorWarningText);
+$obsQueryWarningsBadgeBorder: lightOrDarkTheme(
+  mix($euiColorWarning, $euiColorEmptyShade, 50%),
+  shade($euiColorWarning, 40%)
+);
+$obsQueryWarningsCodeBg: lightOrDarkTheme(
+  mix($euiColorLightestShade, $euiColorEmptyShade, 45%),
+  $euiColorLightestShade
+);
+$obsQueryWarningsRule: lightOrDarkTheme(
+  mix($euiColorLightShade, $euiColorEmptyShade, 70%),
+  $euiColorLightShade
+);
+
+// One 32px line, so the results stay near the top.
+.obsQueryWarnings__line {
+  min-height: $euiSizeXL;
+  padding: $euiSizeXS $euiSizeS $euiSizeXS $euiSizeM;
+  display: flex;
+  align-items: center;
+  background-color: $obsQueryWarningsBg;
+  border-left: $euiBorderWidthThick * 2 solid $obsQueryWarningsBorder;
+}
+
+.obsQueryWarnings__row {
+  flex-grow: 1;
+}
+
+.obsQueryWarnings__icon {
+  color: $obsQueryWarningsIcon;
+  fill: $obsQueryWarningsIcon;
+}
+
+.obsQueryWarnings__text {
+  min-width: 0;
+  color: $euiTextColor;
+}
+
+.obsQueryWarnings__title {
+  color: $obsQueryWarningsInk;
+  font-weight: $euiFontWeightSemiBold;
+  margin-right: $euiSizeS;
+}
+
+.obsQueryWarnings__summary {
+  margin-right: $euiSizeS;
+}
+
+.obsQueryWarnings__detailsLink {
+  font-weight: $euiFontWeightSemiBold;
+}
+
+.obsQueryWarnings__details {
+  width: $euiSizeXXL * 8.5;
+  color: $euiTextColor;
+}
+
+.obsQueryWarnings__shardsLabel {
+  width: $euiSizeXXL * 2;
+}
+
+// The class is repeated to outrank the OUI component's own background, which it replaces.
+.obsQueryWarnings__errors.obsQueryWarnings__errors {
+  background-color: $obsQueryWarningsCodeBg;
+  border-radius: $euiBorderRadius * 1.5;
+  overflow: hidden;
+}
+
+.obsQueryWarnings__rule.obsQueryWarnings__rule {
+  background-color: $obsQueryWarningsRule;
+}
+
+.obsQueryWarnings__badge.obsQueryWarnings__badge {
+  background-color: $obsQueryWarningsBg;
+  border-color: $obsQueryWarningsBadgeBorder;
+  color: $obsQueryWarningsInk;
+  font-weight: $euiFontWeightSemiBold;
+
+  svg {
+    fill: $obsQueryWarningsInk;
+  }
+}

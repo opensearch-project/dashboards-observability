@@ -44,6 +44,7 @@ import {
   renderSavedVisualization,
 } from '../../helpers/utils';
 import './visualization_container.scss';
+import { PartialResultIcon, warningsOfResponse } from '../../../common/query_warnings';
 
 /*
  * Visualization container - This module is a placeholder to add visualizations in react-grid-layout
@@ -350,6 +351,27 @@ export const VisualizationContainer = ({
 
   const metricVisCssClassName = catalogVisualization ? 'metricVis' : '';
 
+  const visualizationWarnings = warningsOfResponse(visualizationData);
+  const titleText = (
+    <EuiText grow={false} className="panels-title-text">
+      <EuiToolTip delay="long" position="top" content={visualizationTitle}>
+        <h5 data-test-subj="visualizationHeader">{visualizationTitle}</h5>
+      </EuiToolTip>
+    </EuiText>
+  );
+  // The icon only joins the title when the result is partial, so other panels render as before.
+  const panelTitle =
+    visualizationWarnings.length > 0 ? (
+      <EuiFlexGroup gutterSize="s" alignItems="center" responsive={false}>
+        <EuiFlexItem grow={false}>{titleText}</EuiFlexItem>
+        <EuiFlexItem grow={false}>
+          <PartialResultIcon warnings={visualizationWarnings} />
+        </EuiFlexItem>
+      </EuiFlexGroup>
+    ) : (
+      titleText
+    );
+
   return (
     <>
       <EuiPanel
@@ -365,11 +387,7 @@ export const VisualizationContainer = ({
                 width: '35%',
               }}
             >
-              <EuiText grow={false} className="panels-title-text">
-                <EuiToolTip delay="long" position="top" content={visualizationTitle}>
-                  <h5 data-test-subj="visualizationHeader">{visualizationTitle}</h5>
-                </EuiToolTip>
-              </EuiText>
+              {panelTitle}
             </EuiFlexItem>
             <EuiFlexItem grow={false} className="visualization-action-button">
               {editMode ? (

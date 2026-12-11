@@ -134,4 +134,49 @@ describe('<ParaOutput /> spec', () => {
     );
     expect(document.body).toMatchSnapshot();
   });
+
+  describe('query output', () => {
+    const queryPara = (output: object) =>
+      ({
+        ...sampleParsedParagraghs1[0],
+        uniqueId: 'query-para',
+        isOutputHidden: false,
+        inp: '%ppl source=logs | stats count()',
+        typeOut: ['QUERY'],
+        out: [JSON.stringify(output)],
+      }) as any;
+    const rendered = (para: any) =>
+      render(
+        <ParaOutput
+          http={getOSDHttp()}
+          pplService={new PPLService(getOSDHttp())}
+          para={para}
+          visInput={jest.fn() as any}
+          setVisInput={jest.fn()}
+          DashboardContainerByValueRenderer={jest.fn()}
+        />
+      );
+    const result = { schema: [{ name: 'count()', type: 'long' }], datarows: [[1]] };
+
+    it('shows the partial-result line when the query came back partial', () => {
+      const { queryByTestId } = rendered(
+        queryPara({
+          ...result,
+          warnings: [
+            {
+              type: 'PARTIAL_RESULT',
+              message: 'Results are partial: 1 of 4 shards did not return data.',
+              detail: '_shards: total 4, successful 3, skipped 0, failed 0',
+            },
+          ],
+        })
+      );
+      expect(queryByTestId('queryWarningsCallout')).toBeInTheDocument();
+    });
+
+    it('shows no line for a complete result', () => {
+      const { queryByTestId } = rendered(queryPara(result));
+      expect(queryByTestId('queryWarningsCallout')).not.toBeInTheDocument();
+    });
+  });
 });

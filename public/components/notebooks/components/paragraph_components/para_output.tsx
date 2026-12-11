@@ -18,6 +18,7 @@ import { getOSDHttp, getPPLService, uiSettingsService } from '../../../../../com
 import { VisualizationContainer } from '../../../../components/custom_panels/panel_modules/visualization_container';
 import PPLService from '../../../../services/requests/ppl';
 import { QueryDataGridMemo } from './para_query_grid';
+import { QueryWarningsCallout } from '../../../common/query_warnings';
 
 const createQueryColumns = (jsonColumns: any[]) => {
   let index = 0;
@@ -91,6 +92,7 @@ const OutputBody = ({
                 <b>{inputQuery}</b>
               </EuiText>
               <EuiSpacer />
+              <QueryWarningsCallout warnings={queryObject.warnings ?? []} />
               <QueryDataGridMemo
                 rowCount={queryObject.datarows.length}
                 queryColumns={columns}

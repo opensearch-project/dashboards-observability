@@ -30,6 +30,7 @@ import {
   Criteria,
 } from '@elastic/eui';
 import get from 'lodash/get';
+import { QueryWarning, QueryWarningsCallout } from '../../../common/query_warnings';
 import { ChromeBreadcrumb } from '../../../../../../../src/core/public';
 import { useServices } from '../../shared/hooks/use_services';
 import { useServicesRedMetrics, serviceNodeKey } from '../../shared/hooks/use_services_red_metrics';
@@ -130,6 +131,8 @@ interface ServicesTablePanelProps {
   scopeFellBack: boolean;
   /** The service list is partial (connection page cap reached, or a later page failed). */
   catalogTruncated?: boolean;
+  /** Partial-result warnings of the queries behind the service list. */
+  warnings?: QueryWarning[];
   latencyPercentile: string;
   setLatencyPercentile: (v: 'p99' | 'p90' | 'p50') => void;
   onServiceClick?: (
@@ -179,6 +182,7 @@ const ServicesTablePanelUI: React.FC<ServicesTablePanelProps> = ({
   metricsFailed,
   scopeFellBack,
   catalogTruncated,
+  warnings,
   latencyPercentile,
   setLatencyPercentile,
   onServiceClick,
@@ -273,6 +277,7 @@ const ServicesTablePanelUI: React.FC<ServicesTablePanelProps> = ({
       </EuiFlexGroup>
       <EuiSpacer size="s" />
 
+      <QueryWarningsCallout warnings={warnings ?? []} />
       {catalogTruncated && (
         <>
           <EuiCallOut
@@ -471,6 +476,7 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
     error,
     availableGroupByAttributes,
     truncated: catalogTruncated,
+    warnings: catalogWarnings,
     refetch,
   } = useServices({
     startTime: parsedTimeRange.startTime,
@@ -2025,6 +2031,7 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
                           metricsFailed={!!metricsError}
                           scopeFellBack={scopeFellBack}
                           catalogTruncated={catalogTruncated}
+                          warnings={catalogWarnings}
                           latencyPercentile={latencyPercentile}
                           setLatencyPercentile={setLatencyPercentile}
                           onServiceClick={onServiceClick}

@@ -23,6 +23,7 @@ import {
 import { APPLICATION_MAP_CONSTANTS } from '../common/constants';
 import { ResponseProcessor } from './query_requests/response_processor';
 import { coreRefs } from '../../../framework/core_refs';
+import { QueryWarning, warningsOfResponse } from '../../common/query_warnings';
 import {
   ListServicesRequest,
   GetServiceRequest,
@@ -56,6 +57,7 @@ export class PPLSearchService {
       response: searchResponse,
       truncated,
       partialError,
+      warnings,
     } = await this.executePagedEdgeQuery(
       (offset) => getQueryListServices(queryIndex, startTime, endTime, offset),
       dataset,
@@ -69,6 +71,7 @@ export class PPLSearchService {
       ...ResponseProcessor.transformListServices(searchResponse),
       truncated,
       partialError,
+      warnings,
     };
   }
 
@@ -89,7 +92,10 @@ export class PPLSearchService {
     const searchResponse = await this.executePPLQuery(pplQuery, dataset);
 
     // Transform the response
-    return ResponseProcessor.transformGetService(searchResponse);
+    return {
+      ...ResponseProcessor.transformGetService(searchResponse),
+      warnings: searchResponse?.warnings ?? [],
+    };
   }
 
   /**
@@ -112,7 +118,10 @@ export class PPLSearchService {
     const searchResponse = await this.executePPLQuery(pplQuery, dataset, signal);
 
     // Transform the response
-    return ResponseProcessor.transformListServiceOperations(searchResponse);
+    return {
+      ...ResponseProcessor.transformListServiceOperations(searchResponse),
+      warnings: searchResponse?.warnings ?? [],
+    };
   }
 
   /**
@@ -135,7 +144,10 @@ export class PPLSearchService {
     const searchResponse = await this.executePPLQuery(pplQuery, dataset, signal);
 
     // Transform the response
-    return ResponseProcessor.transformListServiceDependencies(searchResponse);
+    return {
+      ...ResponseProcessor.transformListServiceDependencies(searchResponse),
+      warnings: searchResponse?.warnings ?? [],
+    };
   }
 
   /**
@@ -148,6 +160,7 @@ export class PPLSearchService {
       response: searchResponse,
       truncated,
       partialError,
+      warnings,
     } = await this.executePagedEdgeQuery(
       (offset) => getQueryGetServiceMap(queryIndex, startTime, endTime, offset),
       dataset,
@@ -161,6 +174,7 @@ export class PPLSearchService {
       ...ResponseProcessor.transformGetServiceMap(searchResponse),
       truncated,
       partialError,
+      warnings,
     };
   }
 
@@ -289,7 +303,11 @@ export class PPLSearchService {
       getQuerySliceDistinctEdgeCount(queryIndex, filter, startTime, endTime)
     );
     if (!paged.truncated) {
-      return { ...ResponseProcessor.transformGetServiceMap(paged.response), truncated: false };
+      return {
+        ...ResponseProcessor.transformGetServiceMap(paged.response),
+        truncated: false,
+        warnings: paged.warnings,
+      };
     }
     return this.getServiceMapSliceAggregated(params, filter, signal, names);
   }
@@ -375,8 +393,15 @@ export class PPLSearchService {
     dataset: DatasetConfig,
     signal?: AbortSignal,
     countQuery?: string
-  ): Promise<{ response: any; truncated: boolean; partialError?: Error }> {
+  ): Promise<{
+    response: any;
+    truncated: boolean;
+    partialError?: Error;
+    warnings: QueryWarning[];
+  }> {
     const rows: Array<Record<string, any>> = [];
+    // Any page can come back partial, so keep the warnings of every one.
+    const warnings: QueryWarning[] = [];
     let first: any;
     // The count is a hint: if it fails, paging alone decides.
     const expected = countQuery
@@ -398,9 +423,11 @@ export class PPLSearchService {
           response: { ...first, jsonData: rows, size: rows.length },
           truncated: true,
           partialError: err instanceof Error ? err : new Error('Unknown error'),
+          warnings,
         };
       }
       if (page === 0) first = response;
+      warnings.push(...(response?.warnings ?? []));
       const pageRows: Array<Record<string, any>> = response?.jsonData ?? [];
       rows.push(...pageRows);
       const pageSize = response?.size ?? pageRows.length;
@@ -409,10 +436,11 @@ export class PPLSearchService {
         return {
           response: page === 0 ? response : { ...first, jsonData: rows, size: rows.length },
           truncated: isShortOfCount(rows.length, count),
+          warnings,
         };
       }
     }
-    return { response: { ...first, jsonData: rows, size: rows.length }, truncated: true };
+    return { response: { ...first, jsonData: rows, size: rows.length }, truncated: true, warnings };
   }
 
   /**
@@ -447,6 +475,7 @@ export class PPLSearchService {
    */
   private transformResponse(response: any): any {
     const body = response.body || response;
+    const warnings = warningsOfResponse(response);
 
     // New format uses fields array where each field has values array
     if (body.fields && Array.isArray(body.fields)) {
@@ -465,6 +494,7 @@ export class PPLSearchService {
         schema: body.schema,
         jsonData,
         size,
+        warnings,
       };
     }
 

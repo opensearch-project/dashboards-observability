@@ -21,6 +21,8 @@ import { fetchOtelMetric, getMetricVisConfig } from '../event_analytics/utils/ut
 import { preprocessMetricQuery } from '../common/query_utils';
 import { constructOtelMetricsMetaData } from '../custom_panels/helpers/utils';
 import { useToast } from '../common/toast';
+import { PartialResultIcon, QueryWarning, warningsOfResponse } from '../common/query_warnings';
+import './saved_object_visualization.scss';
 
 interface SavedObjectVisualizationProps {
   savedVisualization: SavedVisualization;
@@ -37,6 +39,7 @@ export const SavedObjectVisualization: React.FC<SavedObjectVisualizationProps> =
   const [visContainerProps, setVisContainerProps] = useState<IVisualizationContainerProps>();
   const [isError, setIsError] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [warnings, setWarnings] = useState<QueryWarning[]>([]);
   const { setToast } = useToast();
 
   useEffect(() => {
@@ -153,6 +156,7 @@ export const SavedObjectVisualization: React.FC<SavedObjectVisualizationProps> =
             explorer: { explorerData: data, explorerFields: data.schema },
           });
           setVisContainerProps(container);
+          setWarnings(warningsOfResponse(data));
         })
         .catch((error: Error) => {
           console.error(error);
@@ -160,5 +164,15 @@ export const SavedObjectVisualization: React.FC<SavedObjectVisualizationProps> =
     }
   }, [props]);
 
-  return visContainerProps ? <Visualization visualizations={visContainerProps} /> : null;
+  if (!visContainerProps) return null;
+  // Charts of a complete result render exactly as before; only a partial one gets the icon.
+  if (warnings.length === 0) return <Visualization visualizations={visContainerProps} />;
+  return (
+    <div className="obsSavedVisualization">
+      <div className="obsSavedVisualization__partial">
+        <PartialResultIcon warnings={warnings} />
+      </div>
+      <Visualization visualizations={visContainerProps} />
+    </div>
+  );
 };
