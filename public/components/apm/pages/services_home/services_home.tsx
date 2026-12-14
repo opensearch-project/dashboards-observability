@@ -15,6 +15,7 @@ import {
   EuiCallOut,
   EuiFlexGroup,
   EuiFlexItem,
+  EuiLoadingSpinner,
   EuiLink,
   EuiPanel,
   EuiButtonIcon,
@@ -776,6 +777,8 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
   const {
     metricsMap,
     isLoading: metricsLoading,
+    isCoreLoading: coreMetricsLoading,
+    isLatencyLoading: latencyLoading,
     error: metricsError,
     scopeFellBack,
     refetch: refetchMetrics,
@@ -800,7 +803,9 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
   }, [refetch, refetchMetrics]);
 
   // Combined loading state for table and filters
-  const isTableLoading = isLoading || metricsLoading;
+  // The table waits for the rows' core numbers only; the latency column fills in on its own
+  // (it is the heaviest query and can fail at long ranges without blanking the rest).
+  const isTableLoading = isLoading || coreMetricsLoading;
 
   // Compute min/max values for range filters based on filtered services' metrics
   const metricRanges = useMemo(() => {
@@ -1298,7 +1303,11 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
           // Use average latency over the time period
           const avgLatency = metrics?.avgLatency;
           const latencyText =
-            avgLatency === undefined ? i18nTexts.unavailable : `${avgLatency.toFixed(0)} ms`;
+            avgLatency === undefined
+              ? latencyLoading
+                ? ''
+                : i18nTexts.unavailable
+              : `${avgLatency.toFixed(0)} ms`;
 
           return (
             <EuiFlexGroup
@@ -1308,7 +1317,11 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
               responsive={false}
             >
               <EuiFlexItem grow={false} style={{ minWidth: APM_CONSTANTS.METRIC_VALUE_MIN_WIDTH }}>
-                <EuiText size="s">{latencyText}</EuiText>
+                {latencyLoading && avgLatency === undefined ? (
+                  <EuiLoadingSpinner size="s" data-test-subj="latencyCellLoading" />
+                ) : (
+                  <EuiText size="s">{latencyText}</EuiText>
+                )}
               </EuiFlexItem>
               {/* Sparkline grows to fill the cell so wide screens get a
                   longer trend; minWidth keeps it readable when the column
@@ -1515,6 +1528,7 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
       onServiceClick,
       metricsMap,
       metricsLoading,
+      latencyLoading,
       timeRange,
       latencyPercentile,
       getSloHealth,
