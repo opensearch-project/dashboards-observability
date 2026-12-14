@@ -594,7 +594,8 @@ export const Explorer = ({
   const mainContent = useMemo(() => {
     return (
       <div className="dscWrapper">
-        {hasPartialResult(explorerData?.warnings) && (
+        {/* With rows the icon sits beside the hit count; with none there is no count to sit by. */}
+        {hasPartialResult(explorerData?.warnings) && isEmpty(explorerData?.jsonData) && (
           <EuiFlexGroup justifyContent="flexEnd" gutterSize="none" responsive={false}>
             <EuiFlexItem grow={false} style={{ padding: '0 8px' }}>
               <PartialResultIcon warnings={explorerData?.warnings} />
@@ -630,6 +631,7 @@ export const Explorer = ({
                           selectedInterval={
                             countDistribution.selectedInterval || selectedIntervalRef.current?.value
                           }
+                          warnings={explorerData?.warnings}
                           {...getTimeChartRange()}
                         />
                       </EuiPanel>
@@ -700,6 +702,7 @@ export const Explorer = ({
                             : explorerData.datarows.length
                         }
                         requestParams={requestParams}
+                        warnings={explorerData?.warnings}
                         startTime={startTime}
                         endTime={endTime}
                         isDefaultDataSource={

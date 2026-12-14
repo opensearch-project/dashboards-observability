@@ -7,6 +7,7 @@ import { EuiSpacer } from '@elastic/eui';
 import sum from 'lodash/sum';
 import React from 'react';
 import { selectCountDistribution } from '../../redux/slices/count_distribution_slice';
+import { QueryWarning } from '../../../common/query_warnings';
 import { CountDistribution } from '../visualizations/count_distribution';
 import { HitsCounter } from './hits_counter';
 import { TimechartHeader } from './timechart_header';
@@ -18,6 +19,8 @@ interface TimechartProps {
   selectedInterval: string;
   startTime?: string;
   endTime?: string;
+  /** Warnings of the count query; a partial result shows an icon beside the hit count. */
+  warnings?: QueryWarning[];
 }
 
 export const Timechart: React.FC<TimechartProps> = (props) => {
@@ -27,6 +30,7 @@ export const Timechart: React.FC<TimechartProps> = (props) => {
         hits={sum(props.countDistribution.data?.['count()'])}
         showResetButton={false}
         onResetQuery={() => {}}
+        warnings={props.warnings}
       />
       <TimechartHeader
         options={props.timeIntervalOptions}
