@@ -26,6 +26,8 @@ export interface ApmPageHeaderProps {
   searchPlaceholder?: string;
   /** Shows the search bar disabled (e.g. when there is nothing on screen to search). */
   searchDisabled?: boolean;
+  /** Extra content between the search bar and the time picker (e.g. a partial-result icon). */
+  append?: React.ReactNode;
 }
 
 /**
@@ -44,6 +46,7 @@ export const ApmPageHeader: React.FC<ApmPageHeaderProps> = ({
   prepend,
   searchPlaceholder: placeholder = searchPlaceholder,
   searchDisabled = false,
+  append,
 }) => {
   return (
     <EuiFlexGroup
@@ -68,6 +71,8 @@ export const ApmPageHeader: React.FC<ApmPageHeaderProps> = ({
           />
         </EuiFlexItem>
       )}
+
+      {append && <EuiFlexItem grow={false}>{append}</EuiFlexItem>}
 
       {/* Time range picker - positioned at right end when search bar is hidden */}
       <EuiFlexItem grow={false}>

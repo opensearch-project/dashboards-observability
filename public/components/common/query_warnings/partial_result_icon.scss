@@ -1,0 +1,13 @@
+/*
+ * Copyright OpenSearch Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+// Same color as the Explore partial-result icon: tuned to the UX mock in the light theme, and
+// OUI's warning text color in the dark theme.
+$obsPartialResultIconColor: lightOrDarkTheme(shade($euiColorWarning, 40%), $euiColorWarningText);
+
+.obsPartialResultIcon {
+  color: $obsPartialResultIconColor;
+  fill: $obsPartialResultIconColor;
+}

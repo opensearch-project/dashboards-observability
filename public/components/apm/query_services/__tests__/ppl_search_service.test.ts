@@ -184,6 +184,69 @@ describe('PPLSearchService', () => {
     });
   });
 
+  describe('partial-result warnings', () => {
+    const warning = {
+      type: 'PARTIAL_RESULT',
+      message: 'Results are partial: 1 of 4 shards did not return data.',
+      detail: '_shards: total 4, successful 3, skipped 0, failed 0',
+    };
+
+    it('passes the warnings of a data frame response through to the result', async () => {
+      (coreRefs.http!.post as jest.Mock).mockResolvedValue({
+        body: {
+          fields: [{ name: 'operation.name', values: ['GET /users'] }],
+          size: 1,
+          meta: { warnings: [warning] },
+        },
+      });
+
+      const result = await service.listServiceOperations({
+        queryIndex: 'test-index',
+        startTime: 1000,
+        endTime: 2000,
+        keyAttributes: { Environment: 'prod', Name: 'api-gateway' },
+        dataset: mockDataset,
+      });
+
+      expect(result.warnings).toEqual([warning]);
+    });
+
+    it('returns no warnings for a complete response', async () => {
+      (coreRefs.http!.post as jest.Mock).mockResolvedValue({
+        body: { fields: [{ name: 'operation.name', values: ['GET /users'] }], size: 1 },
+      });
+
+      const result = await service.listServiceOperations({
+        queryIndex: 'test-index',
+        startTime: 1000,
+        endTime: 2000,
+        keyAttributes: { Environment: 'prod', Name: 'api-gateway' },
+        dataset: mockDataset,
+      });
+
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('gathers the warnings of the service list query', async () => {
+      (coreRefs.http!.post as jest.Mock).mockResolvedValue({
+        body: {
+          fields: [{ name: 'service.name', values: ['svc1'] }],
+          size: 1,
+          meta: { warnings: [warning] },
+        },
+      });
+
+      const result = await service.listServices({
+        queryIndex: 'test-index',
+        startTime: 1000,
+        endTime: 2000,
+        dataset: mockDataset,
+      });
+
+      expect(result.warnings).toEqual([warning]);
+    });
+  });
+
   describe('listServiceOperations', () => {
     it('should execute PPL query and transform operations', async () => {
       const mockResponse = {
@@ -298,6 +361,36 @@ describe('PPLSearchService', () => {
       ]);
       expect(result.size).toBe(3);
       expect(result.truncated).toBe(false);
+    });
+
+    it('keeps the warnings of every page, not just the first', async () => {
+      const warning = (message: string) => ({
+        type: 'PARTIAL_RESULT',
+        message,
+        detail: '_shards: total 4, successful 3, skipped 0, failed 0',
+      });
+      const withWarnings = (names: string[], warnings: unknown[]) => ({
+        body: { ...page(names).body, meta: { warnings } },
+      });
+      routePosts(
+        [
+          withWarnings(['a', 'b'], [warning('first page')]),
+          withWarnings(['c'], [warning('second')]),
+        ],
+        3
+      );
+
+      const result = await service.getServiceMap(params);
+
+      expect(result.warnings.map((w: { message: string }) => w.message)).toEqual([
+        'first page',
+        'second',
+      ]);
+    });
+
+    it('has no warnings when every page was complete', async () => {
+      routePosts([page(['a', 'b']), page(['c'])], 3);
+      expect((await service.getServiceMap(params)).warnings).toEqual([]);
     });
 
     it('stops at the page cap and reports the map as truncated', async () => {
@@ -811,6 +904,52 @@ describe('PPLSearchService', () => {
           'sourceNode.keyAttributes.name',
         ])
       ).toEqual({ 'telemetry.sdk.language': [] });
+    });
+  });
+
+  describe('large-map warnings', () => {
+    const warning = {
+      type: 'PARTIAL_RESULT',
+      message: 'Results are partial: 1 of 4 shards did not return data.',
+      detail: '_shards: total 4, successful 3, skipped 0, failed 0',
+    };
+    const largeParams = {
+      queryIndex: 'test-index',
+      startTime: 1000,
+      endTime: 2000,
+      dataset: mockDataset,
+    };
+    // Every query answers with no rows, but partial.
+    const answerPartial = () =>
+      (coreRefs.http!.post as jest.Mock).mockImplementation(() =>
+        Promise.resolve({ body: { fields: [], size: 0, meta: { warnings: [warning] } } })
+      );
+
+    beforeEach(() => jest.clearAllMocks());
+
+    it('reports the warnings of the overview queries', async () => {
+      answerPartial();
+      const result = await service.getServiceMapOverview(largeParams as any);
+      expect(result.warnings).toContainEqual(warning);
+    });
+
+    it('reports the warnings of an aggregated slice', async () => {
+      answerPartial();
+      const result = await service.getServiceMapSliceAggregated(
+        largeParams as any,
+        {
+          kind: 'names',
+          names: ['a'],
+        } as any
+      );
+      expect(result.warnings).toContainEqual(warning);
+    });
+
+    it('has no warnings when the overview was complete', async () => {
+      (coreRefs.http!.post as jest.Mock).mockImplementation(() =>
+        Promise.resolve({ body: { fields: [], size: 0 } })
+      );
+      expect((await service.getServiceMapOverview(largeParams as any)).warnings).toEqual([]);
     });
   });
 });

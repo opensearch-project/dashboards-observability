@@ -378,4 +378,37 @@ describe('useOperations', () => {
       expect(callArgs.keyAttributes.Environment).toBe('unknown');
     });
   });
+
+  describe('partial-result warnings', () => {
+    const warning = {
+      type: 'PARTIAL_RESULT',
+      message: 'Results are partial: 1 of 4 shards did not return data.',
+      detail: '_shards: total 4, successful 3, skipped 0, failed 0',
+    };
+
+    it('exposes the warnings of the fetch', async () => {
+      mockListServiceOperations.mockResolvedValue({ Operations: [], warnings: [warning] });
+      const { result } = renderHook(() => useOperations(defaultParams));
+      await waitFor(() => expect(result.current.warnings).toEqual([warning]));
+    });
+
+    it('drops them when the next fetch fails', async () => {
+      mockListServiceOperations.mockResolvedValueOnce({ Operations: [], warnings: [warning] });
+      const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const { result } = renderHook(() => useOperations(defaultParams));
+      await waitFor(() => expect(result.current.warnings).toEqual([warning]));
+
+      mockListServiceOperations.mockRejectedValueOnce(new Error('down'));
+      act(() => result.current.refetch());
+      await waitFor(() => expect(result.current.error).not.toBeNull());
+      expect(result.current.warnings).toEqual([]);
+      consoleSpy.mockRestore();
+    });
+
+    it('has no warnings while the config is not ready', () => {
+      (useApmConfig as jest.Mock).mockReturnValue({ config: null });
+      const { result } = renderHook(() => useOperations(defaultParams));
+      expect(result.current.warnings).toEqual([]);
+    });
+  });
 });

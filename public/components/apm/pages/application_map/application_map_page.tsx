@@ -22,6 +22,7 @@ import {
   EuiPanel,
   EuiText,
 } from '@elastic/eui';
+import { hasPartialResult, PartialResultIcon } from '../../../common/query_warnings';
 import { ChromeStart, NotificationsStart } from '../../../../../../../src/core/public';
 import { useOpenOnUrlMarker } from '../../../../../../../src/plugins/opensearch_dashboards_utils/public';
 import { useApmConfig } from '../../config/apm_config_context';
@@ -481,6 +482,15 @@ export const ApplicationMapPage: React.FC<ApplicationMapPageProps> = ({
     };
     return includeDependencies ? slice : removeDependencies(slice.nodes, slice.edges);
   }, [activeSlice, slices.active, mapGraph, includeDependencies, overviewById]);
+  // A large map has no full-map query; its overview, opened group and focused neighborhood each
+  // report their own warnings (the callout lists each distinct one once).
+  const mapWarnings = isLargeMap
+    ? [
+        ...overview.warnings,
+        ...(activeSlice ? (slices.active?.warnings ?? []) : []),
+        ...(focus ? neighborhood.warnings : []),
+      ]
+    : full.warnings;
   const mapTruncated = isLargeMap
     ? overview.truncated ||
       (!!activeSlice && !!slices.active?.truncated) ||
@@ -1163,6 +1173,11 @@ export const ApplicationMapPage: React.FC<ApplicationMapPageProps> = ({
                   : i18nTexts.searchPlaceholder
               }
               searchDisabled={searchUnavailable}
+              append={
+                hasPartialResult(mapWarnings) ? (
+                  <PartialResultIcon warnings={mapWarnings} />
+                ) : undefined
+              }
             />
 
             {/* Active filter badges */}

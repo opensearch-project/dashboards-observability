@@ -4,6 +4,8 @@
  */
 
 import { useState, useEffect, useMemo } from 'react';
+import { QueryWarning } from '../../../common/query_warnings';
+
 import { PPLSearchService } from '../../query_services/ppl_search_service';
 import { ServiceOperation } from '../../common/types/service_details_types';
 import { DatasetConfig } from '../../common/types/apm_types';
@@ -21,6 +23,8 @@ export interface UseOperationsResult {
   data: ServiceOperation[];
   isLoading: boolean;
   error: Error | null;
+  /** Partial-result warnings of the operations query. */
+  warnings: QueryWarning[];
   refetch: () => void;
 }
 
@@ -43,6 +47,7 @@ export const useOperations = (params: UseOperationsParams): UseOperationsResult 
   const [data, setData] = useState<ServiceOperation[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+  const [warnings, setWarnings] = useState<QueryWarning[]>([]);
   const [refetchTrigger, setRefetchTrigger] = useState(0);
 
   // Get config values
@@ -84,6 +89,7 @@ export const useOperations = (params: UseOperationsParams): UseOperationsResult 
     // Skip fetching if config is not ready
     if (!queryIndex || !dataset) {
       setData([]);
+      setWarnings([]);
       setIsLoading(false);
       return;
     }
@@ -93,6 +99,7 @@ export const useOperations = (params: UseOperationsParams): UseOperationsResult 
     const fetchOperations = async () => {
       setIsLoading(true);
       setError(null);
+      setWarnings([]);
 
       try {
         const response = await pplSearchService.listServiceOperations(
@@ -118,11 +125,13 @@ export const useOperations = (params: UseOperationsParams): UseOperationsResult 
         }));
 
         setData(operations);
+        setWarnings(response.warnings ?? []);
       } catch (err) {
         if (abortController.signal.aborted) return;
         console.error('[useOperations] Error fetching operations:', err);
         setError(err instanceof Error ? err : new Error('Unknown error'));
         setData([]);
+        setWarnings([]);
       } finally {
         if (!abortController.signal.aborted) setIsLoading(false);
       }
@@ -138,5 +147,5 @@ export const useOperations = (params: UseOperationsParams): UseOperationsResult 
     setRefetchTrigger((prev) => prev + 1);
   };
 
-  return { data, isLoading, error, refetch };
+  return { data, isLoading, error, warnings, refetch };
 };

@@ -35,6 +35,7 @@ import {
   EuiDescriptionListTitle,
   EuiDescriptionListDescription,
 } from '@elastic/eui';
+import { PartialResultIcon, QueryWarning } from '../../../common/query_warnings';
 import { coreRefs } from '../../../../framework/core_refs';
 import { useApmConfig } from '../../config/apm_config_context';
 import { useCorrelatedLogs } from '../hooks/use_apm_config';
@@ -145,6 +146,7 @@ export const ServiceCorrelationsFlyout: React.FC<ServiceCorrelationsFlyoutProps>
     undefined
   );
   const [spansError, setSpansError] = useState<Error | null>(null);
+  const [spansWarnings, setSpansWarnings] = useState<QueryWarning[]>([]);
   const [expandedSpanRows, setExpandedSpanRows] = useState<Record<string, React.ReactNode>>({});
 
   // Logs state - one entry per correlated dataset
@@ -316,6 +318,8 @@ export const ServiceCorrelationsFlyout: React.FC<ServiceCorrelationsFlyoutProps>
     const fetchSpans = async () => {
       setSpansLoading(true);
       setSpansError(null);
+      // A new fetch is a new result: drop the last one's warnings.
+      setSpansWarnings([]);
       setSpanFilterFallback(false);
       // A previous range's span window must not leak into the log query for this one.
       setSpanTimeRange(undefined);
@@ -380,6 +384,7 @@ export const ServiceCorrelationsFlyout: React.FC<ServiceCorrelationsFlyoutProps>
         }));
 
         setSpans(spansData);
+        setSpansWarnings(response.warnings ?? []);
 
         // Extract unique traceIds for log correlation
         const traceIds = [
@@ -410,6 +415,7 @@ export const ServiceCorrelationsFlyout: React.FC<ServiceCorrelationsFlyoutProps>
       } catch (err) {
         if (cancelled) return;
         setSpansError(err instanceof Error ? err : new Error(String(err)));
+        setSpansWarnings([]);
       } finally {
         if (!cancelled) {
           setSpansRange(fetchRange);
@@ -575,6 +581,7 @@ export const ServiceCorrelationsFlyout: React.FC<ServiceCorrelationsFlyoutProps>
               logs: logsData,
               loading: false,
               filterFallback,
+              warnings: response.warnings ?? [],
               dataSourceId: dataset.dataSourceId,
               dataSourceTitle: dataset.dataSourceTitle,
             },
@@ -1249,6 +1256,9 @@ export const ServiceCorrelationsFlyout: React.FC<ServiceCorrelationsFlyoutProps>
   // Build tabs - conditionally include Attributes tab based on filters.
   // Not memoized: the tab-content values it depends on (spans/logs/attributes)
   // are recomputed each render, so a useMemo here would never hit its cache.
+  // The spans and logs tabs each run their own PPL queries, so each tab carries its own icon.
+  const logsWarnings = logResults.flatMap((result) => result.warnings ?? []);
+
   const tabs: EuiTabbedContentTab[] = ((): EuiTabbedContentTab[] => {
     const tabList: EuiTabbedContentTab[] = [];
 
@@ -1285,6 +1295,9 @@ export const ServiceCorrelationsFlyout: React.FC<ServiceCorrelationsFlyoutProps>
             <EuiIcon type="apmTrace" color={selectedTabId === 'spans' ? 'primary' : 'inherit'} />
           </EuiFlexItem>
           <EuiFlexItem grow={false}>{i18nTexts.tabSpans}</EuiFlexItem>
+          <EuiFlexItem grow={false}>
+            <PartialResultIcon warnings={spansWarnings} />
+          </EuiFlexItem>
         </EuiFlexGroup>
       ),
       content: (
@@ -1304,6 +1317,9 @@ export const ServiceCorrelationsFlyout: React.FC<ServiceCorrelationsFlyoutProps>
             <EuiIcon type="discoverApp" color={selectedTabId === 'logs' ? 'primary' : 'inherit'} />
           </EuiFlexItem>
           <EuiFlexItem grow={false}>{i18nTexts.tabLogs}</EuiFlexItem>
+          <EuiFlexItem grow={false}>
+            <PartialResultIcon warnings={logsWarnings} />
+          </EuiFlexItem>
         </EuiFlexGroup>
       ),
       content: (

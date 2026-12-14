@@ -24,6 +24,7 @@ import {
   EuiLink,
 } from '@elastic/eui';
 import { i18n } from '@osd/i18n';
+import { hasPartialResult, PartialResultIcon } from '../../../common/query_warnings';
 import { TimeRange, GroupedDependency } from '../../common/types/service_details_types';
 import { PromQLLineChart } from '../../shared/components/promql_line_chart';
 import { navigateToServiceDetails } from '../../shared/utils/navigation_utils';
@@ -274,6 +275,7 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
     groupedData: dependenciesData,
     isLoading: depsLoading,
     error: depsError,
+    warnings: depsWarnings,
   } = useDependencies({
     serviceName,
     environment,
@@ -1022,6 +1024,11 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
             compressed
           />
         </EuiFlexItem>
+        {hasPartialResult(depsWarnings) && (
+          <EuiFlexItem grow={false}>
+            <PartialResultIcon warnings={depsWarnings} />
+          </EuiFlexItem>
+        )}
         <EuiFlexItem grow={false}>
           <EuiSuperSelect
             options={LATENCY_OPTIONS}

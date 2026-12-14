@@ -297,4 +297,49 @@ describe('useServiceMap', () => {
       await waitFor(() => expect(result.current.isLoading).toBe(false));
     });
   });
+
+  describe('partial-result warnings', () => {
+    const warning = {
+      type: 'PARTIAL_RESULT',
+      message: 'Results are partial: 1 of 4 shards did not return data.',
+      detail: '_shards: total 4, successful 3, skipped 0, failed 0',
+    };
+
+    it('exposes the warnings of the fetch', async () => {
+      mockGetServiceMap.mockResolvedValue({ Nodes: [], Edges: [], warnings: [warning] });
+      const { result } = renderHook(() => useServiceMap(defaultParams));
+      await waitFor(() => expect(result.current.warnings).toEqual([warning]));
+    });
+
+    it('drops them when the next fetch fails, instead of keeping the last ones', async () => {
+      mockGetServiceMap.mockResolvedValueOnce({ Nodes: [], Edges: [], warnings: [warning] });
+      const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const { result } = renderHook(() => useServiceMap(defaultParams));
+      await waitFor(() => expect(result.current.warnings).toEqual([warning]));
+
+      mockGetServiceMap.mockRejectedValueOnce(new Error('down'));
+      act(() => result.current.refetch());
+      await waitFor(() => expect(result.current.error).not.toBeNull());
+      expect(result.current.warnings).toEqual([]);
+      consoleSpy.mockRestore();
+    });
+
+    it('clears them when the full-map query is turned off (a large map)', async () => {
+      mockGetServiceMap.mockResolvedValue({ Nodes: [], Edges: [], warnings: [warning] });
+      const { result, rerender } = renderHook(
+        ({ enabled }) => useServiceMap({ ...defaultParams, enabled }),
+        { initialProps: { enabled: true } }
+      );
+      await waitFor(() => expect(result.current.warnings).toEqual([warning]));
+
+      rerender({ enabled: false });
+      await waitFor(() => expect(result.current.warnings).toEqual([]));
+    });
+
+    it('has no warnings while the config is not ready', () => {
+      (useApmConfig as jest.Mock).mockReturnValue({ config: null });
+      const { result } = renderHook(() => useServiceMap(defaultParams));
+      expect(result.current.warnings).toEqual([]);
+    });
+  });
 });

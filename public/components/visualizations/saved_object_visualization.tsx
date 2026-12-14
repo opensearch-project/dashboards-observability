@@ -21,6 +21,13 @@ import { fetchOtelMetric, getMetricVisConfig } from '../event_analytics/utils/ut
 import { preprocessMetricQuery } from '../common/query_utils';
 import { constructOtelMetricsMetaData } from '../custom_panels/helpers/utils';
 import { useToast } from '../common/toast';
+import {
+  PartialResultIcon,
+  QueryWarning,
+  hasPartialResult,
+  warningsOfResponse,
+} from '../common/query_warnings';
+import './saved_object_visualization.scss';
 
 interface SavedObjectVisualizationProps {
   savedVisualization: SavedVisualization;
@@ -37,9 +44,12 @@ export const SavedObjectVisualization: React.FC<SavedObjectVisualizationProps> =
   const [visContainerProps, setVisContainerProps] = useState<IVisualizationContainerProps>();
   const [isError, setIsError] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [warnings, setWarnings] = useState<QueryWarning[]>([]);
   const { setToast } = useToast();
 
   useEffect(() => {
+    // A refetch is a new result: the last one's warnings must not outlive it (or a failed refetch).
+    setWarnings([]);
     const pplService = getPPLService();
     const isPromqlMetric = props.savedVisualization?.metricType === PROMQL_METRIC_SUBTYPE;
     const isOtelMetric = props.savedVisualization?.metricType === OTEL_METRIC_SUBTYPE;
@@ -153,12 +163,24 @@ export const SavedObjectVisualization: React.FC<SavedObjectVisualizationProps> =
             explorer: { explorerData: data, explorerFields: data.schema },
           });
           setVisContainerProps(container);
+          setWarnings(warningsOfResponse(data));
         })
         .catch((error: Error) => {
           console.error(error);
         });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props]);
 
-  return visContainerProps ? <Visualization visualizations={visContainerProps} /> : null;
+  if (!visContainerProps) return null;
+  // Charts of a complete result render exactly as before; only a partial one gets the icon.
+  if (!hasPartialResult(warnings)) return <Visualization visualizations={visContainerProps} />;
+  return (
+    <div className="obsSavedVisualization">
+      <div className="obsSavedVisualization__partial">
+        <PartialResultIcon warnings={warnings} />
+      </div>
+      <Visualization visualizations={visContainerProps} />
+    </div>
+  );
 };

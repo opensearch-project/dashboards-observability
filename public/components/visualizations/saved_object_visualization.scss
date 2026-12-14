@@ -1,0 +1,17 @@
+/*
+ * Copyright OpenSearch Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.obsSavedVisualization {
+  position: relative;
+  height: 100%;
+}
+
+// The partial-result icon sits in the corner of the chart, over its own header area.
+.obsSavedVisualization__partial {
+  position: absolute;
+  top: $euiSizeXS;
+  right: $euiSizeS;
+  z-index: 1;
+}
