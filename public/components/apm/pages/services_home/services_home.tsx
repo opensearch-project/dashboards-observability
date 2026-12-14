@@ -32,7 +32,7 @@ import {
 import get from 'lodash/get';
 import { QueryWarning, QueryWarningsCallout } from '../../../common/query_warnings';
 import { ChromeBreadcrumb } from '../../../../../../../src/core/public';
-import { useServices } from '../../shared/hooks/use_services';
+import { useServices, SERVICES_DISMISS_SCOPE } from '../../shared/hooks/use_services';
 import { useServicesRedMetrics, serviceNodeKey } from '../../shared/hooks/use_services_red_metrics';
 import { useControlledPagination } from '../../shared/hooks/use_controlled_pagination';
 import { buildScopeFilters, PageScope } from '../../shared/utils/scope_filters';
@@ -277,7 +277,7 @@ const ServicesTablePanelUI: React.FC<ServicesTablePanelProps> = ({
       </EuiFlexGroup>
       <EuiSpacer size="s" />
 
-      <QueryWarningsCallout warnings={warnings ?? []} />
+      <QueryWarningsCallout warnings={warnings ?? []} dismissScope={SERVICES_DISMISS_SCOPE} />
       {catalogTruncated && (
         <>
           <EuiCallOut

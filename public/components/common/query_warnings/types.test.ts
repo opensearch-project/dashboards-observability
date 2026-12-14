@@ -24,4 +24,16 @@ describe('warningsOfResponse', () => {
     expect(warningsOfResponse(undefined)).toEqual([]);
     expect(warningsOfResponse([])).toEqual([]);
   });
+
+  it('ignores a value that is not a list of typed warnings instead of throwing at render', () => {
+    expect(warningsOfResponse({ warnings: 'partial' })).toEqual([]);
+    expect(warningsOfResponse({ warnings: { type: 'PARTIAL_RESULT' } })).toEqual([]);
+    expect(warningsOfResponse({ meta: { warnings: 3 } })).toEqual([]);
+  });
+
+  it('keeps only the entries that have a string type', () => {
+    expect(
+      warningsOfResponse({ warnings: [warning, null, 'x', { message: 'no type' }, { type: 7 }] })
+    ).toEqual([warning]);
+  });
 });

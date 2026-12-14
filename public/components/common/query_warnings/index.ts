@@ -5,10 +5,8 @@
 
 export {
   QueryWarningsCallout,
-  PartialResultBadge,
   PartialResultIcon,
   hasPartialResult,
-  distinctWarnings,
   resetDismissedQueryWarnings,
 } from './query_warnings_callout';
 export { warningsOfResponse } from './types';

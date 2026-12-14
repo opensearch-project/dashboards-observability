@@ -4,7 +4,10 @@
  */
 
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { QueryWarning } from '../../../common/query_warnings';
+import { QueryWarning, resetDismissedQueryWarnings } from '../../../common/query_warnings';
+
+/** The services list runs its own queries, so its warning line dismisses on its own scope. */
+export const SERVICES_DISMISS_SCOPE = 'apmServices';
 import { PPLSearchService } from '../../query_services/ppl_search_service';
 import { ServiceTableItem } from '../../common/types/service_types';
 import { DatasetConfig } from '../../common/types/apm_types';
@@ -101,6 +104,7 @@ export const useServices = (params: UseServicesParams): UseServicesResult => {
     // Skip fetching if config is not ready
     if (!queryIndex || !dataset) {
       setData([]);
+      setWarnings([]);
       setIsLoading(false);
       setLoadedRequest(request);
       return;
@@ -113,6 +117,10 @@ export const useServices = (params: UseServicesParams): UseServicesResult => {
     const fetchServices = async () => {
       setIsLoading(true);
       setError(null);
+      // A new fetch is a new result: its warning line comes back even if the last was closed,
+      // and the last result's warnings do not outlive a failed one.
+      setWarnings([]);
+      resetDismissedQueryWarnings(SERVICES_DISMISS_SCOPE);
       // A superseded request (e.g. the time range changed again mid-flight)
       // must not overwrite the newer request's results.
       const isCurrent = () => latestRequest.current === request;

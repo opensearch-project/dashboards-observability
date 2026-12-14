@@ -16,9 +16,17 @@ export interface QueryWarning {
  */
 export const warningsOfResponse = (response: unknown): QueryWarning[] => {
   const r = response as {
-    warnings?: QueryWarning[];
-    meta?: { warnings?: QueryWarning[] };
-    body?: { warnings?: QueryWarning[]; meta?: { warnings?: QueryWarning[] } };
+    warnings?: unknown;
+    meta?: { warnings?: unknown };
+    body?: { warnings?: unknown; meta?: { warnings?: unknown } };
   };
-  return r?.warnings ?? r?.meta?.warnings ?? r?.body?.warnings ?? r?.body?.meta?.warnings ?? [];
+  const found = r?.warnings ?? r?.meta?.warnings ?? r?.body?.warnings ?? r?.body?.meta?.warnings;
+  // The shape comes from the network (a proxy, an older backend): anything but a list of
+  // typed warnings is ignored rather than thrown at render time.
+  return Array.isArray(found)
+    ? found.filter(
+        (w): w is QueryWarning =>
+          !!w && typeof w === 'object' && typeof (w as any).type === 'string'
+      )
+    : [];
 };

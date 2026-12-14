@@ -363,6 +363,36 @@ describe('PPLSearchService', () => {
       expect(result.truncated).toBe(false);
     });
 
+    it('keeps the warnings of every page, not just the first', async () => {
+      const warning = (message: string) => ({
+        type: 'PARTIAL_RESULT',
+        message,
+        detail: '_shards: total 4, successful 3, skipped 0, failed 0',
+      });
+      const withWarnings = (names: string[], warnings: unknown[]) => ({
+        body: { ...page(names).body, meta: { warnings } },
+      });
+      routePosts(
+        [
+          withWarnings(['a', 'b'], [warning('first page')]),
+          withWarnings(['c'], [warning('second')]),
+        ],
+        3
+      );
+
+      const result = await service.getServiceMap(params);
+
+      expect(result.warnings.map((w: { message: string }) => w.message)).toEqual([
+        'first page',
+        'second',
+      ]);
+    });
+
+    it('has no warnings when every page was complete', async () => {
+      routePosts([page(['a', 'b']), page(['c'])], 3);
+      expect((await service.getServiceMap(params)).warnings).toEqual([]);
+    });
+
     it('stops at the page cap and reports the map as truncated', async () => {
       routePosts([page(['a', 'b'])]);
 
@@ -874,6 +904,52 @@ describe('PPLSearchService', () => {
           'sourceNode.keyAttributes.name',
         ])
       ).toEqual({ 'telemetry.sdk.language': [] });
+    });
+  });
+
+  describe('large-map warnings', () => {
+    const warning = {
+      type: 'PARTIAL_RESULT',
+      message: 'Results are partial: 1 of 4 shards did not return data.',
+      detail: '_shards: total 4, successful 3, skipped 0, failed 0',
+    };
+    const largeParams = {
+      queryIndex: 'test-index',
+      startTime: 1000,
+      endTime: 2000,
+      dataset: mockDataset,
+    };
+    // Every query answers with no rows, but partial.
+    const answerPartial = () =>
+      (coreRefs.http!.post as jest.Mock).mockImplementation(() =>
+        Promise.resolve({ body: { fields: [], size: 0, meta: { warnings: [warning] } } })
+      );
+
+    beforeEach(() => jest.clearAllMocks());
+
+    it('reports the warnings of the overview queries', async () => {
+      answerPartial();
+      const result = await service.getServiceMapOverview(largeParams as any);
+      expect(result.warnings).toContainEqual(warning);
+    });
+
+    it('reports the warnings of an aggregated slice', async () => {
+      answerPartial();
+      const result = await service.getServiceMapSliceAggregated(
+        largeParams as any,
+        {
+          kind: 'names',
+          names: ['a'],
+        } as any
+      );
+      expect(result.warnings).toContainEqual(warning);
+    });
+
+    it('has no warnings when the overview was complete', async () => {
+      (coreRefs.http!.post as jest.Mock).mockImplementation(() =>
+        Promise.resolve({ body: { fields: [], size: 0 } })
+      );
+      expect((await service.getServiceMapOverview(largeParams as any)).warnings).toEqual([]);
     });
   });
 });

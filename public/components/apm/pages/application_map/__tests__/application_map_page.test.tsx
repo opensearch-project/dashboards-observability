@@ -22,6 +22,7 @@ jest.mock('../../../shared/hooks/use_service_map_slices', () => ({
       ready: true,
       nodes: [],
       availableGroupByAttributes: {},
+      warnings: [],
       isLoading: false,
       error: null,
     },
@@ -32,6 +33,7 @@ jest.mock('../../../shared/hooks/use_service_map_slices', () => ({
       neighborhood: null,
       isLoading: false,
       truncated: false,
+      warnings: [],
       error: null,
     },
 }));
@@ -49,6 +51,7 @@ jest.mock('../../../config/apm_config_context', () => ({
   useApmConfig: () => ({ config: null, loading: true, error: null, refresh: jest.fn() }),
 }));
 jest.mock('../../../shared/hooks/use_service_map', () => ({
+  TOPOLOGY_DISMISS_SCOPE: 'apmTopology',
   useServiceMap: jest.fn(() => ({
     nodes: [],
     edges: [],
@@ -56,6 +59,7 @@ jest.mock('../../../shared/hooks/use_service_map', () => ({
     error: null,
     availableGroupByAttributes: [],
     truncated: false,
+    warnings: [],
   })),
 }));
 jest.mock('../../../shared/hooks/use_service_map_metrics', () => ({
@@ -185,6 +189,7 @@ describe('ApplicationMapPage large-map mode', () => {
       KeyAttributes: { Name: `svc-${i}`, Environment: `env-${i % 3}`, Type: 'Service' },
     })),
     availableGroupByAttributes: {},
+    warnings: [],
     isLoading: false,
     error: null,
     ...extra,

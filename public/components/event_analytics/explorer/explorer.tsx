@@ -109,7 +109,13 @@ import {
   update as updateSearchMetaData,
 } from '../../event_analytics/redux/slices/search_meta_data_slice';
 import { getVizContainerProps } from '../../visualizations/charts/helpers';
-import { TabContext, useFetchEvents, useFetchPatterns, useFetchVisualizations } from '../hooks';
+import {
+  TabContext,
+  useFetchEvents,
+  useFetchPatterns,
+  useFetchVisualizations,
+  EVENT_EXPLORER_DISMISS_SCOPE,
+} from '../hooks';
 import {
   selectCountDistribution,
   render as updateCountDistribution,
@@ -594,7 +600,10 @@ export const Explorer = ({
   const mainContent = useMemo(() => {
     return (
       <div className="dscWrapper">
-        <QueryWarningsCallout warnings={explorerData?.warnings ?? []} />
+        <QueryWarningsCallout
+          warnings={explorerData?.warnings ?? []}
+          dismissScope={EVENT_EXPLORER_DISMISS_SCOPE}
+        />
         {explorerData && !isEmpty(explorerData.jsonData) ? (
           <EuiFlexGroup direction="column" gutterSize="none">
             {showTimeBasedComponents && (

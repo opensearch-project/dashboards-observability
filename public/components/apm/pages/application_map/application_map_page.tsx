@@ -31,7 +31,7 @@ import { ApmEmptyState } from '../../common/apm_empty_state';
 import { HeaderControlledComponentsWrapper } from '../../../../plugin_helpers/plugin_headerControl';
 import { ApmPageHeader } from '../../shared/components/apm_page_header';
 import { ActiveFilterBadges, FilterBadge } from '../../shared/components/active_filter_badges';
-import { useServiceMap } from '../../shared/hooks/use_service_map';
+import { useServiceMap, TOPOLOGY_DISMISS_SCOPE } from '../../shared/hooks/use_service_map';
 import { filterFocusOptions } from '../../shared/utils/focus_search_options';
 import {
   useFocusNeighborhood,
@@ -482,6 +482,15 @@ export const ApplicationMapPage: React.FC<ApplicationMapPageProps> = ({
     };
     return includeDependencies ? slice : removeDependencies(slice.nodes, slice.edges);
   }, [activeSlice, slices.active, mapGraph, includeDependencies, overviewById]);
+  // A large map has no full-map query; its overview, opened group and focused neighborhood each
+  // report their own warnings (the callout lists each distinct one once).
+  const mapWarnings = isLargeMap
+    ? [
+        ...overview.warnings,
+        ...(activeSlice ? (slices.active?.warnings ?? []) : []),
+        ...(focus ? neighborhood.warnings : []),
+      ]
+    : full.warnings;
   const mapTruncated = isLargeMap
     ? overview.truncated ||
       (!!activeSlice && !!slices.active?.truncated) ||
@@ -1178,7 +1187,7 @@ export const ApplicationMapPage: React.FC<ApplicationMapPageProps> = ({
               </>
             )}
 
-            <QueryWarningsCallout warnings={full.warnings} />
+            <QueryWarningsCallout warnings={mapWarnings} dismissScope={TOPOLOGY_DISMISS_SCOPE} />
 
             {/* Edge-cap truncation notice: the graph's node-count notice does
                 not cover a dense mesh where edges are cut before the node cap. */}

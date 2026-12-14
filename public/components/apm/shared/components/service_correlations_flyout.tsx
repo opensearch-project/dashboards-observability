@@ -35,7 +35,14 @@ import {
   EuiDescriptionListTitle,
   EuiDescriptionListDescription,
 } from '@elastic/eui';
-import { QueryWarning, QueryWarningsCallout } from '../../../common/query_warnings';
+import {
+  QueryWarning,
+  QueryWarningsCallout,
+  resetDismissedQueryWarnings,
+} from '../../../common/query_warnings';
+
+/** The spans and logs tabs run their own queries, so each dismisses its warning line on its own scope. */
+const correlationsScope = (tab: string) => `apmCorrelations:${tab}`;
 import { coreRefs } from '../../../../framework/core_refs';
 import { useApmConfig } from '../../config/apm_config_context';
 import { useCorrelatedLogs } from '../hooks/use_apm_config';
@@ -317,6 +324,9 @@ export const ServiceCorrelationsFlyout: React.FC<ServiceCorrelationsFlyoutProps>
     const fetchSpans = async () => {
       setSpansLoading(true);
       setSpansError(null);
+      // A new fetch is a new result: drop the last one's warnings and bring back a closed line.
+      setSpansWarnings([]);
+      resetDismissedQueryWarnings(correlationsScope('spans'));
       setSpanFilterFallback(false);
       // A previous range's span window must not leak into the log query for this one.
       setSpanTimeRange(undefined);
@@ -410,6 +420,7 @@ export const ServiceCorrelationsFlyout: React.FC<ServiceCorrelationsFlyoutProps>
       } catch (err) {
         if (cancelled) return;
         setSpansError(err instanceof Error ? err : new Error(String(err)));
+        setSpansWarnings([]);
       } finally {
         if (!cancelled) {
           setSpansRange(fetchRange);
@@ -454,6 +465,7 @@ export const ServiceCorrelationsFlyout: React.FC<ServiceCorrelationsFlyoutProps>
     let cancelled = false;
 
     const fetchLogsForDatasets = async () => {
+      resetDismissedQueryWarnings(correlationsScope('logs'));
       // Initialize results with loading state
       const initialResults: LogDatasetResult[] = correlatedLogDatasets.map((dataset) => ({
         datasetId: dataset.id,
@@ -1378,7 +1390,10 @@ export const ServiceCorrelationsFlyout: React.FC<ServiceCorrelationsFlyoutProps>
         )}
       </EuiFlyoutHeader>
       <EuiFlyoutBody>
-        <QueryWarningsCallout warnings={tabWarnings} />
+        <QueryWarningsCallout
+          warnings={tabWarnings}
+          dismissScope={correlationsScope(selectedTabId)}
+        />
         <EuiTabbedContent
           tabs={tabs}
           initialSelectedTab={initialSelectedTab}

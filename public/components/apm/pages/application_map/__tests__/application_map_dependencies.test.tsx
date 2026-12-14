@@ -42,6 +42,7 @@ jest.mock('../../../shared/hooks/use_service_map_slices', () => ({
       ready: true,
       nodes: mockMap.nodes,
       availableGroupByAttributes: {},
+      warnings: [],
       isLoading: false,
       error: null,
     },
@@ -52,6 +53,7 @@ jest.mock('../../../shared/hooks/use_service_map_slices', () => ({
       neighborhood: null,
       isLoading: false,
       truncated: false,
+      warnings: [],
       error: null,
     },
 }));
@@ -67,6 +69,7 @@ jest.mock('../../../config/apm_config_context', () => ({
   }),
 }));
 jest.mock('../../../shared/hooks/use_service_map', () => ({
+  TOPOLOGY_DISMISS_SCOPE: 'apmTopology',
   useServiceMap: jest.fn(() => ({
     nodes: mockMap.nodes,
     edges: mockMap.edges,
@@ -566,6 +569,7 @@ describe('ApplicationMapPage large-map mode', () => {
     ],
     availableGroupByAttributes: {},
     truncated: false,
+    warnings: [],
     isLoading: false,
     error: null,
     retry: jest.fn(),
@@ -703,6 +707,7 @@ describe('ApplicationMapPage large-map mode', () => {
       neighborhood: null,
       isLoading: false,
       truncated: false,
+      warnings: [],
       pathCut: false,
       capped: false,
       error: new Error('timed out'),

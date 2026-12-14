@@ -16,6 +16,10 @@ import {
 } from '../../../../common/constants/explorer';
 import { PPL_STATS_REGEX } from '../../../../common/constants/shared';
 import PPLService from '../../../services/requests/ppl';
+import { resetDismissedQueryWarnings } from '../../common/query_warnings';
+
+/** The event explorer's results come from its own fetch, so its warning line has its own scope. */
+export const EVENT_EXPLORER_DISMISS_SCOPE = 'eventExplorer';
 import { selectFields, sortFields, updateFields } from '../redux/slices/field_slice';
 import { reset as patternsReset } from '../redux/slices/patterns_slice';
 import { setResponseForSummaryStatus } from '../redux/slices/query_assistant_summarization_slice';
@@ -52,6 +56,8 @@ export const useFetchEvents = ({ pplService, requestParams }: IFetchEventsParams
     errorHandler?: (error: any) => void
   ) => {
     setIsEventsLoading(true);
+    // A new fetch is a new result: its warning line comes back even if the last was closed.
+    resetDismissedQueryWarnings(EVENT_EXPLORER_DISMISS_SCOPE);
     return pplService
       .fetch({ query, format }, undefined, errorHandler)
       .then((res: any) => handler(res))
@@ -140,6 +146,11 @@ export const useFetchEvents = ({ pplService, requestParams }: IFetchEventsParams
           tabId: requestParams.tabId,
         })
       );
+      // A partial result with no rows must not read as an empty one: keep the warnings (the
+      // explorer decides what to show from `jsonData`, so this does not make the tab look filled).
+      if (res?.warnings?.length) {
+        dispatch(fetchSuccess({ tabId: requestParams.tabId, data: { warnings: res.warnings } }));
+      }
       dispatch(
         updateFields({
           tabId: requestParams.tabId,

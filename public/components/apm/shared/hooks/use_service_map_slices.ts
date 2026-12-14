@@ -8,6 +8,8 @@ import { PPLSearchService } from '../../query_services/ppl_search_service';
 import { ServiceMapSliceFilter } from '../../query_services/query_requests/ppl_queries';
 import { useApmConfig } from '../../config/apm_config_context';
 import { DatasetConfig } from '../../common/types/apm_types';
+import { QueryWarning, resetDismissedQueryWarnings } from '../../../common/query_warnings';
+import { TOPOLOGY_DISMISS_SCOPE } from './use_service_map';
 import { FocusMode, ServiceMapEdge, ServiceMapNode } from '../../common/types/service_map_types';
 import { APPLICATION_MAP_CONSTANTS } from '../../common/constants';
 import { getNeighborhood, Neighborhood } from '../utils/map_focus';
@@ -29,6 +31,7 @@ interface ServiceMapResult {
   Nodes?: ServiceMapNode[];
   Edges?: ServiceMapEdge[];
   truncated?: boolean;
+  warnings?: QueryWarning[];
 }
 
 const toError = (err: unknown) => (err instanceof Error ? err : new Error('Unknown error'));
@@ -96,6 +99,8 @@ export interface UseServiceMapOverviewResult {
   availableGroupByAttributes: Record<string, string[]>;
   /** A node-list aggregation may have been cut (see getServiceMapOverview). */
   truncated: boolean;
+  /** Partial-result warnings of the queries behind the overview. */
+  warnings: QueryWarning[];
   isLoading: boolean;
   error: Error | null;
   retry: () => void;
@@ -115,13 +120,20 @@ export function useServiceMapOverview(
   const key = `${rangeKey(params, datasetKey)}|${attribute ?? ''}|${attempt}`;
   const [state, setState] = useState<{
     key: string;
-    result: { nodes: ServiceMapNode[]; attributes: Record<string, string[]>; truncated: boolean };
+    result: {
+      nodes: ServiceMapNode[];
+      attributes: Record<string, string[]>;
+      truncated: boolean;
+      warnings: QueryWarning[];
+    };
     error: Error | null;
   } | null>(null);
 
   useEffect(() => {
     if (!queryIndex || !dataset) return;
     const controller = new AbortController();
+    // A new overview is a new result: its warning line comes back if it was closed.
+    resetDismissedQueryWarnings(TOPOLOGY_DISMISS_SCOPE);
     service
       .getServiceMapOverview(
         {
@@ -141,6 +153,7 @@ export function useServiceMapOverview(
             nodes: r.Nodes,
             attributes: r.AvailableGroupByAttributes,
             truncated: r.truncated,
+            warnings: r.warnings ?? [],
           },
           error: null,
         });
@@ -151,7 +164,7 @@ export function useServiceMapOverview(
         console.error('[useServiceMapOverview] Error:', err);
         setState({
           key,
-          result: { nodes: [], attributes: {}, truncated: false },
+          result: { nodes: [], attributes: {}, truncated: false, warnings: [] },
           error: toError(err),
         });
       });
@@ -167,6 +180,7 @@ export function useServiceMapOverview(
     nodes: current?.result.nodes ?? [],
     availableGroupByAttributes: current?.result.attributes ?? {},
     truncated: current?.result.truncated ?? false,
+    warnings: current?.result.warnings ?? [],
     isLoading: !!queryIndex && !!dataset && !current,
     error: current?.error ?? null,
     retry,
@@ -180,6 +194,8 @@ export function useServiceMapOverview(
 export type SliceStatus = 'pending' | 'done' | 'failed';
 export interface SliceResult extends MapGraph {
   truncated: boolean;
+  /** Partial-result warnings of the queries behind the slice. */
+  warnings: QueryWarning[];
 }
 /** A slice to load: its filter, and its nodes' names (to split it if it reaches the cap). */
 export interface SliceRequest {
@@ -275,6 +291,7 @@ export function useServiceMapSlices(
               nodes: res.Nodes ?? [],
               edges: res.Edges ?? [],
               truncated: !!res.truncated,
+              warnings: res.warnings ?? [],
             });
           },
           (err: unknown) => {
@@ -363,6 +380,8 @@ export interface UseFocusNeighborhoodResult {
   isLoading: boolean;
   /** Part of it is missing: a query came back at the bucket cap, or a round failed. */
   truncated: boolean;
+  /** Partial-result warnings of the queries behind it. */
+  warnings: QueryWarning[];
   /** The call path continues beyond FOCUS_MAX_HOPS hops (not shown). */
   pathCut: boolean;
   /**
@@ -399,6 +418,7 @@ export function useFocusNeighborhood(
     key: string;
     neighborhood: Neighborhood | null;
     truncated: boolean;
+    warnings: QueryWarning[];
     pathCut: boolean;
     capped: boolean;
     error: Error | null;
@@ -418,6 +438,7 @@ export function useFocusNeighborhood(
     const { NAME_CHUNK_SIZE, FOCUS_MAX_HOPS, FOCUS_MAX_NODES } = APPLICATION_MAP_CONSTANTS;
     let graph: MapGraph = { nodes: [], edges: [] };
     let truncated = false;
+    const warnings: QueryWarning[] = [];
     let pathCut = false;
     let capped = false;
     let rounds = 0;
@@ -432,7 +453,10 @@ export function useFocusNeighborhood(
           service.getServiceMapSlice(base, { kind: 'names', names: chunk, side }, controller.signal)
         )
       );
-      parts.forEach((p) => (truncated = truncated || !!p.truncated));
+      parts.forEach((p) => {
+        truncated = truncated || !!p.truncated;
+        warnings.push(...(p.warnings ?? []));
+      });
       graph = mergeGraphs([
         graph,
         ...parts.map((p) => ({ nodes: p.Nodes ?? [], edges: p.Edges ?? [] })),
@@ -490,6 +514,7 @@ export function useFocusNeighborhood(
         key,
         neighborhood: getNeighborhood(graph.nodes, graph.edges, center.nodeId, mode),
         truncated,
+        warnings,
         pathCut,
         capped,
         error: null,
@@ -504,6 +529,7 @@ export function useFocusNeighborhood(
         neighborhood:
           rounds > 0 ? getNeighborhood(graph.nodes, graph.edges, center.nodeId, mode) : null,
         truncated: rounds > 0,
+        warnings,
         pathCut: false,
         capped: false,
         error: toError(err),
@@ -520,6 +546,7 @@ export function useFocusNeighborhood(
     neighborhood: current?.neighborhood ?? null,
     isLoading: params.enabled && !!params.center && !current,
     truncated: current?.truncated ?? false,
+    warnings: current?.warnings ?? [],
     pathCut: current?.pathCut ?? false,
     capped: current?.capped ?? false,
     error: current?.error ?? null,

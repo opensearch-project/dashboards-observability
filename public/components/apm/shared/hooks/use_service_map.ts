@@ -4,7 +4,10 @@
  */
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { QueryWarning } from '../../../common/query_warnings';
+import { QueryWarning, resetDismissedQueryWarnings } from '../../../common/query_warnings';
+
+/** The topology map's queries (full, overview, slices) share one warning line and scope. */
+export const TOPOLOGY_DISMISS_SCOPE = 'apmTopology';
 import { PPLSearchService } from '../../query_services/ppl_search_service';
 import { DatasetConfig } from '../../common/types/apm_types';
 import { useApmConfig } from '../../config/apm_config_context';
@@ -107,6 +110,7 @@ export const useServiceMap = (params: UseServiceMapParams): UseServiceMapResult 
     if (!queryIndex || !dataset || !enabled) {
       setNodes([]);
       setEdges([]);
+      setWarnings([]);
       setIsLoading(false);
       setLoadedRequest(request);
       return;
@@ -115,6 +119,8 @@ export const useServiceMap = (params: UseServiceMapParams): UseServiceMapResult 
     const abortController = new AbortController();
     setIsLoading(true);
     setError(null);
+    setWarnings([]);
+    resetDismissedQueryWarnings(TOPOLOGY_DISMISS_SCOPE);
 
     const fetchServiceMap = async () => {
       try {

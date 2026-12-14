@@ -4,7 +4,10 @@
  */
 
 import { useState, useEffect, useMemo } from 'react';
-import { QueryWarning } from '../../../common/query_warnings';
+import { QueryWarning, resetDismissedQueryWarnings } from '../../../common/query_warnings';
+
+/** The operations table runs its own query, so its warning line dismisses on its own scope. */
+export const OPERATIONS_DISMISS_SCOPE = 'apmOperations';
 import { PPLSearchService } from '../../query_services/ppl_search_service';
 import { ServiceOperation } from '../../common/types/service_details_types';
 import { DatasetConfig } from '../../common/types/apm_types';
@@ -88,6 +91,7 @@ export const useOperations = (params: UseOperationsParams): UseOperationsResult 
     // Skip fetching if config is not ready
     if (!queryIndex || !dataset) {
       setData([]);
+      setWarnings([]);
       setIsLoading(false);
       return;
     }
@@ -97,6 +101,8 @@ export const useOperations = (params: UseOperationsParams): UseOperationsResult 
     const fetchOperations = async () => {
       setIsLoading(true);
       setError(null);
+      setWarnings([]);
+      resetDismissedQueryWarnings(OPERATIONS_DISMISS_SCOPE);
 
       try {
         const response = await pplSearchService.listServiceOperations(

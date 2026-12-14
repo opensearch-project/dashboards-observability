@@ -21,7 +21,12 @@ import { fetchOtelMetric, getMetricVisConfig } from '../event_analytics/utils/ut
 import { preprocessMetricQuery } from '../common/query_utils';
 import { constructOtelMetricsMetaData } from '../custom_panels/helpers/utils';
 import { useToast } from '../common/toast';
-import { PartialResultIcon, QueryWarning, warningsOfResponse } from '../common/query_warnings';
+import {
+  PartialResultIcon,
+  QueryWarning,
+  hasPartialResult,
+  warningsOfResponse,
+} from '../common/query_warnings';
 import './saved_object_visualization.scss';
 
 interface SavedObjectVisualizationProps {
@@ -43,6 +48,8 @@ export const SavedObjectVisualization: React.FC<SavedObjectVisualizationProps> =
   const { setToast } = useToast();
 
   useEffect(() => {
+    // A refetch is a new result: the last one's warnings must not outlive it (or a failed refetch).
+    setWarnings([]);
     const pplService = getPPLService();
     const isPromqlMetric = props.savedVisualization?.metricType === PROMQL_METRIC_SUBTYPE;
     const isOtelMetric = props.savedVisualization?.metricType === OTEL_METRIC_SUBTYPE;
@@ -167,7 +174,7 @@ export const SavedObjectVisualization: React.FC<SavedObjectVisualizationProps> =
 
   if (!visContainerProps) return null;
   // Charts of a complete result render exactly as before; only a partial one gets the icon.
-  if (warnings.length === 0) return <Visualization visualizations={visContainerProps} />;
+  if (!hasPartialResult(warnings)) return <Visualization visualizations={visContainerProps} />;
   return (
     <div className="obsSavedVisualization">
       <div className="obsSavedVisualization__partial">

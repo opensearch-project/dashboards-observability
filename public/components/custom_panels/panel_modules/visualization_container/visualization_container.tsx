@@ -44,7 +44,11 @@ import {
   renderSavedVisualization,
 } from '../../helpers/utils';
 import './visualization_container.scss';
-import { PartialResultIcon, warningsOfResponse } from '../../../common/query_warnings';
+import {
+  PartialResultIcon,
+  hasPartialResult,
+  warningsOfResponse,
+} from '../../../common/query_warnings';
 
 /*
  * Visualization container - This module is a placeholder to add visualizations in react-grid-layout
@@ -253,6 +257,9 @@ export const VisualizationContainer = ({
   };
 
   const loadVisaulization = async () => {
+    // A reload is a new result: the last one's data (and its partial-result warnings) must not
+    // outlive it, for instance when the reload fails.
+    setVisualizationData([]);
     const visualization = await fetchVisualization();
     setVisualizationMetaData(visualization);
 
@@ -362,17 +369,16 @@ export const VisualizationContainer = ({
     </EuiText>
   );
   // The icon only joins the title when the result is partial, so other panels render as before.
-  const panelTitle =
-    visualizationWarnings.length > 0 ? (
-      <EuiFlexGroup gutterSize="s" alignItems="center" responsive={false}>
-        <EuiFlexItem grow={false}>{titleText}</EuiFlexItem>
-        <EuiFlexItem grow={false}>
-          <PartialResultIcon warnings={visualizationWarnings} />
-        </EuiFlexItem>
-      </EuiFlexGroup>
-    ) : (
-      titleText
-    );
+  const panelTitle = hasPartialResult(visualizationWarnings) ? (
+    <EuiFlexGroup gutterSize="s" alignItems="center" responsive={false}>
+      <EuiFlexItem grow={false}>{titleText}</EuiFlexItem>
+      <EuiFlexItem grow={false}>
+        <PartialResultIcon warnings={visualizationWarnings} />
+      </EuiFlexItem>
+    </EuiFlexGroup>
+  ) : (
+    titleText
+  );
 
   return (
     <>

@@ -7,7 +7,7 @@ import { EuiCodeBlock, EuiSpacer, EuiText } from '@elastic/eui';
 import MarkdownRender from '@nteract/markdown';
 import { Media } from '@nteract/outputs';
 import moment from 'moment';
-import React from 'react';
+import React, { useEffect } from 'react';
 import { CoreStart } from '../../../../../../../src/core/public';
 import {
   DashboardContainerInput,
@@ -18,7 +18,10 @@ import { getOSDHttp, getPPLService, uiSettingsService } from '../../../../../com
 import { VisualizationContainer } from '../../../../components/custom_panels/panel_modules/visualization_container';
 import PPLService from '../../../../services/requests/ppl';
 import { QueryDataGridMemo } from './para_query_grid';
-import { QueryWarningsCallout } from '../../../common/query_warnings';
+import { QueryWarningsCallout, resetDismissedQueryWarnings } from '../../../common/query_warnings';
+
+/** Each paragraph runs on its own, so each has its own warning dismissal scope. */
+const notebookWarningsScope = (paragraphId: string) => `notebook:${paragraphId}`;
 
 const createQueryColumns = (jsonColumns: any[]) => {
   let index = 0;
@@ -92,7 +95,10 @@ const OutputBody = ({
                 <b>{inputQuery}</b>
               </EuiText>
               <EuiSpacer />
-              <QueryWarningsCallout warnings={queryObject.warnings ?? []} />
+              <QueryWarningsCallout
+                warnings={queryObject.warnings ?? []}
+                dismissScope={notebookWarningsScope(para.uniqueId)}
+              />
               <QueryDataGridMemo
                 rowCount={queryObject.datarows.length}
                 queryColumns={columns}
@@ -192,6 +198,12 @@ export const ParaOutput = (props: {
   DashboardContainerByValueRenderer: DashboardStart['DashboardContainerByValueRenderer'];
 }) => {
   const { para, DashboardContainerByValueRenderer, visInput, setVisInput } = props;
+
+  // A new run of the paragraph is a new result: its warning line comes back if it was closed.
+  const output = para.out.join('\u0001');
+  useEffect(() => {
+    resetDismissedQueryWarnings(notebookWarningsScope(para.uniqueId));
+  }, [para.uniqueId, output]);
 
   return (
     !para.isOutputHidden && (

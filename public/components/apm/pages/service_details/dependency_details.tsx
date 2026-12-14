@@ -17,7 +17,14 @@ import {
   EuiTitle,
 } from '@elastic/eui';
 import { i18n } from '@osd/i18n';
-import { QueryWarning, QueryWarningsCallout } from '../../../common/query_warnings';
+import {
+  QueryWarning,
+  QueryWarningsCallout,
+  resetDismissedQueryWarnings,
+} from '../../../common/query_warnings';
+
+/** The span list runs its own queries, so its warning line dismisses on its own scope. */
+const DEPENDENCY_DETAILS_DISMISS_SCOPE = 'apmDependencyDetails';
 import { TimeRange } from '../../common/types/service_details_types';
 import { PromQLMetricCard } from '../../shared/components/promql_metric_card';
 import { PromQLLineChart } from '../../shared/components/promql_line_chart';
@@ -196,6 +203,9 @@ export const DependencyDetails: React.FC<DependencyDetailsProps> = ({
     const { signal } = abortController;
     const fetchSpans = async () => {
       setSpansLoading(true);
+      // A new fetch is a new result: drop the last one's warnings and bring back a closed line.
+      setSpansWarnings([]);
+      resetDismissedQueryWarnings(DEPENDENCY_DETAILS_DISMISS_SCOPE);
       try {
         const pplService = new PPLSearchService();
         const { startTime, endTime } = parseTimeRange(timeRange);
@@ -386,7 +396,10 @@ export const DependencyDetails: React.FC<DependencyDetailsProps> = ({
   return (
     <div data-test-subj="dependencyDetails">
       <EuiSpacer size="m" />
-      <QueryWarningsCallout warnings={spansWarnings} />
+      <QueryWarningsCallout
+        warnings={spansWarnings}
+        dismissScope={DEPENDENCY_DETAILS_DISMISS_SCOPE}
+      />
       {/* Name is already shown in the page chrome header; here we add the type badge
           and a short explanation of where the metrics come from. */}
       <EuiFlexGroup alignItems="center" gutterSize="s" responsive={false}>

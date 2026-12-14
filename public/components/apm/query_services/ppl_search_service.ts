@@ -92,10 +92,7 @@ export class PPLSearchService {
     const searchResponse = await this.executePPLQuery(pplQuery, dataset);
 
     // Transform the response
-    return {
-      ...ResponseProcessor.transformGetService(searchResponse),
-      warnings: searchResponse?.warnings ?? [],
-    };
+    return ResponseProcessor.transformGetService(searchResponse);
   }
 
   /**
@@ -192,9 +189,16 @@ export class PPLSearchService {
     Nodes: any[];
     AvailableGroupByAttributes: Record<string, string[]>;
     truncated: boolean;
+    warnings: QueryWarning[];
   }> {
     const { queryIndex, startTime, endTime, dataset, groupByAttribute } = params;
-    const run = (q: string) => this.executePPLQuery(q, dataset, signal);
+    // Every query behind the overview (node lists, environment sizes, fields) can be partial.
+    const warnings: QueryWarning[] = [];
+    const run = (q: string) =>
+      this.executePPLQuery(q, dataset, signal).then((r) => {
+        warnings.push(...(r?.warnings ?? []));
+        return r;
+      });
     const { AGGREGATION_BUCKET_CAP: cap } = APPLICATION_MAP_CONSTANTS;
     let truncated = false;
 
@@ -276,6 +280,7 @@ export class PPLSearchService {
         (fields?.jsonData ?? []).map((r: Record<string, unknown>) => String(r.COLUMN_NAME ?? ''))
       ),
       truncated,
+      warnings,
     };
   }
 
@@ -326,12 +331,16 @@ export class PPLSearchService {
   ): Promise<any> {
     const { queryIndex, startTime, endTime, dataset } = params;
     const { NAME_CHUNK_SIZE } = APPLICATION_MAP_CONSTANTS;
+    const warnings: QueryWarning[] = [];
     const run = (chunk?: { side: ServiceMapSide; names: string[] }) =>
       this.executePPLQuery(
         getQueryServiceMapSliceEdges(queryIndex, filter, startTime, endTime, chunk),
         dataset,
         signal
-      ).then((r) => (r?.jsonData ?? []) as Array<Record<string, any>>);
+      ).then((r) => {
+        warnings.push(...(r?.warnings ?? []));
+        return (r?.jsonData ?? []) as Array<Record<string, any>>;
+      });
 
     let rows = await run();
     let truncated = false;
@@ -370,7 +379,11 @@ export class PPLSearchService {
         'targetNode.groupByAttributes': {},
       }),
     }));
-    return { ...ResponseProcessor.transformGetServiceMap({ jsonData } as any), truncated };
+    return {
+      ...ResponseProcessor.transformGetServiceMap({ jsonData } as any),
+      truncated,
+      warnings,
+    };
   }
 
   /**

@@ -4,7 +4,10 @@
  */
 
 import { useState, useEffect, useMemo } from 'react';
-import { QueryWarning } from '../../../common/query_warnings';
+import { QueryWarning, resetDismissedQueryWarnings } from '../../../common/query_warnings';
+
+/** The dependencies table runs its own query, so its warning line dismisses on its own scope. */
+export const DEPENDENCIES_DISMISS_SCOPE = 'apmDependencies';
 import { PPLSearchService } from '../../query_services/ppl_search_service';
 import { ServiceDependency, GroupedDependency } from '../../common/types/service_details_types';
 import { DatasetConfig } from '../../common/types/apm_types';
@@ -89,6 +92,7 @@ export const useDependencies = (params: UseDependenciesParams): UseDependenciesR
     // Skip fetching if config is not ready
     if (!queryIndex || !dataset) {
       setData([]);
+      setWarnings([]);
       setIsLoading(false);
       return;
     }
@@ -98,6 +102,8 @@ export const useDependencies = (params: UseDependenciesParams): UseDependenciesR
     const fetchDependencies = async () => {
       setIsLoading(true);
       setError(null);
+      setWarnings([]);
+      resetDismissedQueryWarnings(DEPENDENCIES_DISMISS_SCOPE);
 
       try {
         const response = await pplSearchService.listServiceDependencies(

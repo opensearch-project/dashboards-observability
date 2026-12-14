@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+// Copied from OpenSearch-Dashboards explore's query_warnings_callout.scss (see
+// query_warnings_callout.tsx); class names renamed explore* -> obs*.
 // Light-theme values are tuned from OUI colors to the UX mock; dark theme keeps OUI's shades.
 $obsQueryWarningsBg: lightOrDarkTheme(
   mix($euiColorWarning, $euiColorEmptyShade, 13%),

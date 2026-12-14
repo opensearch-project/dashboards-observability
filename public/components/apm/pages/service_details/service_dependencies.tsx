@@ -46,7 +46,7 @@ import {
   getQueryDependencyFaultsAndErrorsOverTime,
   getQueryDependencyLatencyPercentilesOverTime,
 } from '../../query_services/query_requests/promql_queries';
-import { useDependencies } from '../../shared/hooks/use_dependencies';
+import { useDependencies, DEPENDENCIES_DISMISS_SCOPE } from '../../shared/hooks/use_dependencies';
 import { useDependencyMetrics } from '../../shared/hooks/use_dependency_metrics';
 import { useControlledPagination } from '../../shared/hooks/use_controlled_pagination';
 import { parseTimeRange } from '../../shared/utils/time_utils';
@@ -1009,7 +1009,7 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
   return (
     <div data-test-subj="serviceDependencies">
       <EuiSpacer size="m" />
-      <QueryWarningsCallout warnings={depsWarnings} />
+      <QueryWarningsCallout warnings={depsWarnings} dismissScope={DEPENDENCIES_DISMISS_SCOPE} />
 
       {/* Search bar and latency selector - at top under tabs */}
       <EuiFlexGroup gutterSize="m" alignItems="center">

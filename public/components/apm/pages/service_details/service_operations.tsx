@@ -44,7 +44,7 @@ import {
   getQueryOperationFaultsAndErrorsOverTime,
   getQueryOperationLatencyPercentilesOverTime,
 } from '../../query_services/query_requests/promql_queries';
-import { useOperations } from '../../shared/hooks/use_operations';
+import { useOperations, OPERATIONS_DISMISS_SCOPE } from '../../shared/hooks/use_operations';
 import { useOperationMetrics } from '../../shared/hooks/use_operation_metrics';
 import { useControlledPagination } from '../../shared/hooks/use_controlled_pagination';
 import { parseTimeRange } from '../../shared/utils/time_utils';
@@ -933,7 +933,7 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
   return (
     <div data-test-subj="serviceOperations">
       <EuiSpacer size="m" />
-      <QueryWarningsCallout warnings={opsWarnings} />
+      <QueryWarningsCallout warnings={opsWarnings} dismissScope={OPERATIONS_DISMISS_SCOPE} />
 
       {/* Search bar and latency selector - at top */}
       <EuiFlexGroup gutterSize="m" alignItems="center">
