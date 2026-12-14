@@ -15,6 +15,15 @@ import { parseTimeRange, getTimeAxisConfig } from '../utils/time_utils';
 import { isResolutionExceededError } from '../hooks/use_promql_chart_data';
 import { useApmCursorBus } from '../hooks/apm_cursor_context';
 import { navigateToExploreMetrics } from '../utils/navigation_utils';
+import {
+  buildTooltipHtml,
+  escapeHtml,
+  positionTooltip,
+  shortenLegendName,
+  LEGEND_ITEM_MAX_WIDTH,
+  TOOLTIP_MAX_WIDTH,
+  TooltipSeriesRow,
+} from '../utils/chart_tooltip';
 import './promql_line_chart.scss';
 
 /** Brushes narrower than this are ignored (plain clicks, sub-second slivers). */
@@ -267,9 +276,21 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
             type: 'scroll',
             bottom: 0,
             left: 0,
+            // Long names are shortened (tail kept) so more entries fit per page; the full
+            // name is in the legend tooltip.
+            formatter: (name: string) => shortenLegendName(name),
             textStyle: {
               fontSize: 11,
               color: euiThemeVars.euiColorDarkShade,
+              width: LEGEND_ITEM_MAX_WIDTH,
+              overflow: 'truncate',
+            },
+            tooltip: {
+              show: true,
+              formatter: (p: { name?: string }) =>
+                `<div style="max-width:${TOOLTIP_MAX_WIDTH}px;white-space:normal;overflow-wrap:anywhere;">${escapeHtml(
+                  p.name ?? ''
+                )}</div>`,
             },
             icon: 'roundRect',
             itemWidth: 14,
@@ -278,6 +299,16 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
         : undefined,
       tooltip: {
         trigger: 'axis',
+        // Keep the tooltip inside the chart; long names wrap rather than widen it.
+        confine: true,
+        extraCssText: `max-width:${TOOLTIP_MAX_WIDTH}px;white-space:normal;`,
+        position: (
+          point: number[],
+          _params: unknown,
+          _dom: unknown,
+          _rect: unknown,
+          size: { contentSize: number[]; viewSize: number[] }
+        ) => positionTooltip(point, size.contentSize, size.viewSize),
         backgroundColor: euiThemeVars.euiColorEmptyShade,
         borderColor: euiThemeVars.euiColorLightShade,
         borderWidth: 1,
@@ -302,9 +333,7 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
             year: 'numeric',
           });
 
-          let tooltip = `<div style="font-weight: 600; margin-bottom: 8px;">${timeStr}<br/>${dateStr}</div>`;
-
-          params.forEach((param: any) => {
+          const rows: TooltipSeriesRow[] = params.map((param: any) => {
             // For time axis, value is [timestamp, actualValue]
             const value = Array.isArray(param.value) ? param.value[1] : param.value;
             const formattedValue = formatTooltipValue
@@ -312,19 +341,25 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
               : formatValue
                 ? formatValue(value)
                 : defaultFormatValue(value);
-
-            tooltip += `
-              <div style="display: flex; align-items: center; justify-content: space-between; margin: 4px 0; min-width: 200px;">
-                <span style="display: flex; align-items: center;">
-                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 2px; background-color: ${param.color}; margin-right: 8px;"></span>
-                  <span style="color: #69707d;">${param.seriesName}</span>
-                </span>
-                <span style="font-weight: 600; margin-left: 16px;">${formattedValue}</span>
-              </div>
-            `;
+            return {
+              name: param.seriesName,
+              color: param.color,
+              value: typeof value === 'number' ? value : null,
+              formattedValue,
+            };
           });
 
-          return tooltip;
+          return buildTooltipHtml(
+            `${timeStr}<br/>${dateStr}`,
+            rows,
+            (count) =>
+              i18n.translate('observability.apm.promqlLineChart.tooltipMoreSeries', {
+                defaultMessage: '+{count} more',
+                values: { count },
+              }),
+            // Never taller than the chart, so the tooltip fits inside it.
+            chartInstance.current?.getHeight()
+          );
         },
         axisPointer: {
           type: 'cross',
