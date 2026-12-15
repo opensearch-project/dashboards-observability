@@ -15,7 +15,7 @@ import { useEffect, RefObject, MutableRefObject } from 'react';
  */
 export const useChartResize = (
   chartInstance: MutableRefObject<{ resize: () => void } | null>,
-  containerRef: RefObject<HTMLElement>,
+  containerRef: RefObject<HTMLElement | null>,
   rebindKey: unknown = true
 ): void => {
   useEffect(() => {

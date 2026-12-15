@@ -1,0 +1,8 @@
+// Compact service-page header (narrow page header, e.g. a side panel is open): the time picker
+// drops its "Show dates" link and the Refresh label, so it fits beside a readable title.
+.apmServiceHeaderPicker--compact {
+  .euiSuperDatePicker__prettyFormatLink,
+  .euiSuperUpdateButton__text {
+    display: none;
+  }
+}
