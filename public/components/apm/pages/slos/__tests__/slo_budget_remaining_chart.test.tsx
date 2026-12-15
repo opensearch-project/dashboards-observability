@@ -41,9 +41,7 @@ jest.mock('@osd/ui-shared-deps/theme', () => ({
   },
 }));
 
-function makeSlo(
-  overrides: Partial<SloDocument['spec']> = {}
-): SloDocument & {
+function makeSlo(overrides: Partial<SloDocument['spec']> = {}): SloDocument & {
   liveStatus: SloLiveStatus;
 } {
   return {
@@ -111,6 +109,18 @@ const baseProps = {
 };
 
 describe('buildBudgetRemainingOption', () => {
+  it('keeps its tooltip inside the chart', () => {
+    const opt = buildBudgetRemainingOption({
+      seriesName: 'obj-1',
+      data: [[1, 1]],
+      warningThreshold: undefined,
+      atZero: false,
+    });
+    const tooltip = opt.tooltip as { confine?: boolean; position?: unknown };
+    expect(tooltip.confine).toBe(true);
+    expect(typeof tooltip.position).toBe('function');
+  });
+
   it('renders warning-threshold markLine with severity label', () => {
     const opt = buildBudgetRemainingOption({
       seriesName: 'obj-1',

@@ -113,6 +113,21 @@ const baseProps = {
 };
 
 describe('buildBurnRateOption', () => {
+  it('keeps its tooltip inside the chart and escapes tier names', () => {
+    const opt = buildBurnRateOption({
+      tiers: [
+        { label: '<b>x</b>', severity: 'page', multiplier: 14, color: '#A00', data: [[1, 5, 5]] },
+      ] as never,
+    });
+    const tooltip = opt.tooltip as { confine?: boolean; formatter: (p: unknown) => string };
+    expect(tooltip.confine).toBe(true);
+    const html = tooltip.formatter([
+      { axisValue: 1, value: [1, 5, 5], seriesName: '<b>x</b>', color: '#A00' },
+    ]);
+    expect(html).not.toContain('<b>x</b>');
+    expect(html).toContain('&lt;b&gt;x&lt;/b&gt;');
+  });
+
   it('renders one series per tier with its threshold markLine labeled by severity', () => {
     const opt = buildBurnRateOption({
       tiers: [

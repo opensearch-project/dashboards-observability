@@ -7,6 +7,7 @@ import {
   buildTooltipHtml,
   escapeHtml,
   estimateRowHeight,
+  confinedTooltipOptions,
   formatSeriesName,
   shortenLegendName,
   positionTooltip,
@@ -143,5 +144,18 @@ describe('formatSeriesName / shortenLegendName', () => {
     expect(short.startsWith('…')).toBe(true);
     expect(short.endsWith('GetDonauEventSetup')).toBe(true);
     expect(short.length).toBeLessThanOrEqual(28);
+  });
+});
+
+describe('confinedTooltipOptions', () => {
+  it('confines, caps the width and positions through positionTooltip', () => {
+    const opts = confinedTooltipOptions();
+    expect(opts.confine).toBe(true);
+    expect(opts.extraCssText).toContain('max-width:360px');
+    const [x] = opts.position([590, 100], null, null, null, {
+      contentSize: [300, 100],
+      viewSize: [600, 400],
+    });
+    expect(x + 300).toBeLessThanOrEqual(590);
   });
 });

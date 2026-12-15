@@ -17,8 +17,8 @@ import { useApmCursorBus } from '../hooks/apm_cursor_context';
 import { navigateToExploreMetrics } from '../utils/navigation_utils';
 import {
   buildTooltipHtml,
+  confinedTooltipOptions,
   escapeHtml,
-  positionTooltip,
   shortenLegendName,
   LEGEND_ITEM_MAX_WIDTH,
   TOOLTIP_MAX_WIDTH,
@@ -300,15 +300,7 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
       tooltip: {
         trigger: 'axis',
         // Keep the tooltip inside the chart; long names wrap rather than widen it.
-        confine: true,
-        extraCssText: `max-width:${TOOLTIP_MAX_WIDTH}px;white-space:normal;`,
-        position: (
-          point: number[],
-          _params: unknown,
-          _dom: unknown,
-          _rect: unknown,
-          size: { contentSize: number[]; viewSize: number[] }
-        ) => positionTooltip(point, size.contentSize, size.viewSize),
+        ...confinedTooltipOptions(),
         backgroundColor: euiThemeVars.euiColorEmptyShade,
         borderColor: euiThemeVars.euiColorLightShade,
         borderWidth: 1,

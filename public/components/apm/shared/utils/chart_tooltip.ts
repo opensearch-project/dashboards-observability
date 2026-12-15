@@ -157,3 +157,19 @@ export const positionTooltip = (
     clamp(py - height / 2, 0, Math.max(0, viewHeight - height)),
   ];
 };
+
+/**
+ * Options every APM time-series tooltip shares: stays inside the chart, flips beside the cursor,
+ * and wraps instead of widening past TOOLTIP_MAX_WIDTH. Spread into an ECharts `tooltip`.
+ */
+export const confinedTooltipOptions = () => ({
+  confine: true,
+  extraCssText: `max-width:${TOOLTIP_MAX_WIDTH}px;white-space:normal;overflow-wrap:anywhere;`,
+  position: (
+    point: number[],
+    _params: unknown,
+    _dom: unknown,
+    _rect: unknown,
+    size: { contentSize: number[]; viewSize: number[] }
+  ): [number, number] => positionTooltip(point, size.contentSize, size.viewSize),
+});
