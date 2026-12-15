@@ -7,7 +7,6 @@ import React, { useMemo } from 'react';
 import {
   EuiText,
   EuiSpacer,
-  EuiLoadingSpinner,
   EuiFlexGroup,
   EuiFlexItem,
   EuiPanel,
@@ -20,6 +19,7 @@ import { useServiceDependenciesByFaultRate } from '../../hooks/use_service_depen
 import { TimeRange } from '../../../common/types/service_types';
 import { parseTimeRange } from '../../utils/time_utils';
 import { FaultRateCell, getRelativePercentage } from './fault_rate_cell';
+import { LoadingPanel } from '../loading_states';
 
 // i18n translations
 const i18nTexts = {
@@ -86,6 +86,7 @@ export const ServiceDependenciesByFaultRate: React.FC<ServiceDependenciesByFault
     data: dependencies,
     isLoading,
     error,
+    refetch,
   } = useServiceDependenciesByFaultRate({
     serviceName,
     environment,
@@ -146,11 +147,17 @@ export const ServiceDependenciesByFaultRate: React.FC<ServiceDependenciesByFault
             <h4>{i18nTexts.title}</h4>
           </EuiText>
           <EuiSpacer size="xs" />
-          <EuiFlexGroup justifyContent="center" alignItems="center" style={{ minHeight: 150 }}>
-            <EuiFlexItem grow={false}>
-              <EuiLoadingSpinner size="l" />
-            </EuiFlexItem>
-          </EuiFlexGroup>
+          <LoadingPanel
+            variant="list"
+            rows={5}
+            timeoutTitle={i18n.translate(
+              'observability.apm.faultWidgets.timeoutTitleService_Dependencies_By_Fault_Rate',
+              {
+                defaultMessage: 'Couldn’t load the top dependencies',
+              }
+            )}
+            onRetry={refetch}
+          />
         </EuiPanel>
       </EuiFlexItem>
     );

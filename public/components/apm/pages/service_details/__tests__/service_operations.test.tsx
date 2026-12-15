@@ -288,3 +288,45 @@ describe('ServiceOperations - requests filter does not blank the table on load',
     expect(rowVisiblePerCommit.every(Boolean)).toBe(true);
   });
 });
+
+describe('ServiceOperations - an expanded operation with no requests', () => {
+  const setup = (requestCount: number, metricsError: Error | null = null) => {
+    const operations = buildOperations()
+      .slice(0, 1)
+      .map((op) => ({ ...op, requestCount }));
+    (useOperations as jest.Mock).mockReturnValue({
+      data: operations,
+      isLoading: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    (useOperationMetrics as jest.Mock).mockReturnValue({
+      metrics: buildMetricsMap(operations),
+      isLoading: false,
+      error: metricsError,
+    });
+    mockChartState.mounts = 0;
+    render(<ServiceOperations {...props} />);
+  };
+
+  it('says why it is empty once, instead of three empty charts', async () => {
+    setup(0);
+    // The first (only) row auto-expands on load.
+    expect(await screen.findByTestId('apmExpandedRowEmpty')).toHaveTextContent(
+      'No requests for this operation in the selected time range'
+    );
+    expect(mockChartState.mounts).toBe(0);
+  });
+
+  it('still shows the charts when the operation has requests', async () => {
+    setup(120);
+    await waitFor(() => expect(mockChartState.mounts).toBe(3));
+    expect(screen.queryByTestId('apmExpandedRowEmpty')).not.toBeInTheDocument();
+  });
+
+  it('does not claim "no requests" when the metrics failed to load', async () => {
+    setup(0, new Error('metrics failed'));
+    await waitFor(() => expect(mockChartState.mounts).toBe(3));
+    expect(screen.queryByTestId('apmExpandedRowEmpty')).not.toBeInTheDocument();
+  });
+});

@@ -60,6 +60,7 @@ import {
   METRIC_TOOLTIPS,
 } from '../../common/metric_definitions';
 import { ApmErrorState } from '../../shared/components/apm_error_state';
+import { ExpandedRowEmpty, SlowLoadingBanner } from '../../shared/components/loading_states';
 
 // Latency percentile options for EuiSuperSelect
 const LATENCY_OPTIONS = [
@@ -287,7 +288,11 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
   });
 
   // Fetch Prometheus metrics for dependencies
-  const { metrics: dependencyMetrics, isLoading: metricsLoading } = useDependencyMetrics({
+  const {
+    metrics: dependencyMetrics,
+    isLoading: metricsLoading,
+    error: metricsError,
+  } = useDependencyMetrics({
     dependencies: dependenciesData || [],
     serviceName,
     environment: environment || 'generic:default',
@@ -932,7 +937,17 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
       const dependency = dependencies.find(
         (dep) => `${dep.serviceName}:${dep.remoteOperation}` === compositeKey
       );
-      if (dependency) {
+      if (dependency && !metricsLoading && !metricsError && dependency.requestCount === 0) {
+        map[compositeKey] = (
+          <EuiPanel color="subdued" paddingSize="m">
+            <ExpandedRowEmpty
+              subject={i18n.translate('observability.apm.dependencies.emptyRowSubject', {
+                defaultMessage: 'dependency',
+              })}
+            />
+          </EuiPanel>
+        );
+      } else if (dependency) {
         map[compositeKey] = (
           <EuiPanel color="subdued" paddingSize="m">
             <EuiSpacer size="s" />
@@ -997,6 +1012,8 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
   }, [
     expandedRows,
     dependencies,
+    metricsLoading,
+    metricsError,
     environment,
     serviceName,
     timeRange,
@@ -1120,6 +1137,7 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
                 scrollable={false}
                 style={{ padding: '8px 0px 0px 8px' }}
               >
+                <SlowLoadingBanner isLoading={isLoading} onRetry={refetchDependencies} />
                 <DependenciesTablePanel
                   filteredDependencies={filteredDependencies}
                   columns={columns}

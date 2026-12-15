@@ -7,7 +7,6 @@ import React, { useMemo } from 'react';
 import {
   EuiText,
   EuiSpacer,
-  EuiLoadingSpinner,
   EuiFlexGroup,
   EuiFlexItem,
   EuiPanel,
@@ -26,6 +25,7 @@ import { chunkNames } from '../../utils/name_batches';
 import { escapePromQLRegex } from '../../../query_services/query_requests/escape_utils';
 import { isDependencyType } from '../../utils/platform_utils';
 import { serviceNodeKey } from '../../hooks/use_services_red_metrics';
+import { LoadingPanel } from '../loading_states';
 
 // i18n translations
 const i18nTexts = {
@@ -144,6 +144,7 @@ export const TopDependenciesByFaultRate: React.FC<TopDependenciesByFaultRateProp
     data: dependencies,
     isLoading,
     error,
+    refetch,
   } = useTopDependenciesByFaultRate({
     startTime,
     endTime,
@@ -235,11 +236,17 @@ export const TopDependenciesByFaultRate: React.FC<TopDependenciesByFaultRateProp
             <h4>{i18nTexts.title}</h4>
           </EuiText>
           <EuiSpacer size="s" />
-          <EuiFlexGroup justifyContent="center" alignItems="center" style={{ minHeight: 150 }}>
-            <EuiFlexItem grow={false}>
-              <EuiLoadingSpinner size="l" />
-            </EuiFlexItem>
-          </EuiFlexGroup>
+          <LoadingPanel
+            variant="list"
+            rows={5}
+            timeoutTitle={i18n.translate(
+              'observability.apm.faultWidgets.timeoutTitleTop_Dependencies_By_Fault_Rate',
+              {
+                defaultMessage: 'Couldn’t load the top dependency paths',
+              }
+            )}
+            onRetry={refetch}
+          />
         </EuiPanel>
       </EuiFlexItem>
     );

@@ -4,7 +4,7 @@
  */
 
 import React, { useRef, useEffect, useMemo, useState } from 'react';
-import { EuiLoadingChart, EuiPanel, EuiIcon, EuiToolTip } from '@elastic/eui';
+import { EuiPanel, EuiIcon, EuiToolTip } from '@elastic/eui';
 import * as echarts from 'echarts';
 import { i18n } from '@osd/i18n';
 import { usePromQLChartData, isResolutionExceededError } from '../hooks/use_promql_chart_data';
@@ -14,6 +14,7 @@ import { APM_CONSTANTS, SERVICE_DETAILS_CONSTANTS } from '../../common/constants
 import './promql_metric_card.scss';
 import { useChartResize } from '../hooks/use_chart_resize';
 import { useInstantValue } from '../hooks/use_instant_value';
+import { KpiLoading } from './loading_states';
 
 export interface PromQLMetricCardProps {
   title: string;
@@ -339,7 +340,7 @@ export const PromQLMetricCard: React.FC<PromQLMetricCardProps> = ({
 
         <div className="promql-metric-card__value-container">
           {isLoading ? (
-            <EuiLoadingChart size="m" mono />
+            <KpiLoading />
           ) : error ? (
             isResolutionExceededError(error) ? (
               <EuiToolTip

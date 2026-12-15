@@ -87,6 +87,7 @@ import { formatThroughput } from '../../common/format_utils';
 import { TruncatedLabel } from '../../../common/truncated_label';
 import '../../shared/styles/apm_common.scss';
 import { ApmErrorState } from '../../shared/components/apm_error_state';
+import { SlowLoadingBanner } from '../../shared/components/loading_states';
 
 const toMetricsNode = (s: ServiceTableItem) => ({
   serviceName: s.serviceName,
@@ -114,6 +115,8 @@ interface ServicesTablePanelProps {
   displayedServices: ServiceTableItem[];
   columns: Array<EuiBasicTableColumn<ServiceTableItem>>;
   isTableLoading: boolean;
+  /** Retry from the still-loading / timeout banner. */
+  onRetryLoading?: () => void;
   onTableChange: (criteria: Criteria<ServiceTableItem>) => void;
   // Controlled pagination + sort, so the metrics hook's visible-page slice
   // stays in step with what the table renders (and page clamps on filter).
@@ -170,6 +173,7 @@ const ServicesTablePanelUI: React.FC<ServicesTablePanelProps> = ({
   displayedServices,
   columns,
   isTableLoading,
+  onRetryLoading,
   onTableChange,
   pageIndex,
   pageSize,
@@ -289,6 +293,7 @@ const ServicesTablePanelUI: React.FC<ServicesTablePanelProps> = ({
           <EuiSpacer size="s" />
         </>
       )}
+      <SlowLoadingBanner isLoading={isTableLoading} onRetry={onRetryLoading} />
       {metricsFailed && !isTableLoading && (
         <>
           <EuiCallOut
@@ -2045,6 +2050,7 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
                           displayedServices={displayedServices}
                           columns={columns}
                           isTableLoading={isTableLoading}
+                          onRetryLoading={handleRefresh}
                           onTableChange={handleTableChange}
                           pageIndex={pageIndex}
                           pageSize={pageSize}

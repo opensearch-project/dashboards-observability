@@ -112,7 +112,7 @@ describe('PromQLMetricCard', () => {
   });
 
   describe('loading state', () => {
-    it('should show loading spinner when loading', () => {
+    it('shows a KPI skeleton, not a spinner, when loading', () => {
       mockUsePromQLChartData.mockReturnValue({
         series: [],
         latestValue: null,
@@ -122,7 +122,8 @@ describe('PromQLMetricCard', () => {
 
       const { container } = render(<PromQLMetricCard {...defaultProps} />);
 
-      expect(container.querySelector('.euiLoadingChart')).toBeInTheDocument();
+      expect(screen.getByTestId('apmKpiLoading')).toBeInTheDocument();
+      expect(container.querySelector('.euiLoadingChart')).not.toBeInTheDocument();
     });
   });
 

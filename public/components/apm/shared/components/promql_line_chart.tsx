@@ -23,6 +23,7 @@ import {
 } from '../utils/chart_tooltip';
 import { ChartLegend, legendMaxHeightFor, nextVisibleSeries } from './chart_legend';
 import './promql_line_chart.scss';
+import { LoadingPanel } from './loading_states';
 
 /** Brushes narrower than this are ignored (plain clicks, sub-second slivers). */
 const MIN_BRUSH_MS = 1000;
@@ -71,6 +72,8 @@ export interface PromQLLineChartProps {
   showOpenInMetrics?: boolean;
   /** Colour by series name (e.g. fault vs error), so a measure has one colour everywhere. */
   seriesColorByName?: Record<string, string>;
+  /** Why the chart is empty, shown when the query returns no series (default: no data in range). */
+  emptyMessage?: string;
   /**
    * Custom header row content (e.g. a title with a help tip and a percentile
    * toggle). Rendered left of the "Open in Discover metrics" button so the
@@ -120,6 +123,7 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
   onTimeRangeChange,
   showOpenInMetrics = true,
   seriesColorByName,
+  emptyMessage,
   header,
 }) => {
   const chartRef = useRef<HTMLDivElement>(null);
@@ -147,6 +151,8 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
   }, [timeRange]);
 
   // Fetch chart data
+  // Retry from the slow-loading / timeout notice refetches without touching the page's refresh.
+  const [retryCount, setRetryCount] = useState(0);
   const {
     series: rawSeries,
     isLoading,
@@ -155,7 +161,7 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
     promqlQuery,
     timeRange,
     prometheusConnectionId,
-    refreshTrigger,
+    refreshTrigger: (refreshTrigger ?? 0) + retryCount,
     labelField,
     resolution,
   });
@@ -875,11 +881,28 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
         // EuiToolTip's anchor span stays co-located with the icon.
         <div className="promql-line-chart__open-metrics">{renderOpenInMetricsButton(false)}</div>
       )}
-      <div
-        ref={chartRef}
-        className="promql-line-chart__chart"
-        style={{ display: showChart ? 'block' : 'none', height: chartHeight }}
-      />
+      <div className="promql-line-chart__plot">
+        <div
+          ref={chartRef}
+          className="promql-line-chart__chart"
+          style={{ display: showChart ? 'block' : 'none', height: chartHeight }}
+        />
+        {isLoading && !error && series.length === 0 && (
+          // First load: a chart-shaped skeleton (then a still-loading notice and a timeout).
+          <div className="promql-line-chart__loading" style={{ minHeight: chartHeight }}>
+            <LoadingPanel
+              variant="chart"
+              height={chartHeight}
+              compact
+              timeoutTitle={i18n.translate('observability.apm.promqlLineChart.timeoutTitle', {
+                defaultMessage: 'Couldn’t load this chart',
+              })}
+              onRetry={() => setRetryCount((c) => c + 1)}
+              data-test-subj="chartLoading"
+            />
+          </div>
+        )}
+      </div>
       {hasData && showLegend && (
         <ChartLegend
           items={seriesNames.map((name, i) => ({ name, color: seriesColors[i] }))}
@@ -929,9 +952,10 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
             className="promql-line-chart__empty-icon"
           />
           <EuiText size="s" color="subdued" className="promql-line-chart__empty-message">
-            {i18n.translate('observability.apm.promqlLineChart.noDataMessage', {
-              defaultMessage: 'No data available',
-            })}
+            {emptyMessage ??
+              i18n.translate('observability.apm.promqlLineChart.noDataMessage', {
+                defaultMessage: 'No data in this time range',
+              })}
           </EuiText>
         </div>
       )}

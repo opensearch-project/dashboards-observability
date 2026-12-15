@@ -176,7 +176,7 @@ describe('PromQLLineChart', () => {
 
       render(<PromQLLineChart {...defaultProps} />);
 
-      expect(screen.getByText('No data available')).toBeInTheDocument();
+      expect(screen.getByText('No data in this time range')).toBeInTheDocument();
     });
 
     it('should show title in empty state', () => {
@@ -480,6 +480,33 @@ describe('PromQLLineChart', () => {
       handler({ areas: [{ coordRange: [1704067200000, 1704067200000] }] });
 
       expect(onTimeRangeChange).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('loading and empty states', () => {
+    it('shows a chart skeleton while the first load runs, not a bare spinner', () => {
+      mockUsePromQLChartData.mockReturnValue({ series: [], isLoading: true, error: null });
+      render(<PromQLLineChart {...defaultProps} />);
+      expect(screen.getByTestId('chartLoading')).toBeInTheDocument();
+      expect(document.querySelectorAll('.apmSkeletonChart').length).toBe(1);
+    });
+
+    it('keeps showing the chart (no skeleton) while it refreshes with data on screen', () => {
+      mockUsePromQLChartData.mockReturnValue({
+        series: mockSeriesData,
+        isLoading: true,
+        error: null,
+      });
+      render(<PromQLLineChart {...defaultProps} />);
+      expect(screen.queryByTestId('chartLoading')).not.toBeInTheDocument();
+    });
+
+    it("says why the chart is empty, or uses the caller's reason", () => {
+      mockUsePromQLChartData.mockReturnValue({ series: [], isLoading: false, error: null });
+      const { rerender } = render(<PromQLLineChart {...defaultProps} />);
+      expect(screen.getByText('No data in this time range')).toBeInTheDocument();
+      rerender(<PromQLLineChart {...defaultProps} emptyMessage="No spans for this operation" />);
+      expect(screen.getByText('No spans for this operation')).toBeInTheDocument();
     });
   });
 

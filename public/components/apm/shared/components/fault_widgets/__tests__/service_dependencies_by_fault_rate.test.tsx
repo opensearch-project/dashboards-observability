@@ -59,7 +59,7 @@ describe('ServiceDependenciesByFaultRate', () => {
 
       const { container } = render(<ServiceDependenciesByFaultRate {...defaultProps} />);
 
-      expect(container.querySelector('.euiLoadingSpinner')).toBeInTheDocument();
+      expect(screen.getByTestId('apmLoadingPanel')).toBeInTheDocument();
     });
 
     it('should show title during loading', () => {

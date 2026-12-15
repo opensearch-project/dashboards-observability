@@ -7,7 +7,6 @@ import React, { useMemo } from 'react';
 import {
   EuiText,
   EuiSpacer,
-  EuiLoadingSpinner,
   EuiFlexGroup,
   EuiFlexItem,
   EuiPanel,
@@ -23,6 +22,7 @@ import { ServiceCell } from './service_cell';
 import { PageScope, SCOPED_TOPK } from '../../utils/scope_filters';
 import { isDependencyType } from '../../utils/platform_utils';
 import { serviceNodeKey } from '../../hooks/use_services_red_metrics';
+import { LoadingPanel } from '../loading_states';
 
 // i18n translations
 const i18nTexts = {
@@ -98,6 +98,7 @@ export const TopServicesByFaultRate: React.FC<TopServicesByFaultRateProps> = ({
     data: services,
     isLoading,
     error,
+    refetch,
   } = useTopServicesByFaultRate({
     startTime,
     endTime,
@@ -168,11 +169,17 @@ export const TopServicesByFaultRate: React.FC<TopServicesByFaultRateProps> = ({
             <h4>{i18nTexts.title}</h4>
           </EuiText>
           <EuiSpacer size="s" />
-          <EuiFlexGroup justifyContent="center" alignItems="center" style={{ minHeight: 150 }}>
-            <EuiFlexItem grow={false}>
-              <EuiLoadingSpinner size="l" />
-            </EuiFlexItem>
-          </EuiFlexGroup>
+          <LoadingPanel
+            variant="list"
+            rows={5}
+            timeoutTitle={i18n.translate(
+              'observability.apm.faultWidgets.timeoutTitleTop_Services_By_Fault_Rate',
+              {
+                defaultMessage: 'Couldn’t load the top services',
+              }
+            )}
+            onRetry={refetch}
+          />
         </EuiPanel>
       </EuiFlexItem>
     );

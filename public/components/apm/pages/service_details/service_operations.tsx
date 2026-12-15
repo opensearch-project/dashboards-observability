@@ -60,6 +60,7 @@ import {
   METRIC_TOOLTIPS,
 } from '../../common/metric_definitions';
 import { ApmErrorState } from '../../shared/components/apm_error_state';
+import { ExpandedRowEmpty, SlowLoadingBanner } from '../../shared/components/loading_states';
 
 // Tooltip content for column headers
 const tableTooltips = {
@@ -284,7 +285,11 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
   });
 
   // Fetch Prometheus metrics for operations
-  const { metrics: operationMetrics, isLoading: metricsLoading } = useOperationMetrics({
+  const {
+    metrics: operationMetrics,
+    isLoading: metricsLoading,
+    error: metricsError,
+  } = useOperationMetrics({
     operations: operationsData || [],
     serviceName,
     environment: normalizedEnvironment,
@@ -867,10 +872,29 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
   );
 
   // Create expanded row content
+  const requestCounts = useMemo(
+    () => new Map(operations.map((op) => [op.operationName, op.requestCount])),
+    [operations]
+  );
+
   const itemIdToExpandedRowMap = useMemo(() => {
     const map: Record<string, React.ReactNode> = {};
 
     expandedRows.forEach((operationName) => {
+      // Metrics loaded and the operation has no requests in the window: say so once, instead of
+      // "No data available" in every chart.
+      if (!metricsLoading && !metricsError && requestCounts.get(operationName) === 0) {
+        map[operationName] = (
+          <EuiPanel color="subdued" paddingSize="m">
+            <ExpandedRowEmpty
+              subject={i18n.translate('observability.apm.operations.emptyRowSubject', {
+                defaultMessage: 'operation',
+              })}
+            />
+          </EuiPanel>
+        );
+        return;
+      }
       map[operationName] = (
         <EuiPanel color="subdued" paddingSize="m">
           <EuiSpacer size="s" />
@@ -930,6 +954,9 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
     return map;
   }, [
     expandedRows,
+    requestCounts,
+    metricsLoading,
+    metricsError,
     environment,
     serviceName,
     timeRange,
@@ -1048,6 +1075,7 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
                 scrollable={false}
                 style={{ padding: '8px 0px 0px 8px' }}
               >
+                <SlowLoadingBanner isLoading={isLoading} onRetry={refetchOperations} />
                 <OperationsTablePanel
                   filteredOperations={filteredOperations}
                   columns={columns}
