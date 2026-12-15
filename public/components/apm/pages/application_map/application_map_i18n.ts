@@ -67,10 +67,10 @@ export const applicationMapI18nTexts = {
       defaultMessage: 'No grouping',
     }),
     faultRate: i18n.translate('observability.apm.applicationMap.filters.faultRate', {
-      defaultMessage: 'Fault Rate (5xx)',
+      defaultMessage: 'Fault rate (5xx)',
     }),
     errorRate: i18n.translate('observability.apm.applicationMap.filters.errorRate', {
-      defaultMessage: 'Error Rate (4xx)',
+      defaultMessage: 'Error rate (4xx)',
     }),
     environment: i18n.translate('observability.apm.applicationMap.filters.environment', {
       defaultMessage: 'Environment',
@@ -240,8 +240,7 @@ export const applicationMapI18nTexts = {
   },
   error: {
     title: i18n.translate('observability.apm.applicationMap.error.title', {
-      defaultMessage:
-        'Error loading services, verify your configuration setup and index schema under APM settings',
+      defaultMessage: 'Couldn’t load the topology map',
     }),
     retryButton: i18n.translate('observability.apm.applicationMap.error.retryButton', {
       defaultMessage: 'Retry',
