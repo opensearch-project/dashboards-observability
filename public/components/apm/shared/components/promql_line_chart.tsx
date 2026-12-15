@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useRef, useEffect, useMemo, useState } from 'react';
+import React, { useRef, useEffect, useMemo, useState, useCallback } from 'react';
 import { EuiButtonIcon, EuiIcon, EuiText, EuiToolTip } from '@elastic/eui';
 import { i18n } from '@osd/i18n';
 import * as echarts from 'echarts';
@@ -15,15 +15,8 @@ import { parseTimeRange, getTimeAxisConfig } from '../utils/time_utils';
 import { isResolutionExceededError } from '../hooks/use_promql_chart_data';
 import { useApmCursorBus } from '../hooks/apm_cursor_context';
 import { navigateToExploreMetrics } from '../utils/navigation_utils';
-import {
-  buildTooltipHtml,
-  confinedTooltipOptions,
-  escapeHtml,
-  shortenLegendName,
-  LEGEND_ITEM_MAX_WIDTH,
-  TOOLTIP_MAX_WIDTH,
-  TooltipSeriesRow,
-} from '../utils/chart_tooltip';
+import { buildTooltipHtml, confinedTooltipOptions, TooltipSeriesRow } from '../utils/chart_tooltip';
+import { ChartLegend, nextVisibleSeries } from './chart_legend';
 import './promql_line_chart.scss';
 
 /** Brushes narrower than this are ignored (plain clicks, sub-second slivers). */
@@ -32,11 +25,6 @@ const MIN_BRUSH_MS = 1000;
 /** Payload of the ECharts `brushEnd` event (only the fields we read). */
 interface BrushEndParams {
   areas?: Array<{ coordRange?: number[] }>;
-}
-
-/** Payload of the ECharts `legendselectchanged` event (only the fields we read). */
-interface LegendSelectChangedParams {
-  name?: string;
 }
 
 /** zrender mouse event carrying canvas-relative offsets. */
@@ -163,7 +151,7 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
   const isResolutionExceeded = isResolutionExceededError(error);
 
   // Resolve one stable display name per series, used BOTH for the ECharts series
-  // config and the legend-isolate handler. ECharts auto-generates names like
+  // config and the legend's series selection. ECharts auto-generates names like
   // `series0` for unnamed series, which would never match a `series-${i}` guess —
   // so we assign these names explicitly on setOption to keep the two in lockstep.
   const seriesNames = useMemo(
@@ -172,6 +160,42 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
         seriesLabel && series.length === 1 ? seriesLabel : s.name || `series-${i}`
       ),
     [series, seriesLabel]
+  );
+
+  // Legend selection: which series are shown (null = all). Tied to the current series names so
+  // new data (a refresh, a Top-N change) starts with everything visible.
+  const seriesKey = seriesNames.join('\u0000');
+  const [visibleState, setVisibleState] = useState<{ key: string; set: Set<string> | null }>({
+    key: '',
+    set: null,
+  });
+  const visibleSeries = visibleState.key === seriesKey ? visibleState.set : null;
+  const handleLegendSelect = useCallback(
+    (name: string, additive: boolean) =>
+      setVisibleState((prev) => ({
+        key: seriesKey,
+        set: nextVisibleSeries(
+          prev.key === seriesKey ? prev.set : null,
+          seriesNames,
+          name,
+          additive
+        ),
+      })),
+    [seriesKey, seriesNames]
+  );
+  const hoveredLegendRef = useRef<string | null>(null);
+  const handleLegendHover = useCallback((name: string | null) => {
+    const inst = chartInstance.current;
+    if (!inst) return;
+    if (hoveredLegendRef.current) {
+      inst.dispatchAction({ type: 'downplay', seriesName: hoveredLegendRef.current });
+    }
+    if (name) inst.dispatchAction({ type: 'highlight', seriesName: name });
+    hoveredLegendRef.current = name;
+  }, []);
+  const seriesColors = useMemo(
+    () => series.map((s, i) => color || s.color || CHART_COLORS[i % CHART_COLORS.length]),
+    [series, color]
   );
 
   // Default value formatter
@@ -267,36 +291,12 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
         left: 10,
         right: 20,
         top: 20,
-        bottom: showLegend ? 35 : 30,
+        bottom: 30,
         containLabel: true,
       },
-      legend: showLegend
-        ? {
-            show: true,
-            type: 'scroll',
-            bottom: 0,
-            left: 0,
-            // Long names are shortened (tail kept) so more entries fit per page; the full
-            // name is in the legend tooltip.
-            formatter: (name: string) => shortenLegendName(name),
-            textStyle: {
-              fontSize: 11,
-              color: euiThemeVars.euiColorDarkShade,
-              width: LEGEND_ITEM_MAX_WIDTH,
-              overflow: 'truncate',
-            },
-            tooltip: {
-              show: true,
-              formatter: (p: { name?: string }) =>
-                `<div style="max-width:${TOOLTIP_MAX_WIDTH}px;white-space:normal;overflow-wrap:anywhere;">${escapeHtml(
-                  p.name ?? ''
-                )}</div>`,
-            },
-            icon: 'roundRect',
-            itemWidth: 14,
-            itemHeight: 3,
-          }
-        : undefined,
+      // The visible legend is HTML (ChartLegend, under the plot). This hidden component only
+      // keeps ECharts' series selection state, which the legend click drives via dispatchAction.
+      legend: showLegend ? { show: false } : undefined,
       tooltip: {
         trigger: 'axis',
         // Keep the tooltip inside the chart; long names wrap rather than widen it.
@@ -451,7 +451,7 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
     xExtent,
   ]);
 
-  // Interaction wiring: brush → onTimeRangeChange, legend isolate, and synced
+  // Interaction wiring: brush → onTimeRangeChange and synced
   // crosshair. Re-binds whenever the chart is (re)built. The zrender overlay
   // shapes survive setOption but not dispose, so they are recreated here.
   useEffect(() => {
@@ -488,31 +488,6 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
     };
     if (onTimeRangeChange) {
       inst.on('brushEnd', onBrushEnd);
-    }
-
-    // ---- Legend isolate on click (#7): hide others; re-click restores all ----
-    let isolated: string | null = null;
-    let applyingLegend = false;
-    const onLegendChange = (params: LegendSelectChangedParams) => {
-      if (applyingLegend) return;
-      const clicked = params?.name;
-      if (!clicked) return;
-      applyingLegend = true;
-      if (isolated === clicked) {
-        // Re-clicked the isolated series → restore all.
-        seriesNames.forEach((n) => inst.dispatchAction({ type: 'legendSelect', name: n }));
-        isolated = null;
-      } else {
-        // Isolate the clicked series (hide every other).
-        seriesNames.forEach((n) =>
-          inst.dispatchAction({ type: n === clicked ? 'legendSelect' : 'legendUnSelect', name: n })
-        );
-        isolated = clicked;
-      }
-      applyingLegend = false;
-    };
-    if (showLegend && series.length > 1) {
-      inst.on('legendselectchanged', onLegendChange);
     }
 
     // ---- Synced crosshair (#3) ----
@@ -675,7 +650,6 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
       // bound once at init and never re-added on setOption, killing the native
       // tooltip/axisPointer after the first refresh.
       if (onTimeRangeChange) inst.off('brushEnd', onBrushEnd);
-      if (showLegend && series.length > 1) inst.off('legendselectchanged', onLegendChange);
       if (cursorBus) {
         unsubscribe?.();
         if (onZrMouseMove) zr.off('mousemove', onZrMouseMove);
@@ -707,6 +681,22 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
       });
     }
   }, [showChart]);
+
+  // Push the legend's selection to ECharts (hides / shows series). Runs after every render
+  // while a selection is active, because a fresh setOption resets ECharts' own selection.
+  const selectionAppliedRef = useRef(false);
+  useEffect(() => {
+    const inst = chartInstance.current;
+    if (!inst || !showChart || isLoading || error || series.length === 0) return;
+    if (visibleSeries === null && !selectionAppliedRef.current) return;
+    seriesNames.forEach((n) =>
+      inst.dispatchAction({
+        type: visibleSeries === null || visibleSeries.has(n) ? 'legendSelect' : 'legendUnSelect',
+        name: n,
+      })
+    );
+    selectionAppliedRef.current = visibleSeries !== null;
+  });
 
   // Cleanup on unmount
   useEffect(() => {
@@ -769,7 +759,13 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
   return (
     <div
       className="promql-line-chart"
-      style={{ height: header ? undefined : height, position: 'relative' }}
+      style={{
+        // The legend sits under the plot, so a fixed-height chart grows by the legend's height
+        // (the plot itself never shrinks).
+        height: header || (showLegend && hasData) ? undefined : height,
+        minHeight: header ? undefined : height,
+        position: 'relative',
+      }}
       data-test-subj={`lineChart-${testSubjSuffix}`}
     >
       {headerContent && (
@@ -795,6 +791,15 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
         className="promql-line-chart__chart"
         style={{ display: showChart ? 'block' : 'none', height: chartHeight }}
       />
+      {hasData && showLegend && (
+        <ChartLegend
+          items={seriesNames.map((name, i) => ({ name, color: seriesColors[i] }))}
+          visible={visibleSeries}
+          onSelect={series.length > 1 ? handleLegendSelect : undefined}
+          onHover={series.length > 1 ? handleLegendHover : undefined}
+          data-test-subj={`chartLegend-${testSubjSuffix}`}
+        />
+      )}
       {error && (
         <div
           className="promql-line-chart__error"

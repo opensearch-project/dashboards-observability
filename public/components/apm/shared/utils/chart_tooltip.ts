@@ -23,10 +23,6 @@ const ROW_MARGIN = 8;
 /** Title (time + date), vertical padding and border. */
 const TOOLTIP_CHROME_HEIGHT = 72;
 const MORE_ROW_HEIGHT = 24;
-/** Longest a legend entry may grow; the full name is shown in the legend tooltip. */
-export const LEGEND_ITEM_MAX_WIDTH = 190;
-/** Legend labels longer than this keep their tail and elide the head. */
-export const LEGEND_LABEL_MAX_CHARS = 28;
 
 export interface TooltipSeriesRow {
   name: string;
@@ -48,13 +44,6 @@ export const escapeHtml = (text: unknown): string =>
 /** Escape, then allow a line break after path/word separators so names wrap at sensible spots. */
 export const formatSeriesName = (name: unknown): string =>
   escapeHtml(name).replace(/([/._:-])/g, '$1<wbr>');
-
-/**
- * Legend label for a long name. Operation and route names differ at the end
- * ("…/IDonauService/GetEventSetup"), so keep the tail and elide the head.
- */
-export const shortenLegendName = (name: string, max: number = LEGEND_LABEL_MAX_CHARS): string =>
-  name.length > max ? `…${name.slice(-(max - 1))}` : name;
 
 /** Estimated rendered height of one row, from how many lines its name wraps to. */
 export const estimateRowHeight = (name: string): number =>

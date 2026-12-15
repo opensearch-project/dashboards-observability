@@ -9,7 +9,6 @@ import {
   estimateRowHeight,
   confinedTooltipOptions,
   formatSeriesName,
-  shortenLegendName,
   positionTooltip,
   selectTooltipRows,
   MAX_TOOLTIP_SERIES,
@@ -132,18 +131,9 @@ describe('positionTooltip', () => {
   });
 });
 
-describe('formatSeriesName / shortenLegendName', () => {
+describe('formatSeriesName', () => {
   it('escapes and adds break opportunities after separators', () => {
     expect(formatSeriesName('a/b<c>')).toBe('a/<wbr>b&lt;c&gt;');
-  });
-
-  it('keeps short legend names and elides the head of long ones', () => {
-    expect(shortenLegendName('POST /cart/AddItem')).toBe('POST /cart/AddItem');
-    const long = 'POST /donauservice/v2_0/IDonauService/GetDonauEventSetup';
-    const short = shortenLegendName(long);
-    expect(short.startsWith('…')).toBe(true);
-    expect(short.endsWith('GetDonauEventSetup')).toBe(true);
-    expect(short.length).toBeLessThanOrEqual(28);
   });
 });
 
