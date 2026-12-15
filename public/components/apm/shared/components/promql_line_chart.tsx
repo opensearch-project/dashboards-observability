@@ -15,8 +15,13 @@ import { parseTimeRange, getTimeAxisConfig } from '../utils/time_utils';
 import { isResolutionExceededError } from '../hooks/use_promql_chart_data';
 import { useApmCursorBus } from '../hooks/apm_cursor_context';
 import { navigateToExploreMetrics } from '../utils/navigation_utils';
-import { buildTooltipHtml, confinedTooltipOptions, TooltipSeriesRow } from '../utils/chart_tooltip';
-import { ChartLegend, nextVisibleSeries } from './chart_legend';
+import {
+  buildTooltipHtml,
+  confinedTooltipOptions,
+  interpolateAt,
+  TooltipSeriesRow,
+} from '../utils/chart_tooltip';
+import { ChartLegend, legendMaxHeightFor, nextVisibleSeries } from './chart_legend';
 import './promql_line_chart.scss';
 
 /** Brushes narrower than this are ignored (plain clicks, sub-second slivers). */
@@ -183,6 +188,8 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
       })),
     [seriesKey, seriesNames]
   );
+  // Series the pointer is on in the plot (not the legend); pinned in the tooltip.
+  const hoveredSeriesRef = useRef<string | null>(null);
   const hoveredLegendRef = useRef<string | null>(null);
   const handleLegendHover = useCallback((name: string | null) => {
     const inst = chartInstance.current;
@@ -325,21 +332,42 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
             year: 'numeric',
           });
 
-          const rows: TooltipSeriesRow[] = params.map((param: any) => {
-            // For time axis, value is [timestamp, actualValue]
-            const value = Array.isArray(param.value) ? param.value[1] : param.value;
-            const formattedValue = formatTooltipValue
-              ? formatTooltipValue(value, param.seriesName)
+          const hovered = hoveredSeriesRef.current;
+          const fmt = (value: number, name: string) =>
+            formatTooltipValue
+              ? formatTooltipValue(value, name)
               : formatValue
                 ? formatValue(value)
                 : defaultFormatValue(value);
+          const rows: TooltipSeriesRow[] = params.map((param: any) => {
+            // For time axis, value is [timestamp, actualValue]
+            const value = Array.isArray(param.value) ? param.value[1] : param.value;
             return {
               name: param.seriesName,
               color: param.color,
               value: typeof value === 'number' ? value : null,
-              formattedValue,
+              formattedValue: fmt(value, param.seriesName),
+              pinned: param.seriesName === hovered,
             };
           });
+          // A top-N chart (topk per step) has no sample for a series at the steps where it was
+          // not in the top N, yet draws its line across them. If the pointer is on such a line,
+          // show it anyway, with the value interpolated between its neighbouring samples.
+          if (hovered && !rows.some((r) => r.name === hovered)) {
+            const idx = seriesNames.indexOf(hovered);
+            const pts = idx >= 0 ? series[idx]?.data : undefined;
+            const at = pts ? interpolateAt(pts, Number(timestamp)) : null;
+            if (at) {
+              rows.push({
+                name: hovered,
+                color: seriesColors[idx],
+                value: at.value,
+                formattedValue: fmt(at.value, hovered),
+                pinned: true,
+                approximate: !at.exact,
+              });
+            }
+          }
 
           return buildTooltipHtml(
             `${timeStr}<br/>${dateStr}`,
@@ -350,7 +378,10 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
                 values: { count },
               }),
             // Never taller than the chart, so the tooltip fits inside it.
-            chartInstance.current?.getHeight()
+            chartInstance.current?.getHeight(),
+            i18n.translate('observability.apm.promqlLineChart.tooltipApproximate', {
+              defaultMessage: '≈ no sample at this time; interpolated between neighbouring samples',
+            })
           );
         },
         axisPointer: {
@@ -447,6 +478,7 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
     timeAxisConfig,
     color,
     seriesNames,
+    seriesColors,
     onTimeRangeChange,
     xExtent,
   ]);
@@ -489,6 +521,16 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
     if (onTimeRangeChange) {
       inst.on('brushEnd', onBrushEnd);
     }
+
+    // ---- Which series the pointer is on (pinned in the tooltip) ----
+    const onSeriesOver = (params: { seriesName?: string }) => {
+      hoveredSeriesRef.current = params?.seriesName ?? null;
+    };
+    const onSeriesOut = () => {
+      hoveredSeriesRef.current = null;
+    };
+    inst.on('mouseover', onSeriesOver);
+    inst.on('mouseout', onSeriesOut);
 
     // ---- Synced crosshair (#3) ----
     let unsubscribe: (() => void) | undefined;
@@ -650,6 +692,8 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
       // bound once at init and never re-added on setOption, killing the native
       // tooltip/axisPointer after the first refresh.
       if (onTimeRangeChange) inst.off('brushEnd', onBrushEnd);
+      inst.off('mouseover', onSeriesOver);
+      inst.off('mouseout', onSeriesOut);
       if (cursorBus) {
         unsubscribe?.();
         if (onZrMouseMove) zr.off('mousemove', onZrMouseMove);
@@ -795,6 +839,7 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
         <ChartLegend
           items={seriesNames.map((name, i) => ({ name, color: seriesColors[i] }))}
           visible={visibleSeries}
+          maxHeight={legendMaxHeightFor(chartHeight)}
           onSelect={series.length > 1 ? handleLegendSelect : undefined}
           onHover={series.length > 1 ? handleLegendHover : undefined}
           data-test-subj={`chartLegend-${testSubjSuffix}`}
@@ -867,6 +912,8 @@ function createSeriesConfig(
     data: seriesData.data.map((d) => [d.timestamp, d.value]),
     smooth: false,
     symbol: 'none',
+    // Lets mouseover fire for the line itself, to know which series the pointer is on.
+    triggerLineEvent: true,
     // Set itemStyle.color for legend to use the same color as the line
     itemStyle: {
       color,

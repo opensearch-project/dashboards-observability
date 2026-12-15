@@ -38,6 +38,7 @@ jest.mock('echarts', () => ({
     hideLoading: mockHideLoading,
     dispose: mockDispose,
     resize: mockResize,
+    getHeight: () => 300,
     on: mockOn,
     off: mockOff,
     dispatchAction: mockDispatchAction,
@@ -479,6 +480,62 @@ describe('PromQLLineChart', () => {
       handler({ areas: [{ coordRange: [1704067200000, 1704067200000] }] });
 
       expect(onTimeRangeChange).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('tooltip pins the hovered series', () => {
+    // a has a sample at t=2000; b only at t=1000 and t=3000 (e.g. it left the top N in between).
+    const gappy: ChartSeriesData[] = [
+      {
+        name: 'a',
+        color: '#111111',
+        data: [
+          { timestamp: 1000, value: 0.5 },
+          { timestamp: 2000, value: 0.6 },
+          { timestamp: 3000, value: 0.7 },
+        ],
+      },
+      {
+        name: 'b',
+        color: '#222222',
+        data: [
+          { timestamp: 1000, value: 0.1 },
+          { timestamp: 3000, value: 0.3 },
+        ],
+      },
+    ];
+    const setup = () => {
+      mockUsePromQLChartData.mockReturnValue({ series: gappy, isLoading: false, error: null });
+      render(<PromQLLineChart {...defaultProps} />);
+      const formatter =
+        mockSetOption.mock.calls[mockSetOption.mock.calls.length - 1][0].tooltip.formatter;
+      const over = mockOn.mock.calls.filter((c) => c[0] === 'mouseover').pop()![1];
+      return { formatter, over };
+    };
+    const params = [{ seriesName: 'a', color: '#111111', axisValue: 2000, value: [2000, 0.6] }];
+
+    it('lists only series with a sample when no line is hovered', () => {
+      const { formatter } = setup();
+      const html = formatter(params);
+      expect(html).toContain('a');
+      expect(html).not.toContain('≈');
+    });
+
+    it('adds the hovered line with an interpolated value when it has no sample there', () => {
+      const { formatter, over } = setup();
+      over({ seriesName: 'b' });
+      const html = formatter(params);
+      expect(html).toContain('>b<');
+      expect(html).toContain('≈&nbsp;');
+    });
+
+    it('stops pinning once the pointer leaves the line', () => {
+      const { formatter, over } = setup();
+      over({ seriesName: 'b' });
+      mockOn.mock.calls
+        .filter((c) => c[0] === 'mouseout')
+        .pop()![1]();
+      expect(formatter(params)).not.toContain('≈');
     });
   });
 

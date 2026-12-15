@@ -9,6 +9,7 @@ import {
   estimateRowHeight,
   confinedTooltipOptions,
   formatSeriesName,
+  interpolateAt,
   positionTooltip,
   selectTooltipRows,
   MAX_TOOLTIP_SERIES,
@@ -147,5 +148,57 @@ describe('confinedTooltipOptions', () => {
       viewSize: [600, 400],
     });
     expect(x + 300).toBeLessThanOrEqual(590);
+  });
+});
+
+describe('interpolateAt', () => {
+  const pts = [
+    { timestamp: 1000, value: 10 },
+    { timestamp: 2000, value: 30 },
+    { timestamp: 5000, value: 60 },
+  ];
+
+  it('returns an exact sample as exact', () => {
+    expect(interpolateAt(pts, 2000)).toEqual({ value: 30, exact: true });
+  });
+
+  it('interpolates between the neighbouring samples', () => {
+    expect(interpolateAt(pts, 1500)).toEqual({ value: 20, exact: false });
+    expect(interpolateAt(pts, 3500)?.value).toBeCloseTo(45);
+  });
+
+  it('is null outside the series span, or for no points', () => {
+    expect(interpolateAt(pts, 500)).toBeNull();
+    expect(interpolateAt(pts, 6000)).toBeNull();
+    expect(interpolateAt([], 1)).toBeNull();
+  });
+});
+
+describe('pinned (hovered) series', () => {
+  const rows = [row(1, 90, 'top'), row(2, 80, 'second'), { ...row(3, 5, 'hovered'), pinned: true }];
+
+  it('leads the tooltip whatever its value, and survives folding', () => {
+    const { shown, hiddenCount } = selectTooltipRows(rows, 2);
+    expect(shown.map((r) => r.name)).toEqual(['hovered', 'top']);
+    expect(hiddenCount).toBe(1);
+  });
+
+  it('is emphasised and marks approximate values with a footnote', () => {
+    const html = buildTooltipHtml(
+      't',
+      [{ ...row(3, 5, 'hovered'), pinned: true, approximate: true }],
+      more,
+      undefined,
+      'interpolated'
+    );
+    expect(html).toContain('font-weight:600');
+    expect(html).toContain('≈&nbsp;');
+    expect(html).toContain('interpolated');
+  });
+
+  it('shows no footnote when nothing is approximate', () => {
+    expect(buildTooltipHtml('t', [row(1)], more, undefined, 'interpolated')).not.toContain(
+      'interpolated'
+    );
   });
 });

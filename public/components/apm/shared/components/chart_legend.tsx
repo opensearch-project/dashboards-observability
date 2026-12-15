@@ -18,6 +18,12 @@ import './chart_legend.scss';
  *   removes a series from the isolated set.
  */
 export const LEGEND_MAX_HEIGHT = 112;
+/** Charts shorter than this (e.g. the 160px infrastructure cards) get the compact legend height. */
+export const COMPACT_CHART_HEIGHT = 220;
+export const LEGEND_COMPACT_MAX_HEIGHT = 56;
+
+export const legendMaxHeightFor = (chartHeight: number): number =>
+  chartHeight < COMPACT_CHART_HEIGHT ? LEGEND_COMPACT_MAX_HEIGHT : LEGEND_MAX_HEIGHT;
 
 export interface ChartLegendItem {
   name: string;
@@ -62,6 +68,8 @@ export interface ChartLegendProps {
   onSelect?: (name: string, additive: boolean) => void;
   /** Entry hovered / focused (name) or left (null). */
   onHover?: (name: string | null) => void;
+  /** Max height before the legend scrolls inside itself (default LEGEND_MAX_HEIGHT). */
+  maxHeight?: number;
   'data-test-subj'?: string;
 }
 
@@ -70,11 +78,12 @@ export const ChartLegend: React.FC<ChartLegendProps> = ({
   visible,
   onSelect,
   onHover,
+  maxHeight = LEGEND_MAX_HEIGHT,
   'data-test-subj': dataTestSubj = 'chartLegend',
 }) => (
   <div
     className="apmChartLegend"
-    style={{ maxHeight: LEGEND_MAX_HEIGHT }}
+    style={{ maxHeight }}
     role="group"
     aria-label={i18n.translate('observability.apm.chartLegend.ariaLabel', {
       defaultMessage: 'Chart legend',

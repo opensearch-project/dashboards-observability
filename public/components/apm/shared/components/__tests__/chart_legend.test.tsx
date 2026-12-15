@@ -5,7 +5,13 @@
 
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { ChartLegend, nextVisibleSeries, LEGEND_MAX_HEIGHT } from '../chart_legend';
+import {
+  ChartLegend,
+  nextVisibleSeries,
+  legendMaxHeightFor,
+  LEGEND_MAX_HEIGHT,
+  LEGEND_COMPACT_MAX_HEIGHT,
+} from '../chart_legend';
 
 const names = ['a', 'b', 'c', 'd'];
 
@@ -65,5 +71,12 @@ describe('ChartLegend', () => {
     expect(onHover).toHaveBeenLastCalledWith('b');
     fireEvent.blur(item);
     expect(onHover).toHaveBeenLastCalledWith(null);
+  });
+});
+
+describe('legendMaxHeightFor', () => {
+  it('uses a compact legend under short charts', () => {
+    expect(legendMaxHeightFor(160)).toBe(LEGEND_COMPACT_MAX_HEIGHT);
+    expect(legendMaxHeightFor(300)).toBe(LEGEND_MAX_HEIGHT);
   });
 });
