@@ -402,6 +402,7 @@ export const Services = (props: ApmServicesProps) => {
                 <ServicesHome
                   chrome={chrome}
                   parentBreadcrumb={props.parentBreadcrumb}
+                  onOpenSettings={() => setIsSettingsModalVisible(true)}
                   onServiceClick={(serviceName, environment, language, timeRange, nodeType) => {
                     // Sync parent's time state when navigating
                     if (timeRange) {

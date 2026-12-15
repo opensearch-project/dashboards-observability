@@ -127,10 +127,10 @@ describe('SloBudgetSparkline', () => {
       ],
     });
     render(<SloBudgetSparkline services={['cart']} prometheusConnectionId="ds-prom" />);
-    expect(screen.getByText('Aggregate error ratio (7d)')).toBeInTheDocument();
+    expect(screen.getByText('Aggregate SLO miss rate (7d)')).toBeInTheDocument();
     expect(screen.getByTestId('mockEchartsRender')).toBeInTheDocument();
     expect(screen.getByTestId('sloBudgetSparklineScopeCaption')).toHaveTextContent(
-      '7d error-ratio trend across all services in this datasource'
+      '7d SLO miss-rate trend across all services in this datasource'
     );
   });
 });

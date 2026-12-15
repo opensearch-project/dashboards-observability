@@ -28,6 +28,7 @@
  */
 
 import { escapePromQLLabel, escapePromQLRegex } from './escape_utils';
+import { SERIES_NAMES } from '../../common/metric_definitions';
 
 /**
  * Build the SERVER-span label selector for services-home node metrics.
@@ -71,18 +72,15 @@ sum by (environment, service) (
 `.trim();
 
 /**
- * Services failure ratio over time — (error + fault) / request * 100
+ * Services fault rate over time (5xx) — fault / request * 100, per step. The sparkline behind
+ * the Fault rate column (the column value itself is `getQueryServicesFaultRateTotal`).
  * @param serviceFilter - Service filter regex (e.g., service=~"svc1|svc2")
- * @page Services Home — Failure ratio sparkline column
+ * @page Services Home — Fault rate sparkline column
  */
-export const getQueryServicesFailureRatio = (serviceFilter: string = ''): string => {
+export const getQueryServicesFaultRate = (serviceFilter: string = ''): string => {
   const selector = buildServicesNodeSelector(serviceFilter);
   return `
-(
-  sum by (environment, service) (error{${selector}})
-  +
-  sum by (environment, service) (fault{${selector}})
-)
+sum by (environment, service) (fault{${selector}})
 /
 clamp_min(sum by (environment, service) (request{${selector}}), 1)
 * 100
@@ -90,22 +88,20 @@ clamp_min(sum by (environment, service) (request{${selector}}), 1)
 };
 
 /**
- * Services failure ratio as a single windowed value — ratio of summed totals
- * over the range: (Σerror + Σfault) / Σrequest * 100. Unbiased vs averaging the
- * per-step ratio (a low-traffic step should not weigh the same as a busy one).
- * @page Services Home — Failure rate column value
+ * Services fault rate (5xx) as a single windowed value — ratio of summed totals over the range:
+ * Σfault / Σrequest * 100. Unbiased vs averaging the per-step ratio (a low-traffic step should
+ * not weigh the same as a busy one). This is the one definition of "fault rate" every widget
+ * uses (catalog, top lists, Overview cards, Operations / Dependencies tables), so the same
+ * window gives the same number; client errors (4xx) are a separate measure, "error rate".
+ * @page Services Home — Fault rate column value
  */
-export const getQueryServicesFailureRatioTotal = (
+export const getQueryServicesFaultRateTotal = (
   serviceFilter: string = '',
   timeRange: string
 ): string => {
   const selector = buildServicesNodeSelector(serviceFilter);
   return `
-(
-  sum by (environment, service) (sum_over_time(error{${selector}}[${timeRange}]))
-  +
-  sum by (environment, service) (sum_over_time(fault{${selector}}[${timeRange}]))
-)
+sum by (environment, service) (sum_over_time(fault{${selector}}[${timeRange}]))
 /
 clamp_min(sum by (environment, service) (sum_over_time(request{${selector}}[${timeRange}])), 1)
 * 100
@@ -524,6 +520,47 @@ export const getQueryServiceErrorRateCard = (environment: string, serviceName: s
 `;
 
 /**
+ * Windowed values for the Overview cards — the same ratio of sums over the same window and
+ * selector as the catalog and top lists (`getQueryServicesFaultRateTotal`), for one service, so the
+ * card, the catalog row and the top list agree for the same window. The cards' sparklines stay
+ * per-step; only the headline number uses these.
+ * @page Service Overview — Fault rate / Error rate / Availability card headline value
+ */
+const serviceWindowSelector = (environment: string, serviceName: string): string =>
+  `environment="${escapePromQLLabel(environment)}",service="${escapePromQLLabel(
+    serviceName
+  )}",remoteService="",namespace="span_derived"`;
+
+const serviceWindowRatio = (
+  numerator: 'fault' | 'error',
+  environment: string,
+  serviceName: string,
+  window: string
+): string => {
+  const sel = serviceWindowSelector(environment, serviceName);
+  return `sum(sum_over_time(${numerator}{${sel}}[${window}])) / clamp_min(sum(sum_over_time(request{${sel}}[${window}])), 1) * 100`;
+};
+
+export const getQueryServiceFaultRateWindow = (
+  environment: string,
+  serviceName: string,
+  window: string
+): string => serviceWindowRatio('fault', environment, serviceName, window);
+
+export const getQueryServiceErrorRateWindow = (
+  environment: string,
+  serviceName: string,
+  window: string
+): string => serviceWindowRatio('error', environment, serviceName, window);
+
+/** Availability = 100% - fault rate (client errors do not reduce it). */
+export const getQueryServiceAvailabilityWindow = (
+  environment: string,
+  serviceName: string,
+  window: string
+): string => `100 - (${serviceWindowRatio('fault', environment, serviceName, window)})`;
+
+/**
  * Service Latency P99
  * For metric card display
  * Returns milliseconds
@@ -684,6 +721,23 @@ export const getQueryAllOperationsErrorRateAvg = (
 `;
 
 /**
+ * CONSOLIDATED: Get all operations' fault rate (5xx) over the time range — Σfault / Σrequest * 100.
+ * Same ratio of sums as every other fault-rate widget, so the same window gives the same number.
+ * @page Service Operations — Operations table fault rate column (via useOperationMetrics hook)
+ */
+export const getQueryAllOperationsFaultRateAvg = (
+  environment: string,
+  serviceName: string,
+  timeRange: string
+): string => `
+(
+  sum by (operation) (sum_over_time(fault{environment="${escapePromQLLabel(environment)}",service="${escapePromQLLabel(serviceName)}",remoteService="",namespace="span_derived"}[${timeRange}]))
+  /
+  clamp_min(sum by (operation) (sum_over_time(request{environment="${escapePromQLLabel(environment)}",service="${escapePromQLLabel(serviceName)}",remoteService="",namespace="span_derived"}[${timeRange}])), 1)
+) * 100
+`;
+
+/**
  * CONSOLIDATED: Get all operations' availability over time range
  * Uses sum_over_time for accurate total rate calculation
  * @page Service Operations — Operations table availability column (via useOperationMetrics hook)
@@ -770,7 +824,7 @@ label_replace(
     /
     clamp_min(sum(request{environment="${escapePromQLLabel(environment)}",service="${escapePromQLLabel(serviceName)}",operation="${escapePromQLLabel(operation)}",remoteService="",namespace="span_derived"}), 1)
   ) * 100,
-  "rate_type", "Fault rate (5xx)", "", ""
+  "rate_type", "${SERIES_NAMES.fault}", "", ""
 )
 or
 label_replace(
@@ -779,7 +833,7 @@ label_replace(
     /
     clamp_min(sum(request{environment="${escapePromQLLabel(environment)}",service="${escapePromQLLabel(serviceName)}",operation="${escapePromQLLabel(operation)}",remoteService="",namespace="span_derived"}), 1)
   ) * 100,
-  "rate_type", "Error rate (4xx)", "", ""
+  "rate_type", "${SERIES_NAMES.error}", "", ""
 )
 `;
 
@@ -901,6 +955,22 @@ export const getQueryAllDependenciesErrorRateAvg = (
 ): string => `
 (
   sum by (remoteService, remoteOperation) (sum_over_time(error{environment="${escapePromQLLabel(environment)}",service="${escapePromQLLabel(serviceName)}",remoteService!="",namespace="span_derived"}[${timeRange}]))
+  /
+  clamp_min(sum by (remoteService, remoteOperation) (sum_over_time(request{environment="${escapePromQLLabel(environment)}",service="${escapePromQLLabel(serviceName)}",remoteService!="",namespace="span_derived"}[${timeRange}])), 1)
+) * 100
+`;
+
+/**
+ * CONSOLIDATED: Get all dependencies' fault rate (5xx) over the time range — Σfault / Σrequest * 100.
+ * @page Service Dependencies — Dependencies table fault rate column (via useDependencyMetrics hook)
+ */
+export const getQueryAllDependenciesFaultRateAvg = (
+  environment: string,
+  serviceName: string,
+  timeRange: string
+): string => `
+(
+  sum by (remoteService, remoteOperation) (sum_over_time(fault{environment="${escapePromQLLabel(environment)}",service="${escapePromQLLabel(serviceName)}",remoteService!="",namespace="span_derived"}[${timeRange}]))
   /
   clamp_min(sum by (remoteService, remoteOperation) (sum_over_time(request{environment="${escapePromQLLabel(environment)}",service="${escapePromQLLabel(serviceName)}",remoteService!="",namespace="span_derived"}[${timeRange}])), 1)
 ) * 100
@@ -1326,22 +1396,17 @@ export const getQueryServiceMapDependencyErrors = (
   );
 
 /**
- * Dependency-node failure ratio (%) over the range, aggregated by target and
- * relabeled to service/environment for the catalog's per-node extractor.
- * (Σerror + Σfault) / Σrequest * 100.
+ * Dependency-node fault rate (%) over the range (5xx), aggregated by target and relabeled to
+ * service/environment for the catalog's per-node extractor. Σfault / Σrequest * 100.
  */
-export const getQueryServiceMapDependencyFailureRatioTotal = (
+export const getQueryServiceMapDependencyFaultRateTotal = (
   timeRange: string,
   remoteFilter?: string
 ): string =>
   relabelRemoteToService(
     withConsumerFallback((f) => {
       const sel = serviceMapDependencySelector(f, remoteFilter);
-      return `(
-      ${BY_TARGET} (sum_over_time(error{${sel}}[${timeRange}]))
-      +
-      ${BY_TARGET} (sum_over_time(fault{${sel}}[${timeRange}]))
-    )
+      return `${BY_TARGET} (sum_over_time(fault{${sel}}[${timeRange}]))
     /
     clamp_min(${BY_TARGET} (sum_over_time(request{${sel}}[${timeRange}])), 1)
     * 100`;
@@ -1392,19 +1457,15 @@ export const getQueryServiceMapDependencyThroughputRange = (remoteFilter?: strin
   );
 
 /**
- * Dependency-node failure ratio over time (sparkline) — (error + fault) /
- * request * 100, aggregated by target.
- * @page Services Home — dependency-row Failure ratio sparkline
+ * Dependency-node fault rate over time (sparkline, 5xx) — fault / request * 100, aggregated by
+ * target.
+ * @page Services Home — dependency-row Fault rate sparkline
  */
-export const getQueryServiceMapDependencyFailureRatioRange = (remoteFilter?: string): string =>
+export const getQueryServiceMapDependencyFaultRateRange = (remoteFilter?: string): string =>
   relabelRemoteToService(
     withConsumerFallback((f) => {
       const sel = serviceMapDependencySelector(f, remoteFilter);
-      return `(
-      ${BY_TARGET} (error{${sel}})
-      +
-      ${BY_TARGET} (fault{${sel}})
-    )
+      return `${BY_TARGET} (fault{${sel}})
     /
     clamp_min(${BY_TARGET} (request{${sel}}), 1)
     * 100`;

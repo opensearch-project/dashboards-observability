@@ -300,6 +300,43 @@ describe('ServicesHome — Environment filter', () => {
   });
 });
 
+describe('ServicesHome — error state', () => {
+  const props = {
+    chrome: { setBreadcrumbs: jest.fn() },
+    parentBreadcrumb: { text: 'APM', href: '#/' },
+    onServiceClick: jest.fn(),
+  };
+
+  it('says what failed, the likely cause and the next step instead of a vague error', () => {
+    const refetch = jest.fn();
+    const onOpenSettings = jest.fn();
+    mockUseServices.mockReturnValue({
+      data: [],
+      isLoading: false,
+      error: Object.assign(
+        new Error('Data Source Error: Saved object [data-source/old-ds] not found'),
+        {
+          body: {
+            statusCode: 404,
+            message: 'Data Source Error: Saved object [data-source/old-ds] not found',
+          },
+        }
+      ),
+      availableGroupByAttributes: {},
+      refetch,
+    });
+    render(<ServicesHome {...props} onOpenSettings={onOpenSettings} />);
+    expect(screen.getByText('Couldn’t load services')).toBeInTheDocument();
+    expect(screen.getByTestId('apmErrorCause')).toHaveTextContent(
+      'The data source this APM dataset uses (old-ds) can no longer be found'
+    );
+    fireEvent.click(screen.getByTestId('apmErrorOpenSettings'));
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('apmErrorRetry'));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('ServicesHome — latency loads separately', () => {
   afterEach(() => {
     mockMetricsReturn.isLoading = false;
@@ -317,7 +354,7 @@ describe('ServicesHome — latency loads separately', () => {
     expect(screen.getByTestId('latencyCellLoading')).toBeInTheDocument();
   });
 
-  it('does not apply an adjusted latency range while latency is still loading', () => {
+  it('applies an adjusted latency range with the previous values while latency reloads, and skips it only when no row has a value yet', () => {
     const metric = (avgLatency?: number) => ({
       latency: [],
       avgLatency,
@@ -353,12 +390,18 @@ describe('ServicesHome — latency loads separately', () => {
     expect(screen.queryByText('svc-0')).not.toBeInTheDocument();
     expect(screen.getByText('svc-1')).toBeInTheDocument();
 
-    // A refetch: core metrics are back but latency has not loaded yet (no values).
-    mockMetricsReturn.metricsMap = withoutLatency as never;
+    // A reload (time range / percentile change): the previous latency values are kept while the
+    // new ones load, so the filter keeps applying and the Latency chip stays truthful.
     mockMetricsReturn.isLoading = true;
     mockMetricsReturn.isLatencyLoading = true;
     rerender(<ServicesHome {...props} />);
-    // Every row stays visible (none can be placed in the range yet) instead of an empty table.
+    expect(screen.queryByText('svc-0')).not.toBeInTheDocument();
+    expect(screen.getByText('svc-1')).toBeInTheDocument();
+
+    // First load: core metrics are back but no row has a latency value yet. Nothing can be
+    // placed in the range, so every row is shown instead of an empty table.
+    mockMetricsReturn.metricsMap = withoutLatency as never;
+    rerender(<ServicesHome {...props} />);
     expect(screen.getByText('svc-0')).toBeInTheDocument();
     expect(screen.getByText('svc-1')).toBeInTheDocument();
     mockMetricsReturn.metricsMap = new Map() as never;

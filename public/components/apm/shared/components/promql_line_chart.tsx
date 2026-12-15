@@ -69,6 +69,8 @@ export interface PromQLLineChartProps {
    * time range pre-loaded. Default true.
    */
   showOpenInMetrics?: boolean;
+  /** Colour by series name (e.g. fault vs error), so a measure has one colour everywhere. */
+  seriesColorByName?: Record<string, string>;
   /**
    * Custom header row content (e.g. a title with a help tip and a percentile
    * toggle). Rendered left of the "Open in Discover metrics" button so the
@@ -117,6 +119,7 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
   resolution,
   onTimeRangeChange,
   showOpenInMetrics = true,
+  seriesColorByName,
   header,
 }) => {
   const chartRef = useRef<HTMLDivElement>(null);
@@ -219,8 +222,15 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
     hoveredLegendRef.current = name;
   }, []);
   const seriesColors = useMemo(
-    () => series.map((s, i) => color || s.color || CHART_COLORS[i % CHART_COLORS.length]),
-    [series, color]
+    () =>
+      series.map(
+        (s, i) =>
+          color ||
+          seriesColorByName?.[seriesNames[i]] ||
+          s.color ||
+          CHART_COLORS[i % CHART_COLORS.length]
+      ),
+    [series, seriesNames, color, seriesColorByName]
   );
 
   // Default value formatter
@@ -470,7 +480,12 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
           }
         : {}),
       series: series.map((s, index) =>
-        createSeriesConfig({ ...s, name: seriesNames[index] }, index, chartType, color)
+        createSeriesConfig(
+          { ...s, name: seriesNames[index] },
+          index,
+          chartType,
+          seriesColors[index]
+        )
       ),
     };
 

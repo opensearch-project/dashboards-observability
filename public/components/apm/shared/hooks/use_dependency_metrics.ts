@@ -11,6 +11,7 @@ import { calculateTimeRangeDuration } from '../utils/time_utils';
 import {
   getQueryAllDependenciesLatencyPercentiles,
   getQueryAllDependenciesErrorRateAvg,
+  getQueryAllDependenciesFaultRateAvg,
   getQueryAllDependenciesAvailabilityAvg,
   getQueryAllDependenciesRequestCountTotal,
 } from '../../query_services/query_requests/promql_queries';
@@ -33,6 +34,7 @@ export interface UseDependencyMetricsResult {
 
 interface MetricResponses {
   latency: unknown;
+  faultRate: unknown;
   errorRate: unknown;
   availability: unknown;
   requestCount: unknown;
@@ -90,45 +92,59 @@ export const useDependencyMetrics = (
       const time = Math.floor(params.endTime.getTime() / 1000);
 
       // Settle each query independently so one failed query cannot blank every column.
-      const [latencyResult, errorRateResult, availabilityResult, requestCountResult] =
-        await Promise.allSettled([
-          promqlService.executeInstantQuery({
-            query: getQueryAllDependenciesLatencyPercentiles(
-              params.environment,
-              params.serviceName,
-              timeRangeDuration
-            ),
-            time,
-            signal: abortController.signal,
-          }),
-          promqlService.executeInstantQuery({
-            query: getQueryAllDependenciesErrorRateAvg(
-              params.environment,
-              params.serviceName,
-              timeRangeDuration
-            ),
-            time,
-            signal: abortController.signal,
-          }),
-          promqlService.executeInstantQuery({
-            query: getQueryAllDependenciesAvailabilityAvg(
-              params.environment,
-              params.serviceName,
-              timeRangeDuration
-            ),
-            time,
-            signal: abortController.signal,
-          }),
-          promqlService.executeInstantQuery({
-            query: getQueryAllDependenciesRequestCountTotal(
-              params.environment,
-              params.serviceName,
-              timeRangeDuration
-            ),
-            time,
-            signal: abortController.signal,
-          }),
-        ]);
+      const [
+        latencyResult,
+        errorRateResult,
+        availabilityResult,
+        requestCountResult,
+        faultRateResult,
+      ] = await Promise.allSettled([
+        promqlService.executeInstantQuery({
+          query: getQueryAllDependenciesLatencyPercentiles(
+            params.environment,
+            params.serviceName,
+            timeRangeDuration
+          ),
+          time,
+          signal: abortController.signal,
+        }),
+        promqlService.executeInstantQuery({
+          query: getQueryAllDependenciesErrorRateAvg(
+            params.environment,
+            params.serviceName,
+            timeRangeDuration
+          ),
+          time,
+          signal: abortController.signal,
+        }),
+        promqlService.executeInstantQuery({
+          query: getQueryAllDependenciesAvailabilityAvg(
+            params.environment,
+            params.serviceName,
+            timeRangeDuration
+          ),
+          time,
+          signal: abortController.signal,
+        }),
+        promqlService.executeInstantQuery({
+          query: getQueryAllDependenciesRequestCountTotal(
+            params.environment,
+            params.serviceName,
+            timeRangeDuration
+          ),
+          time,
+          signal: abortController.signal,
+        }),
+        promqlService.executeInstantQuery({
+          query: getQueryAllDependenciesFaultRateAvg(
+            params.environment,
+            params.serviceName,
+            timeRangeDuration
+          ),
+          time,
+          signal: abortController.signal,
+        }),
+      ]);
 
       if (abortController.signal.aborted) return;
 
@@ -138,6 +154,7 @@ export const useDependencyMetrics = (
       // Missing (rejected) responses leave the defaulted 0 values in place.
       setResponses({
         latency: valueOf(latencyResult),
+        faultRate: valueOf(faultRateResult),
         errorRate: valueOf(errorRateResult),
         availability: valueOf(availabilityResult),
         requestCount: valueOf(requestCountResult),
@@ -148,6 +165,7 @@ export const useDependencyMetrics = (
         errorRateResult,
         availabilityResult,
         requestCountResult,
+        faultRateResult,
       ].find((r): r is PromiseRejectedResult => r.status === 'rejected');
       if (firstRejection) {
         console.error(
@@ -186,12 +204,15 @@ export const useDependencyMetrics = (
         p50Duration: 0,
         p90Duration: 0,
         p99Duration: 0,
-        errorRate: 0,
-        availability: 0,
+        // A failed query leaves its columns undefined ("-"), never a false 0%.
+        faultRate: responses.faultRate === undefined ? undefined : 0,
+        errorRate: responses.errorRate === undefined ? undefined : 0,
+        availability: responses.availability === undefined ? undefined : 0,
         requestCount: 0,
       });
     });
     extractPercentilesByDependency(responses.latency, metricsMap);
+    extractMetricsByDependency(responses.faultRate, metricsMap, 'faultRate');
     extractMetricsByDependency(responses.errorRate, metricsMap, 'errorRate');
     extractMetricsByDependency(responses.availability, metricsMap, 'availability');
     extractMetricsByDependency(responses.requestCount, metricsMap, 'requestCount');

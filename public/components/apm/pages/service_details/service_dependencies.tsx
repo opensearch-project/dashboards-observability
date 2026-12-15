@@ -54,6 +54,12 @@ import { DependencyFilterSidebar } from '../../shared/components/dependency_filt
 import { ActiveFilterBadges, FilterBadge } from '../../shared/components/active_filter_badges';
 import { formatCount, formatLatency } from '../../common/format_utils';
 import { useDebouncedValue } from '../../shared/hooks/use_debounced_value';
+import {
+  FAULT_ERROR_SERIES_COLORS,
+  METRIC_LABELS,
+  METRIC_TOOLTIPS,
+} from '../../common/metric_definitions';
+import { ApmErrorState } from '../../shared/components/apm_error_state';
 
 // Latency percentile options for EuiSuperSelect
 const LATENCY_OPTIONS = [
@@ -70,12 +76,9 @@ const tableTooltips = {
   requests: i18n.translate('observability.apm.dependencies.tooltip.requests', {
     defaultMessage: 'Total number of requests in the selected time range',
   }),
-  errorRate: i18n.translate('observability.apm.dependencies.tooltip.errorRate', {
-    defaultMessage: 'Percentage of requests with client errors (4xx)',
-  }),
-  availability: i18n.translate('observability.apm.dependencies.tooltip.availability', {
-    defaultMessage: 'Percentage of successful requests (excludes 5xx server faults)',
-  }),
+  faultRate: METRIC_TOOLTIPS.faultRate,
+  errorRate: METRIC_TOOLTIPS.errorRate,
+  availability: METRIC_TOOLTIPS.availability,
 };
 
 // Module-level React.memo component for the dependencies table panel.
@@ -274,6 +277,7 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
     groupedData: dependenciesData,
     isLoading: depsLoading,
     error: depsError,
+    refetch: refetchDependencies,
   } = useDependencies({
     serviceName,
     environment,
@@ -305,6 +309,7 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
         p50Duration: metrics?.p50Duration,
         p90Duration: metrics?.p90Duration,
         p99Duration: metrics?.p99Duration,
+        faultRate: metrics?.faultRate,
         errorRate: metrics?.errorRate,
         availability: metrics?.availability,
       };
@@ -869,14 +874,25 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
         render: (count: number | undefined) => formatCount(count ?? 0),
       },
       {
+        field: 'faultRate',
+        name: (
+          <EuiFlexGroup gutterSize="xs" alignItems="center" responsive={false}>
+            <EuiFlexItem grow={false}>{METRIC_LABELS.faultRate5xx}</EuiFlexItem>
+            <EuiFlexItem grow={false}>
+              <EuiToolTip content={tableTooltips.faultRate}>
+                <EuiIcon type="questionInCircle" size="s" color="subdued" />
+              </EuiToolTip>
+            </EuiFlexItem>
+          </EuiFlexGroup>
+        ),
+        sortable: true,
+        render: formatRate,
+      },
+      {
         field: 'errorRate',
         name: (
           <EuiFlexGroup gutterSize="xs" alignItems="center" responsive={false}>
-            <EuiFlexItem grow={false}>
-              {i18n.translate('observability.apm.dependencies.errorRate', {
-                defaultMessage: 'Error rate',
-              })}
-            </EuiFlexItem>
+            <EuiFlexItem grow={false}>{METRIC_LABELS.errorRate4xx}</EuiFlexItem>
             <EuiFlexItem grow={false}>
               <EuiToolTip content={tableTooltips.errorRate}>
                 <EuiIcon type="questionInCircle" size="s" color="subdued" />
@@ -892,11 +908,7 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
         field: 'availability',
         name: (
           <EuiFlexGroup gutterSize="xs" alignItems="center" responsive={false}>
-            <EuiFlexItem grow={false}>
-              {i18n.translate('observability.apm.dependencies.availability', {
-                defaultMessage: 'Availability',
-              })}
-            </EuiFlexItem>
+            <EuiFlexItem grow={false}>{METRIC_LABELS.availability}</EuiFlexItem>
             <EuiFlexItem grow={false}>
               <EuiToolTip content={tableTooltips.availability}>
                 <EuiIcon type="questionInCircle" size="s" color="subdued" />
@@ -944,7 +956,10 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
               </EuiFlexItem>
               <EuiFlexItem>
                 <PromQLLineChart
-                  title="Faults and Errors"
+                  title={i18n.translate('observability.apm.dependencies.faultsAndErrorsChart', {
+                    defaultMessage: 'Fault rate and error rate',
+                  })}
+                  seriesColorByName={FAULT_ERROR_SERIES_COLORS}
                   promqlQuery={getQueryDependencyFaultsAndErrorsOverTime(
                     environment,
                     serviceName,
@@ -992,15 +1007,13 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
 
   if (error) {
     return (
-      <EuiCallOut
+      <ApmErrorState
         title={i18n.translate('observability.apm.dependencies.error', {
-          defaultMessage: 'Error loading dependencies',
+          defaultMessage: 'Couldn’t load dependencies',
         })}
-        color="danger"
-        iconType="alert"
-      >
-        <p>{(error as Error).message}</p>
-      </EuiCallOut>
+        error={error}
+        onRetry={refetchDependencies}
+      />
     );
   }
 

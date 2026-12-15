@@ -86,6 +86,7 @@ import { servicesI18nTexts as i18nTexts } from './services_home_i18n';
 import { formatThroughput } from '../../common/format_utils';
 import { TruncatedLabel } from '../../../common/truncated_label';
 import '../../shared/styles/apm_common.scss';
+import { ApmErrorState } from '../../shared/components/apm_error_state';
 
 const toMetricsNode = (s: ServiceTableItem) => ({
   serviceName: s.serviceName,
@@ -352,6 +353,8 @@ const ServicesTablePanel = React.memo(ServicesTablePanelUI);
 
 export interface ServicesHomeProps {
   chrome: any;
+  /** Opens the APM settings (the error state offers it when the dataset is wrong). */
+  onOpenSettings?: () => void;
   parentBreadcrumb: ChromeBreadcrumb;
   onServiceClick?: (
     serviceName: string,
@@ -381,6 +384,7 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
   chrome,
   parentBreadcrumb: _parentBreadcrumb,
   onServiceClick,
+  onOpenSettings,
 }) => {
   // Shared, persisted time range (sessionStorage) so the picker keeps the
   // user's selection instead of resetting on every navigation/reload.
@@ -892,11 +896,17 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
       return filtered;
     }
 
-    // Filter by latency range (only if range has been adjusted from full range). Not while the
-    // latency percentile is still loading: no row has a value yet, so every row would be dropped.
+    // Filter by latency range (only if range has been adjusted from full range). While the
+    // percentile reloads the previous values are kept and still filter; it is skipped only while no
+    // row has a value yet (nothing could be placed in the range, so every row would be dropped).
+    const hasAnyLatency = filtered.some(
+      (service) =>
+        metricsMap.get(serviceNodeKey(service.serviceName, service.environment))?.avgLatency !==
+        undefined
+    );
     const isLatencyFilterActive =
       latencyUserModified &&
-      !latencyLoading &&
+      (hasAnyLatency || !latencyLoading) &&
       (latencyRange[0] > metricRanges.latencyMin || latencyRange[1] < metricRanges.latencyMax);
     if (isLatencyFilterActive) {
       filtered = filtered.filter((service) => {
@@ -1546,9 +1556,13 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
         <EuiPageBody>
           <EuiPageContent>
             <EuiPageContentBody>
-              <EuiCallOut title={i18nTexts.error.title} color="danger" iconType="alert">
-                <p>{error.message}</p>
-              </EuiCallOut>
+              <ApmErrorState
+                title={i18nTexts.error.title}
+                error={error}
+                onRetry={refetch}
+                onOpenSettings={onOpenSettings}
+                data-test-subj="servicesError"
+              />
             </EuiPageContentBody>
           </EuiPageContent>
         </EuiPageBody>

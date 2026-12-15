@@ -4,6 +4,7 @@
  */
 
 import { i18n } from '@osd/i18n';
+import { METRIC_LABELS, METRIC_TOOLTIPS } from '../../common/metric_definitions';
 
 /**
  * i18n translations for the Services page
@@ -28,13 +29,9 @@ export const servicesI18nTexts = {
     throughput: i18n.translate('observability.apm.services.table.throughput', {
       defaultMessage: 'Throughput',
     }),
-    // Short header so the column header fits a single line at the
-    // now-percentage column width without truncating mid-word; the
-    // tooltip on the column header still describes "average failure
-    // ratio over the time period" for users who need the long form.
-    failureRatio: i18n.translate('observability.apm.services.table.failureRatio', {
-      defaultMessage: 'Failure rate',
-    }),
+    // The same name and definition as everywhere else (see common/metric_definitions): the
+    // fault rate is 5xx only; 4xx client errors are the separate "Error rate".
+    failureRatio: METRIC_LABELS.faultRate,
     actions: i18n.translate('observability.apm.services.table.actions', {
       defaultMessage: 'Correlations',
     }),
@@ -46,10 +43,7 @@ export const servicesI18nTexts = {
     throughput: i18n.translate('observability.apm.services.table.tooltip.throughput', {
       defaultMessage: 'Average requests per second over the selected time range',
     }),
-    failureRatio: i18n.translate('observability.apm.services.table.tooltip.failureRatio', {
-      defaultMessage:
-        'Average percentage of requests that resulted in faults (5xx) and errors (4xx) over the selected time range',
-    }),
+    failureRatio: METRIC_TOOLTIPS.faultRate,
   },
   actions: {
     viewServiceMap: i18n.translate('observability.apm.services.actions.viewServiceMap', {
@@ -64,7 +58,7 @@ export const servicesI18nTexts = {
   },
   error: {
     title: i18n.translate('observability.apm.services.error.title', {
-      defaultMessage: 'Error loading services, verify your configuration setup under APM settings',
+      defaultMessage: 'Couldn’t load services',
     }),
   },
   empty: {
@@ -94,9 +88,7 @@ export const servicesI18nTexts = {
     throughput: i18n.translate('observability.apm.services.filters.throughput', {
       defaultMessage: 'Throughput',
     }),
-    failureRatio: i18n.translate('observability.apm.services.filters.failureRatio', {
-      defaultMessage: 'Failure ratio',
-    }),
+    failureRatio: METRIC_LABELS.faultRate,
     attributes: i18n.translate('observability.apm.services.filters.attributes', {
       defaultMessage: 'Attributes',
     }),

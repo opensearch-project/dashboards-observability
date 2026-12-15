@@ -29,6 +29,12 @@ jest.mock('../../hooks/use_promql_chart_data', () => ({
   RESOLUTION_EXCEEDED_CODE: 'RESOLUTION_EXCEEDED',
 }));
 
+// Mock the instant (windowed headline) value hook
+const mockUseInstantValue = jest.fn();
+jest.mock('../../hooks/use_instant_value', () => ({
+  useInstantValue: (params: any) => mockUseInstantValue(params),
+}));
+
 describe('PromQLMetricCard', () => {
   const defaultProps: PromQLMetricCardProps = {
     title: 'Request Rate',
@@ -53,6 +59,7 @@ describe('PromQLMetricCard', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockUseInstantValue.mockReturnValue({ value: null, isLoading: false, error: null });
     mockUsePromQLChartData.mockReturnValue({
       series: [],
       latestValue: null,
@@ -403,6 +410,54 @@ describe('PromQLMetricCard', () => {
       unmount();
 
       expect(mockDispose).toHaveBeenCalled();
+    });
+  });
+
+  describe('windowed headline value', () => {
+    const withData = () =>
+      mockUsePromQLChartData.mockReturnValue({
+        series: mockSeriesData,
+        latestValue: 100,
+        isLoading: false,
+        error: null,
+      });
+    const props = {
+      ...defaultProps,
+      showTotal: true,
+      windowValueQuery: 'window_query',
+      formatValue: (v: number) => `${v.toFixed(1)}%`,
+    };
+
+    it('shows the windowed ratio, not the per-step average, as the headline', () => {
+      withData();
+      mockUseInstantValue.mockReturnValue({ value: 13.96, isLoading: false, error: null });
+      render(<PromQLMetricCard {...props} />);
+      // Per-step average of 80/90/100 would be 90.0%; the headline is the window ratio.
+      expect(screen.getByText('14.0%')).toBeInTheDocument();
+      expect(mockUseInstantValue).toHaveBeenCalledWith(
+        expect.objectContaining({ query: 'window_query' })
+      );
+    });
+
+    it('shows a dash while the windowed value loads', () => {
+      withData();
+      mockUseInstantValue.mockReturnValue({ value: null, isLoading: true, error: null });
+      render(<PromQLMetricCard {...props} />);
+      expect(screen.queryByText('90.0%')).not.toBeInTheDocument();
+      expect(screen.getAllByText('-').length).toBeGreaterThan(0);
+    });
+
+    it('falls back to the per-step average if the windowed query fails', () => {
+      withData();
+      mockUseInstantValue.mockReturnValue({ value: null, isLoading: false, error: new Error('x') });
+      render(<PromQLMetricCard {...props} />);
+      expect(screen.getByText('90.0%')).toBeInTheDocument();
+    });
+
+    it('leaves cards without a windowed query unchanged', () => {
+      withData();
+      render(<PromQLMetricCard {...props} windowValueQuery={undefined} />);
+      expect(screen.getByText('90.0%')).toBeInTheDocument();
     });
   });
 });

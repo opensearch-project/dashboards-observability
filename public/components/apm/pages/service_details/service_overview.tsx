@@ -26,6 +26,9 @@ import {
   getQueryServiceAvailability,
   getQueryServiceLatencyP99Card,
   getQueryServiceFaultRateCard,
+  getQueryServiceFaultRateWindow,
+  getQueryServiceErrorRateWindow,
+  getQueryServiceAvailabilityWindow,
   getQueryServiceErrorRateCard,
   getQueryServiceFaultRate,
   getQueryServiceErrorRateOverTime,
@@ -42,6 +45,7 @@ import {
 import { navigateToServiceDetails } from '../../shared/utils/navigation_utils';
 import { RESOLUTION_LOW, formatPrometheusDuration } from '../../shared/utils/step_utils';
 import { useChartStepWindow } from '../../shared/hooks/use_chart_step_window';
+import { METRIC_LABELS, METRIC_TOOLTIPS } from '../../common/metric_definitions';
 
 export interface ServiceOverviewProps {
   serviceName: string;
@@ -89,6 +93,12 @@ export const ServiceOverview: React.FC<ServiceOverviewProps> = ({
     timeRange,
     RESOLUTION_LOW
   );
+
+  // The three rate cards show the ratio over the whole selected range (the same number the
+  // catalog and top lists show), not an average of per-step values.
+  const windowSubtitle = i18n.translate('observability.apm.serviceOverview.selectedRange', {
+    defaultMessage: 'Selected range',
+  });
   // Line charts use default resolution (RESOLUTION_MEDIUM)
   const { window: chartStepWindow } = useChartStepWindow(timeRange);
 
@@ -247,13 +257,15 @@ export const ServiceOverview: React.FC<ServiceOverviewProps> = ({
         </EuiFlexItem>
         <EuiFlexItem>
           <PromQLMetricCard
-            title={i18n.translate('observability.apm.serviceOverview.faultRate', {
-              defaultMessage: 'Fault rate (5xx)',
-            })}
-            subtitle={i18n.translate('observability.apm.serviceOverview.avg', {
-              defaultMessage: 'Avg',
-            })}
+            title={METRIC_LABELS.faultRate5xx}
+            titleTooltip={METRIC_TOOLTIPS.faultRate}
+            subtitle={windowSubtitle}
             promqlQuery={getQueryServiceFaultRateCard(environment, serviceName)}
+            windowValueQuery={getQueryServiceFaultRateWindow(
+              environment,
+              serviceName,
+              formatPrometheusDuration(timeRangeSeconds)
+            )}
             timeRange={timeRange}
             prometheusConnectionId={prometheusConnectionId}
             formatValue={formatPercentageValue}
@@ -264,13 +276,15 @@ export const ServiceOverview: React.FC<ServiceOverviewProps> = ({
         </EuiFlexItem>
         <EuiFlexItem>
           <PromQLMetricCard
-            title={i18n.translate('observability.apm.serviceOverview.errorRate', {
-              defaultMessage: 'Error rate (4xx)',
-            })}
-            subtitle={i18n.translate('observability.apm.serviceOverview.avg', {
-              defaultMessage: 'Avg',
-            })}
+            title={METRIC_LABELS.errorRate4xx}
+            titleTooltip={METRIC_TOOLTIPS.errorRate}
+            subtitle={windowSubtitle}
             promqlQuery={getQueryServiceErrorRateCard(environment, serviceName)}
+            windowValueQuery={getQueryServiceErrorRateWindow(
+              environment,
+              serviceName,
+              formatPrometheusDuration(timeRangeSeconds)
+            )}
             timeRange={timeRange}
             prometheusConnectionId={prometheusConnectionId}
             formatValue={formatPercentageValue}
@@ -281,13 +295,15 @@ export const ServiceOverview: React.FC<ServiceOverviewProps> = ({
         </EuiFlexItem>
         <EuiFlexItem>
           <PromQLMetricCard
-            title={i18n.translate('observability.apm.serviceOverview.availability', {
-              defaultMessage: 'Availability',
-            })}
-            subtitle={i18n.translate('observability.apm.serviceOverview.avg', {
-              defaultMessage: 'Avg',
-            })}
+            title={METRIC_LABELS.availability}
+            titleTooltip={METRIC_TOOLTIPS.availability}
+            subtitle={windowSubtitle}
             promqlQuery={getQueryServiceAvailability(environment, serviceName)}
+            windowValueQuery={getQueryServiceAvailabilityWindow(
+              environment,
+              serviceName,
+              formatPrometheusDuration(timeRangeSeconds)
+            )}
             timeRange={timeRange}
             prometheusConnectionId={prometheusConnectionId}
             formatValue={formatPercentageValue}

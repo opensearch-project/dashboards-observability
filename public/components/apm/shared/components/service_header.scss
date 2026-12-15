@@ -4,10 +4,24 @@
  */
 
 // Compact service-page header (narrow page header, e.g. a side panel is open): the time picker
-// drops its "Show dates" link and the Refresh label, so it fits beside a readable title.
+// drops its "Show dates" link and shows the Refresh button as an icon, so it fits beside a
+// readable title.
 .apmServiceHeaderPicker--compact {
-  .euiSuperDatePicker__prettyFormatLink,
-  .euiSuperUpdateButton__text {
+  .euiSuperDatePicker__prettyFormatLink {
     display: none;
+  }
+
+  // The label is the Refresh button's only accessible name (the icon is aria-hidden), so it is
+  // hidden visually, not removed: screen readers still announce "Refresh".
+  .euiSuperUpdateButton__text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
   }
 }
