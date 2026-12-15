@@ -12,7 +12,6 @@ import {
   EuiLoadingSpinner,
   EuiButtonEmpty,
   EuiButtonIcon,
-  EuiText,
 } from '@elastic/eui';
 import { HashRouter, Route, Switch, Redirect } from 'react-router-dom';
 import { ChromeBreadcrumb, NotificationsStart } from '../../../../../src/core/public';
@@ -37,7 +36,7 @@ import {
 import { isDependencyType } from './shared/utils/platform_utils';
 import { useResolvedNodeType } from './shared/hooks/use_resolved_node_type';
 import { TimeRange as ServiceDetailsTimeRange } from './common/types/service_details_types';
-import { TimeRangePicker } from './shared/components/time_filter';
+import { ServiceHeaderTimePicker, ServiceTitle } from './shared/components/service_header';
 import { ServiceNodeIcon } from './shared/components/service_node_icon';
 import { LegacyBanner } from './shared/components/legacy_banner';
 import { usePersistentTimeRange } from './shared/hooks/use_persistent_time_range';
@@ -227,7 +226,7 @@ export const Services = (props: ApmServicesProps) => {
   // Service details header components - time picker + icon-only settings button
   const serviceDetailsHeaderComponents = useMemo(
     () => [
-      <TimeRangePicker
+      <ServiceHeaderTimePicker
         key="time-picker"
         timeRange={serviceDetailsTimeRange}
         onChange={setServiceDetailsTimeRange}
@@ -318,8 +317,9 @@ export const Services = (props: ApmServicesProps) => {
       },
       {
         text: (
-          <EuiFlexGroup gutterSize="s" alignItems="center" responsive={false}>
-            <EuiFlexItem grow={false}>
+          <ServiceTitle
+            name={decodeURIComponent(serviceName)}
+            icon={
               <ServiceNodeIcon
                 name={decodeURIComponent(serviceName)}
                 nodeType={nodeType}
@@ -327,13 +327,8 @@ export const Services = (props: ApmServicesProps) => {
                 environment={environment ? decodeURIComponent(environment) : environment}
                 size="l"
               />
-            </EuiFlexItem>
-            <EuiFlexItem grow={false}>
-              <EuiText>
-                <h1>{decodeURIComponent(serviceName)}</h1>
-              </EuiText>
-            </EuiFlexItem>
-          </EuiFlexGroup>
+            }
+          />
         ),
         href: `#/service-details/${serviceName}/${environment || 'default'}${
           isDependencyType(nodeType) ? `?nodeType=${encodeURIComponent(nodeType as string)}` : ''

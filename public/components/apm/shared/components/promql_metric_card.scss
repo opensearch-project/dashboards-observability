@@ -144,6 +144,8 @@
     height: 50%;
     z-index: 1;
     opacity: 0.6;
+    // ECharts sizes its canvas in px; never let a stale canvas spill past the card.
+    overflow: hidden;
   }
 
   &__loading {

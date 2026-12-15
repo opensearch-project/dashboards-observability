@@ -20,6 +20,8 @@ jest.mock('../../../shared/hooks/use_services', () => ({
 const mockMetricsReturn = {
   metricsMap: new Map(),
   isLoading: false,
+  isCoreLoading: false,
+  isLatencyLoading: false,
   error: null as Error | null,
   scopeFellBack: false,
   refetch: jest.fn(),
@@ -120,7 +122,14 @@ jest.mock('../../../shared/components/filters', () => {
   const actual = jest.requireActual('../../../shared/components/filters');
   return {
     ...actual,
-    LatencyRangeFilter: () => <div data-test-subj="stub-LatencyRangeFilter" />,
+    // Clicking narrows the range to its upper half, like a user dragging the lower handle.
+    LatencyRangeFilter: (p: { max: number; onChange: (v: [number, number]) => void }) => (
+      <button
+        type="button"
+        data-test-subj="stub-LatencyRangeFilter"
+        onClick={() => p.onChange([100, p.max])}
+      />
+    ),
     ThroughputRangeFilter: () => <div data-test-subj="stub-ThroughputRangeFilter" />,
     FailureRateThresholdFilter: () => <div data-test-subj="stub-FailureRateThresholdFilter" />,
   };
@@ -288,6 +297,79 @@ describe('ServicesHome — Environment filter', () => {
   it('shows the full environment value in the table', () => {
     renderHome(['eks:cluster/dev']);
     expect(tableRows()[0]).toContain('eks:cluster/dev');
+  });
+});
+
+describe('ServicesHome — latency loads separately', () => {
+  afterEach(() => {
+    mockMetricsReturn.isLoading = false;
+    mockMetricsReturn.isCoreLoading = false;
+    mockMetricsReturn.isLatencyLoading = false;
+  });
+
+  it('does not hold the table while only the latency percentile is loading', () => {
+    mockMetricsReturn.isLoading = true; // any metric still loading
+    mockMetricsReturn.isLatencyLoading = true;
+    const { container } = renderHome(['prod']);
+    expect(screen.getByText('svc-0')).toBeInTheDocument();
+    expect(container.querySelector('.euiBasicTable-loading')).toBeNull();
+    // The latency cell shows a spinner instead of "Unavailable".
+    expect(screen.getByTestId('latencyCellLoading')).toBeInTheDocument();
+  });
+
+  it('does not apply an adjusted latency range while latency is still loading', () => {
+    const metric = (avgLatency?: number) => ({
+      latency: [],
+      avgLatency,
+      throughput: [],
+      avgThroughput: 1,
+      failureRatio: [],
+      avgFailureRatio: 0,
+    });
+    const withLatency = new Map([
+      ['svc-0::prod', metric(10)],
+      ['svc-1::prod', metric(500)],
+    ]);
+    const withoutLatency = new Map([
+      ['svc-0::prod', metric(undefined)],
+      ['svc-1::prod', metric(undefined)],
+    ]);
+    const props = {
+      chrome: { setBreadcrumbs: jest.fn() },
+      parentBreadcrumb: { text: 'APM', href: '#/' },
+      onServiceClick: jest.fn(),
+    };
+    mockUseServices.mockReturnValue({
+      data: [makeService('prod', 'svc-0'), makeService('prod', 'svc-1')],
+      isLoading: false,
+      error: null,
+      availableGroupByAttributes: {},
+      refetch: jest.fn(),
+    });
+    mockMetricsReturn.metricsMap = withLatency as never;
+    const { rerender } = render(<ServicesHome {...props} />);
+    // The user narrows the latency range to the slower service only.
+    fireEvent.click(screen.getByTestId('stub-LatencyRangeFilter'));
+    expect(screen.queryByText('svc-0')).not.toBeInTheDocument();
+    expect(screen.getByText('svc-1')).toBeInTheDocument();
+
+    // A refetch: core metrics are back but latency has not loaded yet (no values).
+    mockMetricsReturn.metricsMap = withoutLatency as never;
+    mockMetricsReturn.isLoading = true;
+    mockMetricsReturn.isLatencyLoading = true;
+    rerender(<ServicesHome {...props} />);
+    // Every row stays visible (none can be placed in the range yet) instead of an empty table.
+    expect(screen.getByText('svc-0')).toBeInTheDocument();
+    expect(screen.getByText('svc-1')).toBeInTheDocument();
+    mockMetricsReturn.metricsMap = new Map() as never;
+  });
+
+  it('holds the table while the core metrics are loading', () => {
+    mockMetricsReturn.isLoading = true;
+    mockMetricsReturn.isCoreLoading = true;
+    mockMetricsReturn.isLatencyLoading = true;
+    const { container } = renderHome(['prod']);
+    expect(container.querySelector('.euiBasicTable-loading')).not.toBeNull();
   });
 });
 

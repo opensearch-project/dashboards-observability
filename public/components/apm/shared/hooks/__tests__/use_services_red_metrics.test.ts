@@ -425,25 +425,32 @@ describe('useServicesRedMetrics', () => {
           useServicesRedMetrics({ ...defaultParams, services: catalog, ...props }),
         { initialProps: {} }
       );
-      // The 3 service queries stay open; the caller-derived dependency queries always run in
-      // bounded name batches (remoteService=~), so they answer right away.
-      await waitFor(() => expect(pending).toHaveLength(3));
+      // The 2 core service queries (throughput, failure) stay open and the latency query waits
+      // for them; the caller-derived dependency queries always run in bounded name batches
+      // (remoteService=~), so they answer right away.
+      await waitFor(() => expect(pending).toHaveLength(2));
       const catalogCalls = mockExecuteInstantQuery.mock.calls.slice();
 
       // Type a search while the catalog scan runs: scoped queries go out, the scan survives.
       rerender({ scopeServices: [catalog[0]] });
-      await waitFor(() => expect(mockExecuteInstantQuery).toHaveBeenCalledTimes(9));
+      await waitFor(() => expect(mockExecuteInstantQuery).toHaveBeenCalledTimes(7));
       catalogCalls.forEach((c) => expect(c[0].signal.aborted).toBe(false));
 
       // Clear the search: answered by the in-flight scan, not a second one.
       rerender({});
       await new Promise((r) => setTimeout(r, 400));
-      expect(mockExecuteInstantQuery).toHaveBeenCalledTimes(9);
+      expect(mockExecuteInstantQuery).toHaveBeenCalledTimes(7);
       expect(result.current.isLoading).toBe(true);
 
-      await act(async () => pending.forEach((r) => r({ type: 'data_frame', fields: [] })));
-      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      // The latency catalog query starts once the core one settles, so answer in waves.
+      await waitFor(async () => {
+        await act(async () =>
+          pending.splice(0).forEach((r) => r({ type: 'data_frame', fields: [] }))
+        );
+        expect(result.current.isLoading).toBe(false);
+      });
       expect(result.current.metricsMap.has(serviceNodeKey('user-service', 'prod'))).toBe(true);
+      // Only the latency catalog queries were added; the core scan was not resent.
       expect(mockExecuteInstantQuery).toHaveBeenCalledTimes(9);
     });
 
@@ -581,6 +588,8 @@ describe('useServicesRedMetrics', () => {
         ).toBe(3)
       );
       expect(mockExecuteInstantQuery.mock.calls.length).toBeGreaterThan(callsBefore);
+      // The latency query runs after the core ones, so wait for it before checking for errors.
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
       expect(result.current.error).toBeNull();
     });
   });
@@ -615,6 +624,72 @@ describe('useServicesRedMetrics', () => {
 
       const callArgs = mockExecuteInstantQuery.mock.calls[0][0];
       expect(callArgs.time).toBe(Math.floor(defaultParams.endTime.getTime() / 1000));
+    });
+  });
+  describe('latency runs after the core queries', () => {
+    const isLatencyQuery = (q: string) => /histogram_quantile/.test(q);
+
+    it('does not send the latency query until throughput / failure have settled', async () => {
+      const release: Array<(v: unknown) => void> = [];
+      mockExecuteInstantQuery.mockImplementation(({ query }: { query: string }) =>
+        isLatencyQuery(query)
+          ? Promise.resolve({ type: 'data_frame', fields: [] })
+          : new Promise((r) => release.push(r))
+      );
+      const { result } = renderHook(() => useServicesRedMetrics(defaultParams));
+      await waitFor(() => expect(release.length).toBeGreaterThan(0));
+      await new Promise((r) => setTimeout(r, 400));
+      expect(mockExecuteInstantQuery.mock.calls.some(([{ query }]) => isLatencyQuery(query))).toBe(
+        false
+      );
+      expect(result.current.isCoreLoading).toBe(true);
+
+      await act(async () =>
+        release.splice(0).forEach((r) => r({ type: 'data_frame', fields: [] }))
+      );
+      await waitFor(() =>
+        expect(
+          mockExecuteInstantQuery.mock.calls.some(([{ query }]) => isLatencyQuery(query))
+        ).toBe(true)
+      );
+    });
+
+    it('reports the core metrics as loaded while latency is still loading', async () => {
+      let releaseLatency: (v: unknown) => void = () => {};
+      mockExecuteInstantQuery.mockImplementation(({ query }: { query: string }) =>
+        isLatencyQuery(query)
+          ? new Promise((r) => (releaseLatency = r))
+          : Promise.resolve({ type: 'data_frame', fields: [] })
+      );
+      const { result } = renderHook(() => useServicesRedMetrics(defaultParams));
+      await waitFor(() => expect(result.current.isCoreLoading).toBe(false));
+      await waitFor(() => expect(result.current.isLatencyLoading).toBe(true));
+      expect(result.current.isLoading).toBe(true);
+
+      await act(async () => releaseLatency({ type: 'data_frame', fields: [] }));
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      expect(result.current.isLatencyLoading).toBe(false);
+    });
+
+    it('retries a 503 on the latency query once and uses the second answer', async () => {
+      let latencyCalls = 0;
+      mockExecuteInstantQuery.mockImplementation(({ query }: { query: string }) => {
+        if (!isLatencyQuery(query)) return Promise.resolve({ type: 'data_frame', fields: [] });
+        latencyCalls += 1;
+        return latencyCalls === 1
+          ? Promise.reject(
+              Object.assign(new Error('Service Unavailable'), { body: { statusCode: 503 } })
+            )
+          : Promise.resolve(dataFrame('{environment="prod", service="api-gateway"}', 42));
+      });
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+      const { result } = renderHook(() => useServicesRedMetrics(defaultParams));
+      await waitFor(() => expect(result.current.isLoading).toBe(false), { timeout: 4000 });
+      expect(latencyCalls).toBe(2);
+      expect(result.current.error).toBeNull();
+      expect(result.current.metricsMap.get(serviceNodeKey('api-gateway', 'prod'))?.avgLatency).toBe(
+        42
+      );
     });
   });
 });

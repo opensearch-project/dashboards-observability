@@ -20,6 +20,7 @@ import {
   getQueryServiceMapDependencyLatencyRange,
   dependencyNamesFilter,
 } from '../../query_services/query_requests/promql_queries';
+import { retryOnceIfUnavailable } from '../utils/retry_unavailable';
 import { buildScopeFilters, scopeFiltersKey, ScopeFilters } from '../utils/scope_filters';
 import { escapePromQLRegex } from '../../query_services/query_requests/escape_utils';
 import { getTimeInSeconds, calculateTimeRangeDuration } from '../utils/time_utils';
@@ -108,7 +109,12 @@ export interface UseServicesRedMetricsParams {
 
 export interface UseServicesRedMetricsResult {
   metricsMap: Map<string, ServiceRedMetrics>;
+  /** Any of the metrics is still loading. */
   isLoading: boolean;
+  /** Throughput / failure rate (the table's rows and most columns) are still loading. */
+  isCoreLoading: boolean;
+  /** The latency percentile (the heaviest query; runs after the core ones) is still loading. */
+  isLatencyLoading: boolean;
   error: Error | null;
   /**
    * The page is filtered, but the filter was too broad to narrow the instant queries, so they
@@ -316,7 +322,10 @@ export const useServicesRedMetrics = (
   // sort/filter). Sparkline handled by Effect 3.
   const latency = useCatalogInstantFetch({
     ready,
-    enabled,
+    // The percentile query is by far the heaviest: start it once the throughput / failure
+    // queries have settled instead of alongside them, so it never slows the numbers the table
+    // is waiting on (or takes the backend down with them at long ranges).
+    enabled: enabled && throughputFailure.settled,
     scopeEmpty: scope.length === 0,
     gen: `${catalogGen}|${params.latencyPercentile}`,
     bounded: instantFilters.bounded,
@@ -328,7 +337,10 @@ export const useServicesRedMetrics = (
       const percentileValue = toPercentileValue(params.latencyPercentile);
       const timeRangeDuration = calculateTimeRangeDuration(params.startTime, params.endTime);
       const runInstant = (query: string) =>
-        promqlService!.executeInstantQuery({ query, time: endTimeSec, signal });
+        retryOnceIfUnavailable(
+          () => promqlService!.executeInstantQuery({ query, time: endTimeSec, signal }),
+          signal
+        );
       const skipped = Promise.resolve(null);
       const [svcLatency, depLatencyResult] = await Promise.allSettled([
         runServices
@@ -578,6 +590,10 @@ export const useServicesRedMetrics = (
 
   // Combined loading state
   const isLoading = latency.isLoading || throughputFailure.isLoading;
+  // Throughput / failure (what the table's rows and most columns need) and the heavier latency
+  // percentile settle separately, so a slow or failed latency query doesn't hold the table.
+  const isCoreLoading = throughputFailure.isLoading;
+  const isLatencyLoading = latency.isLoading;
 
   // Return first error encountered
   const error = latency.error || throughputFailure.error;
@@ -586,7 +602,15 @@ export const useServicesRedMetrics = (
     setRefetchAllTrigger((prev) => prev + 1);
   }, []);
 
-  return { metricsMap, isLoading, error, scopeFellBack: instantFilters.fellBack, refetch };
+  return {
+    metricsMap,
+    isLoading,
+    isCoreLoading,
+    isLatencyLoading,
+    error,
+    scopeFellBack: instantFilters.fellBack,
+    refetch,
+  };
 };
 
 // Debounce for scoped instant fetches, so typing a search issues one query set for the settled
@@ -632,8 +656,11 @@ function useCatalogInstantFetch({
   filtersKey,
   run,
   onReset,
-}: CatalogInstantFetchParams): { isLoading: boolean; error: Error | null } {
+}: CatalogInstantFetchParams): { isLoading: boolean; settled: boolean; error: Error | null } {
   const [isLoading, setIsLoading] = useState(true);
+  // sig of the request the last `setIsLoading(false)` answered; lets callers tell "idle for this
+  // request" from the render before an effect has flipped isLoading back to true.
+  const [doneSig, setDoneSig] = useState<string | null>(null);
   const [error, setError] = useState<Error | null>(null);
   // gen of the last unbounded fetch that fully succeeded (maps cover the whole catalog).
   const fullGen = useRef<string | null>(null);
@@ -664,6 +691,7 @@ function useCatalogInstantFetch({
       onResetRef.current();
       setError(null);
       setIsLoading(false);
+      setDoneSig(sig);
       return;
     }
     // A catalog fetch for another time range / catalog / refresh is no longer useful.
@@ -680,15 +708,18 @@ function useCatalogInstantFetch({
     if (scopeEmpty) {
       setError(null);
       setIsLoading(false);
+      setDoneSig(sig);
       return;
     }
     if (fullGen.current === gen) {
       setError(null);
       setIsLoading(false);
+      setDoneSig(sig);
       return;
     }
     if (loadedSig.current === sig) {
       setIsLoading(false);
+      setDoneSig(sig);
       return;
     }
 
@@ -709,12 +740,16 @@ function useCatalogInstantFetch({
           fullGen.current = gen;
           loadedSig.current = sig;
           setError(null);
-          if (wanted) setIsLoading(false);
+          if (wanted) {
+            setIsLoading(false);
+            setDoneSig(requestedSig.current);
+          }
         } else if (requested === sig) {
           res.apply();
           loadedSig.current = sig;
           setError(res.error);
           setIsLoading(false);
+          setDoneSig(sig);
         }
         // A failed catalog fetch no longer requested is dropped (the scoped result stands).
       });
@@ -732,6 +767,7 @@ function useCatalogInstantFetch({
           setError(res.error);
         }
         setIsLoading(false);
+        setDoneSig(sig);
       });
     }, SCOPED_FETCH_DEBOUNCE_MS);
     return () => {
@@ -740,7 +776,7 @@ function useCatalogInstantFetch({
     };
   }, [ready, enabled, scopeEmpty, sig, gen, bounded]);
 
-  return { isLoading, error };
+  return { isLoading, settled: !isLoading && doneSig === sig, error };
 }
 
 const toError = (reason: unknown): Error =>

@@ -8,6 +8,7 @@ import { EuiLoadingChart, EuiText } from '@elastic/eui';
 import * as echarts from 'echarts';
 import { euiThemeVars } from '@osd/ui-shared-deps/theme';
 import { APM_CONSTANTS } from '../../common/constants';
+import { useChartResize } from '../hooks/use_chart_resize';
 
 export interface MetricDataPoint {
   timestamp: number;
@@ -135,14 +136,8 @@ export const MetricSparkline: React.FC<MetricSparklineProps> = ({
     };
   }, []);
 
-  // Handle resize
-  useEffect(() => {
-    const handleResize = () => {
-      chartInstance.current?.resize();
-    };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
+  // Resize with the container (window resize, nav pinned / unpinned, side panel, grid reflow)
+  useChartResize(chartInstance, chartRef, !isLoading && !isError && !!data && data.length > 0);
 
   const containerStyle = {
     display: 'flex',

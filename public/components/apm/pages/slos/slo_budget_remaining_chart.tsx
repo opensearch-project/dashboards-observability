@@ -34,6 +34,7 @@ import type {
 } from '../../../../../common/slo/slo_types';
 import { buildCoverageProbeQuery, buildErrorRatioExprForWindow } from './slo_query_builders';
 import { formatPct } from '../../../../../common/slo/format';
+import { confinedTooltipOptions } from '../../shared/utils/chart_tooltip';
 
 export interface SloBudgetRemainingChartProps {
   slo: SloDocument;
@@ -123,6 +124,7 @@ export function buildBudgetRemainingOption(
     grid: { left: 50, right: 20, top: 24, bottom: 30, containLabel: true },
     tooltip: {
       trigger: 'axis',
+      ...confinedTooltipOptions(),
       formatter: (params: unknown) => {
         const list = params as Array<{ axisValue: number; value: [number, number] }>;
         if (!list || list.length === 0) return '';
@@ -187,11 +189,10 @@ export const SloBudgetRemainingChart: React.FC<SloBudgetRemainingChartProps> = (
   refreshTrigger,
 }) => {
   const window = slo.spec.window.type === 'rolling' ? slo.spec.window.duration : '30d';
-  const query = useMemo(() => buildBudgetRemainingExpr(slo, objective, window), [
-    slo,
-    objective,
-    window,
-  ]);
+  const query = useMemo(
+    () => buildBudgetRemainingExpr(slo, objective, window),
+    [slo, objective, window]
+  );
 
   // The first budget-warning threshold drives the "at risk" line. Sort
   // descending so a list like [0.25, 0.5, 0.1] still surfaces the most

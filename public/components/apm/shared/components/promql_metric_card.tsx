@@ -12,6 +12,7 @@ import { RESOLUTION_LOW } from '../utils/step_utils';
 import { TimeRange, MetricDataPoint } from '../../common/types/service_details_types';
 import { APM_CONSTANTS, SERVICE_DETAILS_CONSTANTS } from '../../common/constants';
 import './promql_metric_card.scss';
+import { useChartResize } from '../hooks/use_chart_resize';
 
 export interface PromQLMetricCardProps {
   title: string;
@@ -120,8 +121,8 @@ export const PromQLMetricCard: React.FC<PromQLMetricCardProps> = ({
         percentChange > SERVICE_DETAILS_CONSTANTS.TREND_THRESHOLD_PERCENT
           ? 'up'
           : percentChange < -SERVICE_DETAILS_CONSTANTS.TREND_THRESHOLD_PERCENT
-          ? 'down'
-          : 'neutral',
+            ? 'down'
+            : 'neutral',
       percent: Math.abs(percentChange),
     };
   }, [chartData]);
@@ -275,14 +276,8 @@ export const PromQLMetricCard: React.FC<PromQLMetricCardProps> = ({
     };
   }, []);
 
-  // Handle resize
-  useEffect(() => {
-    const handleResize = () => {
-      chartInstance.current?.resize();
-    };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
+  // Resize with the container (window resize, nav pinned / unpinned, side panel, grid reflow)
+  useChartResize(chartInstance, chartRef, !error && displayChartData.length > 0);
 
   // Determine trend class
   const getTrendClass = () => {

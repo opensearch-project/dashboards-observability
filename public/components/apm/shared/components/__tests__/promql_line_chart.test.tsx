@@ -38,6 +38,7 @@ jest.mock('echarts', () => ({
     hideLoading: mockHideLoading,
     dispose: mockDispose,
     resize: mockResize,
+    getHeight: () => 300,
     on: mockOn,
     off: mockOff,
     dispatchAction: mockDispatchAction,
@@ -262,7 +263,12 @@ describe('PromQLLineChart', () => {
       );
 
       const chartContainer = container.querySelector('.promql-line-chart');
-      expect(chartContainer).toHaveStyle({ height: '400px' });
+      // The legend sits under the plot, so the wrapper is a minimum height and the plot canvas
+      // keeps the full height (minus the 24px title).
+      expect(chartContainer).toHaveStyle({ minHeight: '400px' });
+      expect(container.querySelector('.promql-line-chart__chart')).toHaveStyle({
+        height: '376px',
+      });
     });
 
     it('should use line chart type by default', () => {
@@ -477,45 +483,158 @@ describe('PromQLLineChart', () => {
     });
   });
 
-  describe('legend isolate (#7)', () => {
-    it('should isolate the clicked series by unselecting the others', () => {
-      const multiSeries: ChartSeriesData[] = [
-        { name: 'p99', data: [{ timestamp: 1704067200000, value: 100 }], color: '#54b399' },
-        { name: 'p90', data: [{ timestamp: 1704067200000, value: 80 }], color: '#d36086' },
-        { name: 'p50', data: [{ timestamp: 1704067200000, value: 60 }], color: '#e7664c' },
-      ];
+  describe('tooltip pins the hovered series', () => {
+    // a has a sample at t=2000; b only at t=1000 and t=3000 (e.g. it left the top N in between).
+    const gappy: ChartSeriesData[] = [
+      {
+        name: 'a',
+        color: '#111111',
+        data: [
+          { timestamp: 1000, value: 0.5 },
+          { timestamp: 2000, value: 0.6 },
+          { timestamp: 3000, value: 0.7 },
+        ],
+      },
+      {
+        name: 'b',
+        color: '#222222',
+        data: [
+          { timestamp: 1000, value: 0.1 },
+          { timestamp: 3000, value: 0.3 },
+        ],
+      },
+    ];
+    const setup = () => {
+      mockUsePromQLChartData.mockReturnValue({ series: gappy, isLoading: false, error: null });
+      render(<PromQLLineChart {...defaultProps} />);
+      const formatter =
+        mockSetOption.mock.calls[mockSetOption.mock.calls.length - 1][0].tooltip.formatter;
+      const over = mockOn.mock.calls.filter((c) => c[0] === 'mouseover').pop()![1];
+      return { formatter, over };
+    };
+    const params = [{ seriesName: 'a', color: '#111111', axisValue: 2000, value: [2000, 0.6] }];
+
+    it('lists only series with a sample when no line is hovered', () => {
+      const { formatter } = setup();
+      const html = formatter(params);
+      expect(html).toContain('a');
+      expect(html).not.toContain('≈');
+    });
+
+    it('adds the hovered line with an interpolated value when it has no sample there', () => {
+      const { formatter, over } = setup();
+      over({ seriesName: 'b' });
+      const html = formatter(params);
+      expect(html).toContain('>b<');
+      expect(html).toContain('≈&nbsp;');
+    });
+
+    it('stops pinning once the pointer leaves the line', () => {
+      const { formatter, over } = setup();
+      over({ seriesName: 'b' });
+      mockOn.mock.calls
+        .filter((c) => c[0] === 'mouseout')
+        .pop()![1]();
+      expect(formatter(params)).not.toContain('≈');
+    });
+  });
+
+  describe('HTML legend', () => {
+    const multiSeries: ChartSeriesData[] = [
+      { name: 'p99', data: [{ timestamp: 1704067200000, value: 100 }], color: '#54b399' },
+      { name: 'p90', data: [{ timestamp: 1704067200000, value: 80 }], color: '#d36086' },
+      { name: 'p50', data: [{ timestamp: 1704067200000, value: 60 }], color: '#e7664c' },
+    ];
+    const renderMulti = () => {
       mockUsePromQLChartData.mockReturnValue({
         series: multiSeries,
         isLoading: false,
         error: null,
       });
+      return render(<PromQLLineChart {...defaultProps} />);
+    };
 
-      render(<PromQLLineChart {...defaultProps} />);
+    it('lists every series in full without a pager, and hides the ECharts legend', () => {
+      renderMulti();
+      expect(screen.getAllByTestId('chartLegendItem').map((e) => e.textContent)).toEqual([
+        'p99',
+        'p90',
+        'p50',
+      ]);
+      expect(mockSetOption.mock.calls[0][0].legend).toEqual({ show: false });
+    });
 
-      const legendCalls = mockOn.mock.calls.filter((c) => c[0] === 'legendselectchanged');
-      expect(legendCalls.length).toBeGreaterThan(0);
-      const handler = legendCalls[legendCalls.length - 1][1];
-
+    it('isolates the clicked series, and restores all on a second click', () => {
+      renderMulti();
       mockDispatchAction.mockClear();
-      handler({ name: 'p99' });
+      fireEvent.click(screen.getAllByTestId('chartLegendItem')[0]);
 
-      // p99 selected, p90 + p50 unselected (hidden).
       expect(mockDispatchAction).toHaveBeenCalledWith({ type: 'legendSelect', name: 'p99' });
       expect(mockDispatchAction).toHaveBeenCalledWith({ type: 'legendUnSelect', name: 'p90' });
       expect(mockDispatchAction).toHaveBeenCalledWith({ type: 'legendUnSelect', name: 'p50' });
+
+      mockDispatchAction.mockClear();
+      fireEvent.click(screen.getAllByTestId('chartLegendItem')[0]);
+      expect(mockDispatchAction).toHaveBeenCalledWith({ type: 'legendSelect', name: 'p90' });
+      expect(mockDispatchAction).toHaveBeenCalledWith({ type: 'legendSelect', name: 'p50' });
+      expect(mockDispatchAction).not.toHaveBeenCalledWith({ type: 'legendUnSelect', name: 'p90' });
     });
 
-    it('should not wire legend isolation for a single-series chart', () => {
+    it('adds a series to the isolated set on shift-click', () => {
+      renderMulti();
+      fireEvent.click(screen.getAllByTestId('chartLegendItem')[0]);
+      mockDispatchAction.mockClear();
+      fireEvent.click(screen.getAllByTestId('chartLegendItem')[2], { shiftKey: true });
+      expect(mockDispatchAction).toHaveBeenCalledWith({ type: 'legendSelect', name: 'p99' });
+      expect(mockDispatchAction).toHaveBeenCalledWith({ type: 'legendSelect', name: 'p50' });
+      expect(mockDispatchAction).toHaveBeenCalledWith({ type: 'legendUnSelect', name: 'p90' });
+    });
+
+    it('highlights the series on hover and clears it on leave', () => {
+      renderMulti();
+      mockDispatchAction.mockClear();
+      const item = screen.getAllByTestId('chartLegendItem')[1];
+      fireEvent.mouseEnter(item);
+      expect(mockDispatchAction).toHaveBeenCalledWith({ type: 'highlight', seriesName: 'p90' });
+      fireEvent.mouseLeave(item);
+      expect(mockDispatchAction).toHaveBeenCalledWith({ type: 'downplay', seriesName: 'p90' });
+    });
+
+    it('shows the legend for a single series but wires no isolation', () => {
       mockUsePromQLChartData.mockReturnValue({
         series: mockSeriesData,
         isLoading: false,
         error: null,
       });
-
       render(<PromQLLineChart {...defaultProps} />);
+      mockDispatchAction.mockClear();
+      fireEvent.click(screen.getAllByTestId('chartLegendItem')[0]);
+      expect(mockDispatchAction).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'legendUnSelect' })
+      );
+    });
 
-      const legendCalls = mockOn.mock.calls.filter((c) => c[0] === 'legendselectchanged');
-      expect(legendCalls.length).toBe(0);
+    it('lists every name for 20 series, including names over 60 characters', () => {
+      const many: ChartSeriesData[] = Array.from({ length: 20 }, (_, i) => ({
+        name: `POST /donauservice/v2_0/IDonauService/VeryLongOperationNameNumber${i}ForTheLegend`,
+        data: [{ timestamp: 1704067200000, value: i }],
+      }));
+      mockUsePromQLChartData.mockReturnValue({ series: many, isLoading: false, error: null });
+      render(<PromQLLineChart {...defaultProps} />);
+      const items = screen.getAllByTestId('chartLegendItem');
+      expect(items).toHaveLength(20);
+      expect(items[19].textContent).toBe(many[19].name);
+      expect(items[19].getAttribute('title')).toBe(many[19].name);
+    });
+
+    it('does not render the legend when showLegend is false', () => {
+      mockUsePromQLChartData.mockReturnValue({
+        series: multiSeries,
+        isLoading: false,
+        error: null,
+      });
+      render(<PromQLLineChart {...defaultProps} showLegend={false} />);
+      expect(screen.queryByTestId('chartLegendItem')).not.toBeInTheDocument();
     });
   });
 
