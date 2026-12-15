@@ -147,7 +147,11 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
   }, [timeRange]);
 
   // Fetch chart data
-  const { series, isLoading, error } = usePromQLChartData({
+  const {
+    series: rawSeries,
+    isLoading,
+    error,
+  } = usePromQLChartData({
     promqlQuery,
     timeRange,
     prometheusConnectionId,
@@ -155,6 +159,18 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
     labelField,
     resolution,
   });
+
+  // With a colour-by-name map the series follow the map's order (e.g. fault before error), so the
+  // legend and tooltip read the same on every chart that shows them.
+  const series = useMemo(() => {
+    if (!seriesColorByName) return rawSeries;
+    const order = Object.keys(seriesColorByName);
+    const rank = (name: string) => {
+      const i = order.indexOf(name);
+      return i < 0 ? order.length : i;
+    };
+    return [...rawSeries].sort((a, b) => rank(a.name) - rank(b.name));
+  }, [rawSeries, seriesColorByName]);
 
   const isResolutionExceeded = isResolutionExceededError(error);
 

@@ -71,7 +71,7 @@ describe('ServiceDependenciesByFaultRate', () => {
 
       render(<ServiceDependenciesByFaultRate {...defaultProps} />);
 
-      expect(screen.getByText('Top dependencies by fault rate')).toBeInTheDocument();
+      expect(screen.getByText('Top dependencies by server error rate')).toBeInTheDocument();
     });
   });
 
@@ -87,7 +87,7 @@ describe('ServiceDependenciesByFaultRate', () => {
 
       expect(
         screen.getByText(
-          'Prometheus connection required. Configure a Prometheus data source to view dependency fault rate metrics.'
+          'Prometheus connection required. Configure a Prometheus data source to view dependency server error rate metrics.'
         )
       ).toBeInTheDocument();
     });
@@ -103,7 +103,7 @@ describe('ServiceDependenciesByFaultRate', () => {
 
       expect(
         screen.getByText(
-          'Prometheus connection required. Configure a Prometheus data source to view dependency fault rate metrics.'
+          'Prometheus connection required. Configure a Prometheus data source to view dependency server error rate metrics.'
         )
       ).toBeInTheDocument();
     });
@@ -118,7 +118,7 @@ describe('ServiceDependenciesByFaultRate', () => {
       render(<ServiceDependenciesByFaultRate {...defaultProps} />);
 
       expect(
-        screen.getByText('Error loading dependency fault rate data: Query timeout')
+        screen.getByText('Error loading dependency server error rate data: Query timeout')
       ).toBeInTheDocument();
     });
   });
@@ -133,7 +133,9 @@ describe('ServiceDependenciesByFaultRate', () => {
 
       render(<ServiceDependenciesByFaultRate {...defaultProps} />);
 
-      expect(screen.getByText('No dependency fault rate data available')).toBeInTheDocument();
+      expect(
+        screen.getByText('No dependency server error rate data available')
+      ).toBeInTheDocument();
     });
 
     it('should show no data message when dependencies is null', () => {
@@ -145,7 +147,9 @@ describe('ServiceDependenciesByFaultRate', () => {
 
       render(<ServiceDependenciesByFaultRate {...defaultProps} />);
 
-      expect(screen.getByText('No dependency fault rate data available')).toBeInTheDocument();
+      expect(
+        screen.getByText('No dependency server error rate data available')
+      ).toBeInTheDocument();
     });
   });
 
@@ -159,7 +163,7 @@ describe('ServiceDependenciesByFaultRate', () => {
 
       render(<ServiceDependenciesByFaultRate {...defaultProps} />);
 
-      expect(screen.getByText('Top dependencies by fault rate')).toBeInTheDocument();
+      expect(screen.getByText('Top dependencies by server error rate')).toBeInTheDocument();
     });
 
     it('should render dependency services', () => {
@@ -201,7 +205,7 @@ describe('ServiceDependenciesByFaultRate', () => {
 
       // EuiBasicTable renders column headers multiple times (for mobile and desktop)
       expect(screen.getAllByText('Dependency service').length).toBeGreaterThan(0);
-      expect(screen.getAllByText('Fault rate').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Server error rate').length).toBeGreaterThan(0);
     });
   });
 

@@ -24,7 +24,7 @@ import { FaultRateCell, getRelativePercentage } from './fault_rate_cell';
 // i18n translations
 const i18nTexts = {
   title: i18n.translate('observability.apm.faultWidgets.serviceDependencies.title', {
-    defaultMessage: 'Top dependencies by fault rate',
+    defaultMessage: 'Top dependencies by server error rate',
   }),
   columnDependencyService: i18n.translate(
     'observability.apm.faultWidgets.serviceDependencies.columnDependencyService',
@@ -35,18 +35,18 @@ const i18nTexts = {
   columnFaultRate: i18n.translate(
     'observability.apm.faultWidgets.serviceDependencies.columnFaultRate',
     {
-      defaultMessage: 'Fault rate',
+      defaultMessage: 'Server error rate',
     }
   ),
   prometheusRequired: i18n.translate(
     'observability.apm.faultWidgets.serviceDependencies.prometheusRequired',
     {
       defaultMessage:
-        'Prometheus connection required. Configure a Prometheus data source to view dependency fault rate metrics.',
+        'Prometheus connection required. Configure a Prometheus data source to view dependency server error rate metrics.',
     }
   ),
   noData: i18n.translate('observability.apm.faultWidgets.serviceDependencies.noData', {
-    defaultMessage: 'No dependency fault rate data available',
+    defaultMessage: 'No dependency server error rate data available',
   }),
 };
 
@@ -65,7 +65,7 @@ interface DependencyFaultRateItem {
 }
 
 /**
- * Widget displaying top dependencies by fault rate for a specific service
+ * Widget displaying top dependencies by server error rate for a specific service
  * Shows only Remote Service and Fault Rate columns (service column removed since user already knows the service)
  */
 export const ServiceDependenciesByFaultRate: React.FC<ServiceDependenciesByFaultRateProps> = ({
@@ -174,7 +174,7 @@ export const ServiceDependenciesByFaultRate: React.FC<ServiceDependenciesByFault
             ) : (
               <p>
                 {i18n.translate('observability.apm.faultWidgets.serviceDependencies.error', {
-                  defaultMessage: 'Error loading dependency fault rate data: {errorMessage}',
+                  defaultMessage: 'Error loading dependency server error rate data: {errorMessage}',
                   values: { errorMessage: error.message },
                 })}
               </p>

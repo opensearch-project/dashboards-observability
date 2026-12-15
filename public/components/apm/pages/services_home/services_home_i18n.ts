@@ -30,7 +30,7 @@ export const servicesI18nTexts = {
       defaultMessage: 'Throughput',
     }),
     // The same name and definition as everywhere else (see common/metric_definitions): the
-    // fault rate is 5xx only; 4xx client errors are the separate "Error rate".
+    // server error rate is 5xx only; 4xx client errors are the separate "Client error rate".
     failureRatio: METRIC_LABELS.faultRate,
     actions: i18n.translate('observability.apm.services.table.actions', {
       defaultMessage: 'Correlations',

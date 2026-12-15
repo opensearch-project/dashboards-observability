@@ -30,7 +30,7 @@ import { serviceNodeKey } from '../../hooks/use_services_red_metrics';
 // i18n translations
 const i18nTexts = {
   title: i18n.translate('observability.apm.faultWidgets.dependencies.title', {
-    defaultMessage: 'Top dependency paths by fault rate',
+    defaultMessage: 'Top dependency paths by server error rate',
   }),
   columnDependencyService: i18n.translate(
     'observability.apm.faultWidgets.dependencies.columnDependencyService',
@@ -42,17 +42,17 @@ const i18nTexts = {
     defaultMessage: 'Service',
   }),
   columnFaultRate: i18n.translate('observability.apm.faultWidgets.dependencies.columnFaultRate', {
-    defaultMessage: 'Fault rate',
+    defaultMessage: 'Server error rate',
   }),
   prometheusRequired: i18n.translate(
     'observability.apm.faultWidgets.dependencies.prometheusRequired',
     {
       defaultMessage:
-        'Prometheus connection required. Configure a Prometheus data source to view dependency fault rate metrics.',
+        'Prometheus connection required. Configure a Prometheus data source to view dependency server error rate metrics.',
     }
   ),
   noData: i18n.translate('observability.apm.faultWidgets.dependencies.noData', {
-    defaultMessage: 'No dependency fault rate data available',
+    defaultMessage: 'No dependency server error rate data available',
   }),
 };
 
@@ -84,8 +84,8 @@ interface DependencyFaultRateItem {
 }
 
 /**
- * Widget displaying top service dependencies ranked by fault rate
- * Shows remote service -> calling service and fault rate percentage with progress bar
+ * Widget displaying top service dependencies ranked by server error rate
+ * Shows remote service -> calling service and server error rate percentage with progress bar
  */
 export const TopDependenciesByFaultRate: React.FC<TopDependenciesByFaultRateProps> = ({
   timeRange,
@@ -263,7 +263,7 @@ export const TopDependenciesByFaultRate: React.FC<TopDependenciesByFaultRateProp
             ) : (
               <p>
                 {i18n.translate('observability.apm.faultWidgets.dependencies.error', {
-                  defaultMessage: 'Error loading dependency fault rate data: {errorMessage}',
+                  defaultMessage: 'Error loading dependency server error rate data: {errorMessage}',
                   values: { errorMessage: error.message },
                 })}
               </p>

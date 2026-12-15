@@ -92,7 +92,7 @@ clamp_min(sum by (environment, service) (request{${selector}}), 1)
  * Σfault / Σrequest * 100. Unbiased vs averaging the per-step ratio (a low-traffic step should
  * not weigh the same as a busy one). This is the one definition of "fault rate" every widget
  * uses (catalog, top lists, Overview cards, Operations / Dependencies tables), so the same
- * window gives the same number; client errors (4xx) are a separate measure, "error rate".
+ * window gives the same number; client errors (4xx) are a separate measure, "client error rate".
  * @page Services Home — Fault rate column value
  */
 export const getQueryServicesFaultRateTotal = (
@@ -1202,7 +1202,7 @@ label_replace(
     /
     clamp_min(sum(request{environment="${escapePromQLLabel(environment)}",service="${escapePromQLLabel(serviceName)}",remoteService="${escapePromQLLabel(remoteService)}",remoteOperation="${escapePromQLLabel(remoteOperation)}",namespace="span_derived"}), 1)
   ) * 100,
-  "metric", "Fault Rate (%)", "", ""
+  "metric", "${SERIES_NAMES.fault}", "", ""
 )
 or
 label_replace(
@@ -1211,7 +1211,7 @@ label_replace(
     /
     clamp_min(sum(request{environment="${escapePromQLLabel(environment)}",service="${escapePromQLLabel(serviceName)}",remoteService="${escapePromQLLabel(remoteService)}",remoteOperation="${escapePromQLLabel(remoteOperation)}",namespace="span_derived"}), 1)
   ) * 100,
-  "metric", "Error Rate (%)", "", ""
+  "metric", "${SERIES_NAMES.error}", "", ""
 )
 `;
 

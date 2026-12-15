@@ -483,6 +483,34 @@ describe('PromQLLineChart', () => {
     });
   });
 
+  describe('series order and colours by name', () => {
+    it('orders series like the colour map (fault before error) and colours them by name', () => {
+      mockUsePromQLChartData.mockReturnValue({
+        series: [
+          { name: 'Error rate (4xx)', data: [{ timestamp: 1704067200000, value: 1 }] },
+          { name: 'Fault rate (5xx)', data: [{ timestamp: 1704067200000, value: 2 }] },
+        ],
+        isLoading: false,
+        error: null,
+      });
+      render(
+        <PromQLLineChart
+          {...defaultProps}
+          seriesColorByName={{ 'Fault rate (5xx)': '#ff0000', 'Error rate (4xx)': '#ffaa00' }}
+        />
+      );
+      expect(screen.getAllByTestId('chartLegendItem').map((e) => e.textContent)).toEqual([
+        'Fault rate (5xx)',
+        'Error rate (4xx)',
+      ]);
+      const option = mockSetOption.mock.calls[mockSetOption.mock.calls.length - 1][0];
+      expect(option.series.map((x: any) => [x.name, x.lineStyle.color])).toEqual([
+        ['Fault rate (5xx)', '#ff0000'],
+        ['Error rate (4xx)', '#ffaa00'],
+      ]);
+    });
+  });
+
   describe('tooltip pins the hovered series', () => {
     // a has a sample at t=2000; b only at t=1000 and t=3000 (e.g. it left the top N in between).
     const gappy: ChartSeriesData[] = [

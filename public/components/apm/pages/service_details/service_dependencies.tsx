@@ -618,7 +618,7 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
       badges.push({
         key: 'errorRate',
         category: i18n.translate('observability.apm.dependencies.filterCategory.errorRate', {
-          defaultMessage: 'Error rate',
+          defaultMessage: 'Client error rate',
         }),
         values: selectedErrorRateThresholds.map(
           (threshold) => THRESHOLD_LABELS.errorRate[threshold]
@@ -957,7 +957,7 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
               <EuiFlexItem>
                 <PromQLLineChart
                   title={i18n.translate('observability.apm.dependencies.faultsAndErrorsChart', {
-                    defaultMessage: 'Fault rate and error rate',
+                    defaultMessage: 'Server error rate and client error rate',
                   })}
                   seriesColorByName={FAULT_ERROR_SERIES_COLORS}
                   promqlQuery={getQueryDependencyFaultsAndErrorsOverTime(
