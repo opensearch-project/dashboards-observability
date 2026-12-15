@@ -53,7 +53,7 @@ export const nextVisibleSeries = (
 
 /** Name with a line-break opportunity after path / word separators (text content unchanged). */
 const withBreakPoints = (name: string): React.ReactNode =>
-  name.split(/(?<=[/._:-])/).map((part, i) => (
+  (name.match(/[^/._:-]*[/._:-]|[^/._:-]+$/g) ?? [name]).map((part, i) => (
     <React.Fragment key={i}>
       {i > 0 && <wbr />}
       {part}
@@ -92,6 +92,25 @@ export const ChartLegend: React.FC<ChartLegendProps> = ({
   >
     {items.map((item) => {
       const hidden = visible !== null && !visible.has(item.name);
+      const content = (
+        <>
+          <span className="apmChartLegend__swatch" style={{ backgroundColor: item.color }} />
+          <span className="apmChartLegend__name">{withBreakPoints(item.name)}</span>
+        </>
+      );
+      // Nothing to toggle (a single series): plain text, not a button that does nothing.
+      if (!onSelect) {
+        return (
+          <span
+            key={item.name}
+            className="apmChartLegend__item apmChartLegend__item--static"
+            title={item.name}
+            data-test-subj="chartLegendItem"
+          >
+            {content}
+          </span>
+        );
+      }
       return (
         <button
           key={item.name}
@@ -100,14 +119,13 @@ export const ChartLegend: React.FC<ChartLegendProps> = ({
           title={item.name}
           aria-pressed={!hidden}
           data-test-subj="chartLegendItem"
-          onClick={(e) => onSelect?.(item.name, e.shiftKey)}
+          onClick={(e) => onSelect(item.name, e.shiftKey)}
           onMouseEnter={() => onHover?.(item.name)}
           onMouseLeave={() => onHover?.(null)}
           onFocus={() => onHover?.(item.name)}
           onBlur={() => onHover?.(null)}
         >
-          <span className="apmChartLegend__swatch" style={{ backgroundColor: item.color }} />
-          <span className="apmChartLegend__name">{withBreakPoints(item.name)}</span>
+          {content}
         </button>
       );
     })}

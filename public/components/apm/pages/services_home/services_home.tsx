@@ -892,9 +892,11 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
       return filtered;
     }
 
-    // Filter by latency range (only if range has been adjusted from full range)
+    // Filter by latency range (only if range has been adjusted from full range). Not while the
+    // latency percentile is still loading: no row has a value yet, so every row would be dropped.
     const isLatencyFilterActive =
       latencyUserModified &&
+      !latencyLoading &&
       (latencyRange[0] > metricRanges.latencyMin || latencyRange[1] < metricRanges.latencyMax);
     if (isLatencyFilterActive) {
       filtered = filtered.filter((service) => {
@@ -938,6 +940,7 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
     fullyFilteredItems,
     metricsMap,
     metricRanges,
+    latencyLoading,
     latencyUserModified,
     throughputUserModified,
     latencyRange,

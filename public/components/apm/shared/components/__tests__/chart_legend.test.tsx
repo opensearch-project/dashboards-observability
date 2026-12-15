@@ -40,6 +40,20 @@ describe('nextVisibleSeries', () => {
   });
 });
 
+describe('ChartLegend name breaks', () => {
+  it('keeps the full text of names with and without separators', () => {
+    const items = [
+      { name: 'POST /a/b_c.d-e:f', color: '#000000' },
+      { name: 'plain', color: '#000000' },
+      { name: 'trailing/', color: '#000000' },
+    ];
+    render(<ChartLegend items={items} visible={null} />);
+    expect(screen.getAllByTestId('chartLegendItem').map((e) => e.textContent)).toEqual(
+      items.map((i) => i.name)
+    );
+  });
+});
+
 describe('ChartLegend', () => {
   const items = names.map((name, i) => ({ name, color: `#00000${i}` }));
 
@@ -51,11 +65,20 @@ describe('ChartLegend', () => {
   });
 
   it('marks hidden series as not pressed', () => {
-    render(<ChartLegend items={items} visible={new Set(['a'])} />);
+    render(<ChartLegend items={items} visible={new Set(['a'])} onSelect={jest.fn()} />);
     const pressed = screen
       .getAllByTestId('chartLegendItem')
       .map((e) => e.getAttribute('aria-pressed'));
     expect(pressed).toEqual(['true', 'false', 'false', 'false']);
+  });
+
+  it('renders plain text, not buttons, when there is nothing to select (single series)', () => {
+    render(<ChartLegend items={items.slice(0, 1)} visible={null} />);
+    const item = screen.getByTestId('chartLegendItem');
+    expect(item.tagName).toBe('SPAN');
+    expect(item).not.toHaveAttribute('aria-pressed');
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(item).toHaveAttribute('title', 'a');
   });
 
   it('reports click (with shift) and hover / focus', () => {

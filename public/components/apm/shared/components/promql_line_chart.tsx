@@ -191,6 +191,24 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
   // Series the pointer is on in the plot (not the legend); pinned in the tooltip.
   const hoveredSeriesRef = useRef<string | null>(null);
   const hoveredLegendRef = useRef<string | null>(null);
+  // Applies the legend's selection to an ECharts instance (hides / shows series). A fresh
+  // setOption resets ECharts' own selection, so the build effect re-applies it afterwards.
+  const visibleSeriesRef = useRef(visibleSeries);
+  visibleSeriesRef.current = visibleSeries;
+  const seriesNamesRef = useRef(seriesNames);
+  seriesNamesRef.current = seriesNames;
+  const selectionAppliedRef = useRef(false);
+  const applyLegendSelection = useCallback((inst: echarts.ECharts) => {
+    const visible = visibleSeriesRef.current;
+    if (visible === null && !selectionAppliedRef.current) return;
+    seriesNamesRef.current.forEach((n) =>
+      inst.dispatchAction({
+        type: visible === null || visible.has(n) ? 'legendSelect' : 'legendUnSelect',
+        name: n,
+      })
+    );
+    selectionAppliedRef.current = visible !== null;
+  }, []);
   const handleLegendHover = useCallback((name: string | null) => {
     const inst = chartInstance.current;
     if (!inst) return;
@@ -457,6 +475,10 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
     };
 
     chartInstance.current.setOption(option, true);
+    // A rebuilt chart starts with every series selected and nothing hovered.
+    selectionAppliedRef.current = false;
+    hoveredLegendRef.current = null;
+    applyLegendSelection(chartInstance.current);
 
     // Put the chart into brush mode immediately so a drag selects without a toolbar.
     if (onTimeRangeChange) {
@@ -479,6 +501,7 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
     color,
     seriesNames,
     seriesColors,
+    applyLegendSelection,
     onTimeRangeChange,
     xExtent,
   ]);
@@ -726,21 +749,12 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
     }
   }, [showChart]);
 
-  // Push the legend's selection to ECharts (hides / shows series). Runs after every render
-  // while a selection is active, because a fresh setOption resets ECharts' own selection.
-  const selectionAppliedRef = useRef(false);
+  // Push the legend's selection to ECharts when it changes.
   useEffect(() => {
     const inst = chartInstance.current;
     if (!inst || !showChart || isLoading || error || series.length === 0) return;
-    if (visibleSeries === null && !selectionAppliedRef.current) return;
-    seriesNames.forEach((n) =>
-      inst.dispatchAction({
-        type: visibleSeries === null || visibleSeries.has(n) ? 'legendSelect' : 'legendUnSelect',
-        name: n,
-      })
-    );
-    selectionAppliedRef.current = visibleSeries !== null;
-  });
+    applyLegendSelection(inst);
+  }, [visibleSeries, showChart, isLoading, error, series.length, applyLegendSelection]);
 
   // Cleanup on unmount
   useEffect(() => {

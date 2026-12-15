@@ -12,7 +12,6 @@ import {
   EuiLoadingSpinner,
   EuiButtonEmpty,
   EuiButtonIcon,
-  EuiText,
 } from '@elastic/eui';
 import { HashRouter, Route, Switch, Redirect } from 'react-router-dom';
 import { ChromeBreadcrumb, NotificationsStart } from '../../../../../src/core/public';
