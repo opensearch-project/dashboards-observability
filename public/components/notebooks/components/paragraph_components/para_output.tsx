@@ -17,6 +17,7 @@ import { ParaType } from '../../../../../common/types/notebooks';
 import { getOSDHttp, getPPLService, uiSettingsService } from '../../../../../common/utils';
 import { VisualizationContainer } from '../../../../components/custom_panels/panel_modules/visualization_container';
 import PPLService from '../../../../services/requests/ppl';
+import { DslParaOutput } from './para_dsl_output';
 import { QueryDataGridMemo } from './para_query_grid';
 
 const createQueryColumns = (jsonColumns: any[]) => {
@@ -99,6 +100,8 @@ const OutputBody = ({
             </div>
           );
         }
+      case 'DSL':
+        return <DslParaOutput val={val} />;
       case 'MARKDOWN':
         return (
           <EuiText
