@@ -7,7 +7,7 @@ import React, { useMemo, useState } from 'react';
 import { EuiButtonEmpty, EuiCallOut, EuiIcon, EuiText, EuiToolTip } from '@elastic/eui';
 import { i18n } from '@osd/i18n';
 import { LoadingPhase, useLoadingPhase } from '../hooks/use_loading_phase';
-import { ApmErrorState, APM_ERROR_CAUSES } from './apm_error_state';
+import { ApmErrorState } from './apm_error_state';
 import './loading_states.scss';
 
 /**
@@ -141,33 +141,11 @@ export const LoadingPanel: React.FC<LoadingPanelProps> = ({
   };
 
   if (phase === 'timeout') {
-    if (compact) {
-      return (
-        <EuiCallOut
-          size="s"
-          color="warning"
-          iconType="clock"
-          title={timeoutTitle}
-          data-test-subj={`${dataTestSubj}Timeout`}
-        >
-          <EuiText size="xs">
-            <p>{APM_ERROR_CAUSES.timeout.cause({ kind: 'timeout', raw: '' })}</p>
-          </EuiText>
-          {onRetry && (
-            <EuiButtonEmpty
-              size="xs"
-              iconType="refresh"
-              onClick={retry}
-              data-test-subj="apmLoadingRetry"
-            >
-              {t.retry}
-            </EuiButtonEmpty>
-          )}
-        </EuiCallOut>
-      );
-    }
+    // A quiet grey empty state, not a red callout inside the panel or chart.
     return (
       <ApmErrorState
+        appearance="panel"
+        compact={compact}
         title={timeoutTitle}
         error={timeoutError}
         onRetry={onRetry ? retry : undefined}

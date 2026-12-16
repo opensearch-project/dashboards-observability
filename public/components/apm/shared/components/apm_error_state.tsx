@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   EuiAccordion,
   EuiButton,
@@ -13,10 +13,13 @@ import {
   EuiCopy,
   EuiFlexGroup,
   EuiFlexItem,
+  EuiIcon,
   EuiSpacer,
   EuiText,
+  htmlIdGenerator,
 } from '@elastic/eui';
 import { i18n } from '@osd/i18n';
+import './apm_error_state.scss';
 import {
   ApmErrorDetails,
   ApmErrorKind,
@@ -135,6 +138,14 @@ export interface ApmErrorStateProps {
   onOpenSettings?: () => void;
   /** The failing query, when known; enables "View query". */
   query?: string;
+  /**
+   * `callout` (default): a red callout, for a whole-page failure. `panel`: a quiet grey empty
+   * state (icon, what failed, likely cause, actions) for a panel or chart, so a page with several
+   * failed panels does not become a wall of red callouts.
+   */
+  appearance?: 'callout' | 'panel';
+  /** Panel appearance only: smaller, with no Copy details / Show details (for charts). */
+  compact?: boolean;
   'data-test-subj'?: string;
 }
 
@@ -144,9 +155,14 @@ export const ApmErrorState: React.FC<ApmErrorStateProps> = ({
   onRetry,
   onOpenSettings,
   query,
+  appearance = 'callout',
+  compact = false,
   'data-test-subj': dataTestSubj = 'apmErrorState',
 }) => {
   const [showQuery, setShowQuery] = useState(false);
+  const accordionId = useMemo(() => htmlIdGenerator('apmErrorDetails')(), []);
+  const isPanel = appearance === 'panel';
+  const buttonColor = isPanel ? 'primary' : 'danger';
   const details = describeApmError(error);
   const { cause, actions } = APM_ERROR_CAUSES[details.kind];
   const supportText = [
@@ -169,7 +185,7 @@ export const ApmErrorState: React.FC<ApmErrorStateProps> = ({
             key="settings"
             size="s"
             fill
-            color="danger"
+            color={buttonColor}
             iconType="gear"
             onClick={onOpenSettings}
             data-test-subj="apmErrorOpenSettings"
@@ -183,7 +199,7 @@ export const ApmErrorState: React.FC<ApmErrorStateProps> = ({
           <EuiButton
             key="retry"
             size="s"
-            color="danger"
+            color={buttonColor}
             iconType="refresh"
             onClick={onRetry}
             data-test-subj="apmErrorRetry"
@@ -197,7 +213,7 @@ export const ApmErrorState: React.FC<ApmErrorStateProps> = ({
           <EuiButton
             key="query"
             size="s"
-            color="danger"
+            color={buttonColor}
             iconType="editorCodeBlock"
             onClick={() => setShowQuery((v) => !v)}
             data-test-subj="apmErrorViewQuery"
@@ -209,6 +225,71 @@ export const ApmErrorState: React.FC<ApmErrorStateProps> = ({
       return null;
     })
     .filter(Boolean);
+
+  if (isPanel) {
+    return (
+      <div
+        className={`apmErrorPanel${compact ? ' apmErrorPanel--compact' : ''}`}
+        role="alert"
+        data-test-subj={dataTestSubj}
+      >
+        <EuiIcon type="alert" size={compact ? 'm' : 'l'} color="subdued" />
+        <EuiText size={compact ? 'xs' : 's'} color="subdued" textAlign="center">
+          <p>
+            <strong>{title}</strong>
+          </p>
+          <p data-test-subj="apmErrorCause">{cause(details)}</p>
+        </EuiText>
+        <EuiFlexGroup
+          gutterSize="s"
+          alignItems="center"
+          justifyContent="center"
+          wrap
+          responsive={false}
+        >
+          {buttons.map((button, i) => (
+            <EuiFlexItem grow={false} key={i}>
+              {button}
+            </EuiFlexItem>
+          ))}
+          {!compact && (
+            <EuiFlexItem grow={false}>
+              <EuiCopy textToCopy={supportText}>
+                {(copy) => (
+                  <EuiButtonEmpty
+                    size="s"
+                    color={buttonColor}
+                    iconType="copyClipboard"
+                    onClick={copy}
+                    data-test-subj="apmErrorCopyDetails"
+                  >
+                    {t.copy}
+                  </EuiButtonEmpty>
+                )}
+              </EuiCopy>
+            </EuiFlexItem>
+          )}
+        </EuiFlexGroup>
+        {!compact && showQuery && query && (
+          <EuiCodeBlock language="sql" paddingSize="s" isCopyable data-test-subj="apmErrorQuery">
+            {query}
+          </EuiCodeBlock>
+        )}
+        {!compact && (
+          <EuiAccordion
+            id={accordionId}
+            buttonContent={t.showDetails}
+            paddingSize="s"
+            data-test-subj="apmErrorDetails"
+          >
+            <EuiCodeBlock paddingSize="s" fontSize="s" data-test-subj="apmErrorRaw">
+              {prettyRawMessage(details.raw)}
+            </EuiCodeBlock>
+          </EuiAccordion>
+        )}
+      </div>
+    );
+  }
 
   return (
     <EuiCallOut title={title} color="danger" iconType="alert" data-test-subj={dataTestSubj}>
@@ -227,7 +308,7 @@ export const ApmErrorState: React.FC<ApmErrorStateProps> = ({
             {(copy) => (
               <EuiButtonEmpty
                 size="s"
-                color="danger"
+                color={buttonColor}
                 iconType="copyClipboard"
                 onClick={copy}
                 data-test-subj="apmErrorCopyDetails"
@@ -248,7 +329,7 @@ export const ApmErrorState: React.FC<ApmErrorStateProps> = ({
       )}
       <EuiSpacer size="s" />
       <EuiAccordion
-        id="apmErrorDetails"
+        id={accordionId}
         buttonContent={t.showDetails}
         paddingSize="s"
         data-test-subj="apmErrorDetails"

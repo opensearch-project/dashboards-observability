@@ -108,18 +108,20 @@ describe('ServiceDependenciesByFaultRate', () => {
       ).toBeInTheDocument();
     });
 
-    it('should display generic error message for other errors', () => {
+    it('shows a quiet grey failure state (not a callout) with the cause, and the raw message in the details', () => {
       mockUseServiceDependenciesByFaultRate.mockReturnValue({
         data: null,
         isLoading: false,
         error: new Error('Query timeout'),
+        refetch: jest.fn(),
       });
 
-      render(<ServiceDependenciesByFaultRate {...defaultProps} />);
+      const { container } = render(<ServiceDependenciesByFaultRate {...defaultProps} />);
 
-      expect(
-        screen.getByText('Error loading dependency server error rate data: Query timeout')
-      ).toBeInTheDocument();
+      expect(screen.getByText('Couldn’t load the top dependencies')).toBeInTheDocument();
+      expect(screen.getByTestId('apmErrorCause')).toHaveTextContent('took too long');
+      expect(screen.getByTestId('apmErrorRaw')).toHaveTextContent('Query timeout');
+      expect(container.querySelector('.euiCallOut')).not.toBeInTheDocument();
     });
   });
 

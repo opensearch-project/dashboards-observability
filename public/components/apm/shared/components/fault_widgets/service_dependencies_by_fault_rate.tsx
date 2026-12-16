@@ -20,6 +20,7 @@ import { TimeRange } from '../../../common/types/service_types';
 import { parseTimeRange } from '../../utils/time_utils';
 import { FaultRateCell, getRelativePercentage } from './fault_rate_cell';
 import { LoadingPanel } from '../loading_states';
+import { ApmErrorState } from '../apm_error_state';
 
 // i18n translations
 const i18nTexts = {
@@ -151,7 +152,7 @@ export const ServiceDependenciesByFaultRate: React.FC<ServiceDependenciesByFault
             variant="list"
             rows={5}
             timeoutTitle={i18n.translate(
-              'observability.apm.faultWidgets.timeoutTitleService_Dependencies_By_Fault_Rate',
+              'observability.apm.faultWidgets.serviceDependencies.timeoutTitle',
               {
                 defaultMessage: 'Couldn’t load the top dependencies',
               }
@@ -175,18 +176,23 @@ export const ServiceDependenciesByFaultRate: React.FC<ServiceDependenciesByFault
             <h4>{i18nTexts.title}</h4>
           </EuiText>
           <EuiSpacer size="xs" />
-          <EuiText color="subdued" size="s">
-            {isConfigError || isAuthError ? (
+          {isConfigError || isAuthError ? (
+            <EuiText color="subdued" size="s">
               <p>{i18nTexts.prometheusRequired}</p>
-            ) : (
-              <p>
-                {i18n.translate('observability.apm.faultWidgets.serviceDependencies.error', {
-                  defaultMessage: 'Error loading dependency server error rate data: {errorMessage}',
-                  values: { errorMessage: error.message },
-                })}
-              </p>
-            )}
-          </EuiText>
+            </EuiText>
+          ) : (
+            <ApmErrorState
+              appearance="panel"
+              title={i18n.translate(
+                'observability.apm.faultWidgets.serviceDependencies.errorTitle',
+                {
+                  defaultMessage: 'Couldn’t load the top dependencies',
+                }
+              )}
+              error={error}
+              onRetry={refetch}
+            />
+          )}
         </EuiPanel>
       </EuiFlexItem>
     );

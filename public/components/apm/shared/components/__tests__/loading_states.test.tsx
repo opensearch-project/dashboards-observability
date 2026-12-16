@@ -47,11 +47,22 @@ describe('LoadingPanel', () => {
     expect(screen.getByTestId('apmLoadingPanel')).toBeInTheDocument();
   });
 
-  it('uses a compact callout for small panels on timeout', () => {
-    render(<LoadingPanel {...props} compact onRetry={jest.fn()} />);
+  it('uses a compact grey state for small panels on timeout, never a callout', () => {
+    const { container } = render(<LoadingPanel {...props} compact onRetry={jest.fn()} />);
     advance(TIMEOUT_AFTER_MS);
     expect(screen.getByTestId('apmLoadingPanelTimeout')).toHaveTextContent('took too long');
     expect(screen.queryByTestId('apmErrorDetails')).not.toBeInTheDocument();
+    expect(container.querySelector('.euiCallOut')).not.toBeInTheDocument();
+    expect(container.querySelector('.apmErrorPanel--compact')).toBeInTheDocument();
+  });
+
+  it('shows the timeout as a grey empty state with Retry and details, not a red callout', () => {
+    const { container } = render(<LoadingPanel {...props} onRetry={jest.fn()} />);
+    advance(TIMEOUT_AFTER_MS);
+    expect(container.querySelector('.euiCallOut')).not.toBeInTheDocument();
+    expect(container.querySelector('.apmErrorPanel')).toBeInTheDocument();
+    expect(screen.getByTestId('apmErrorRetry')).toBeInTheDocument();
+    expect(screen.getByTestId('apmErrorDetails')).toBeInTheDocument();
   });
 
   it('renders a skeleton for every variant', () => {

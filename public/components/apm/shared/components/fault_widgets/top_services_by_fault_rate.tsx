@@ -23,6 +23,7 @@ import { PageScope, SCOPED_TOPK } from '../../utils/scope_filters';
 import { isDependencyType } from '../../utils/platform_utils';
 import { serviceNodeKey } from '../../hooks/use_services_red_metrics';
 import { LoadingPanel } from '../loading_states';
+import { ApmErrorState } from '../apm_error_state';
 
 // i18n translations
 const i18nTexts = {
@@ -173,7 +174,7 @@ export const TopServicesByFaultRate: React.FC<TopServicesByFaultRateProps> = ({
             variant="list"
             rows={5}
             timeoutTitle={i18n.translate(
-              'observability.apm.faultWidgets.timeoutTitleTop_Services_By_Fault_Rate',
+              'observability.apm.faultWidgets.topServices.timeoutTitle',
               {
                 defaultMessage: 'Couldn’t load the top services',
               }
@@ -197,18 +198,20 @@ export const TopServicesByFaultRate: React.FC<TopServicesByFaultRateProps> = ({
             <h4>{i18nTexts.title}</h4>
           </EuiText>
           <EuiSpacer size="s" />
-          <EuiText color="subdued" size="s">
-            {isConfigError || isAuthError ? (
+          {isConfigError || isAuthError ? (
+            <EuiText color="subdued" size="s">
               <p>{i18nTexts.prometheusRequired}</p>
-            ) : (
-              <p>
-                {i18n.translate('observability.apm.faultWidgets.services.error', {
-                  defaultMessage: 'Error loading server error rate data: {errorMessage}',
-                  values: { errorMessage: error.message },
-                })}
-              </p>
-            )}
-          </EuiText>
+            </EuiText>
+          ) : (
+            <ApmErrorState
+              appearance="panel"
+              title={i18n.translate('observability.apm.faultWidgets.topServices.errorTitle', {
+                defaultMessage: 'Couldn’t load the top services',
+              })}
+              error={error}
+              onRetry={refetch}
+            />
+          )}
         </EuiPanel>
       </EuiFlexItem>
     );
