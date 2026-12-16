@@ -660,7 +660,9 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
     const color = rate === 0 ? 'success' : rate > 5 ? 'danger' : rate > 1 ? 'warning' : 'success';
     return (
       <EuiToolTip content="< 1% = Healthy, 1-5% = Degraded, > 5% = Critical">
-        <EuiHealth color={color}>{percentage}%</EuiHealth>
+        <EuiHealth color={color} style={{ whiteSpace: 'nowrap' }}>
+          {percentage}%
+        </EuiHealth>
       </EuiToolTip>
     );
   };
@@ -677,7 +679,9 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
       avail === 0 ? 'danger' : avail >= 99 ? 'success' : avail >= 95 ? 'warning' : 'danger';
     return (
       <EuiToolTip content="≥ 99% = Healthy, 95-99% = Degraded, < 95% = Critical">
-        <EuiHealth color={color}>{percentage}%</EuiHealth>
+        <EuiHealth color={color} style={{ whiteSpace: 'nowrap' }}>
+          {percentage}%
+        </EuiHealth>
       </EuiToolTip>
     );
   };
@@ -824,8 +828,10 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
       {
         field: 'faultRate',
         name: (
-          <EuiFlexGroup gutterSize="xs" alignItems="center" responsive={false}>
-            <EuiFlexItem grow={false}>{METRIC_LABELS.faultRate5xx}</EuiFlexItem>
+          <EuiFlexGroup gutterSize="xs" alignItems="center" responsive={false} wrap>
+            <EuiFlexItem grow={false} style={{ whiteSpace: 'normal', minWidth: 0 }}>
+              {METRIC_LABELS.faultRate5xx}
+            </EuiFlexItem>
             <EuiFlexItem grow={false}>
               <EuiToolTip content={tableTooltips.faultRate}>
                 <EuiIcon type="questionInCircle" size="s" color="subdued" />
@@ -839,8 +845,10 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
       {
         field: 'errorRate',
         name: (
-          <EuiFlexGroup gutterSize="xs" alignItems="center" responsive={false}>
-            <EuiFlexItem grow={false}>{METRIC_LABELS.errorRate4xx}</EuiFlexItem>
+          <EuiFlexGroup gutterSize="xs" alignItems="center" responsive={false} wrap>
+            <EuiFlexItem grow={false} style={{ whiteSpace: 'normal', minWidth: 0 }}>
+              {METRIC_LABELS.errorRate4xx}
+            </EuiFlexItem>
             <EuiFlexItem grow={false}>
               <EuiToolTip content={tableTooltips.errorRate}>
                 <EuiIcon type="questionInCircle" size="s" color="subdued" />
@@ -854,8 +862,10 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
       {
         field: 'availability',
         name: (
-          <EuiFlexGroup gutterSize="xs" alignItems="center" responsive={false}>
-            <EuiFlexItem grow={false}>{METRIC_LABELS.availability}</EuiFlexItem>
+          <EuiFlexGroup gutterSize="xs" alignItems="center" responsive={false} wrap>
+            <EuiFlexItem grow={false} style={{ whiteSpace: 'normal', minWidth: 0 }}>
+              {METRIC_LABELS.availability}
+            </EuiFlexItem>
             <EuiFlexItem grow={false}>
               <EuiToolTip content={tableTooltips.availability}>
                 <EuiIcon type="questionInCircle" size="s" color="subdued" />

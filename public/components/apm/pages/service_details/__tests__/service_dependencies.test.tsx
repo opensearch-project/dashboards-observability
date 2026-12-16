@@ -351,3 +351,50 @@ describe('ServiceDependencies - requests filter does not blank the table on load
     expect(rowVisiblePerCommit.every(Boolean)).toBe(true);
   });
 });
+
+describe('ServiceDependencies - metric columns', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    const dependencies = buildDependencies();
+    (useDependencies as jest.Mock).mockReturnValue({
+      data: dependencies,
+      groupedData: dependencies,
+      isLoading: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    (useDependencyMetrics as jest.Mock).mockReturnValue({
+      metrics: buildMetricsMap(dependencies),
+      isLoading: false,
+      error: null,
+    });
+  });
+
+  it('shows the server error rate next to the client error rate and availability', () => {
+    render(<ServiceDependencies {...props} />);
+    const headers = Array.from(document.querySelectorAll('thead th')).map(
+      (th) => th.textContent?.trim() ?? ''
+    );
+    const server = headers.findIndex((h) => h.includes('Server error rate (5xx)'));
+    const client = headers.findIndex((h) => h.includes('Client error rate (4xx)'));
+    const availability = headers.findIndex((h) => h.includes('Availability'));
+    expect(server).toBeGreaterThan(-1);
+    expect(client).toBe(server + 1);
+    expect(availability).toBe(client + 1);
+  });
+
+  it('gives every column a width and keeps the widths within the table (none squeezed to zero)', () => {
+    render(<ServiceDependencies {...props} />);
+    const widths = Array.from(document.querySelectorAll('thead th'))
+      .map((th) => (th as HTMLElement).style.width)
+      .filter((w) => w.endsWith('%'))
+      .map((w) => parseFloat(w));
+    const total = widths.reduce((sum, w) => sum + w, 0);
+    expect(total).toBeLessThanOrEqual(100);
+    // All eight data columns (service, remote operation, service operations, latency, requests,
+    // server error rate, client error rate, availability) carry a width; a column without one gets
+    // squeezed to nothing when the others already add up to 100%.
+    expect(widths).toHaveLength(8);
+    widths.forEach((w) => expect(w).toBeGreaterThanOrEqual(8));
+  });
+});

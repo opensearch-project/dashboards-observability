@@ -743,7 +743,9 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
     const color = rate === 0 ? 'success' : rate > 5 ? 'danger' : rate > 1 ? 'warning' : 'success';
     return (
       <EuiToolTip content="< 1% = Healthy, 1-5% = Degraded, > 5% = Critical">
-        <EuiHealth color={color}>{percentage}%</EuiHealth>
+        <EuiHealth color={color} style={{ whiteSpace: 'nowrap' }}>
+          {percentage}%
+        </EuiHealth>
       </EuiToolTip>
     );
   };
@@ -756,7 +758,9 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
       avail === 0 ? 'danger' : avail >= 99 ? 'success' : avail >= 95 ? 'warning' : 'danger';
     return (
       <EuiToolTip content="≥ 99% = Healthy, 95-99% = Degraded, < 95% = Critical">
-        <EuiHealth color={color}>{percentage}%</EuiHealth>
+        <EuiHealth color={color} style={{ whiteSpace: 'nowrap' }}>
+          {percentage}%
+        </EuiHealth>
       </EuiToolTip>
     );
   };
@@ -784,7 +788,7 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
           defaultMessage: 'Dependency service',
         }),
         sortable: true,
-        width: '18%',
+        width: '15%',
         truncateText: true,
         // Opens the dependency's own page, keeping the time range, so an investigation can
         // follow the slow or failing call downstream. A placeholder (an unresolved remote
@@ -809,7 +813,7 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
           defaultMessage: 'Remote operation',
         }),
         sortable: true,
-        width: '15%',
+        width: '14%',
         truncateText: true,
         render: (operation: string) => operation || '-',
       },
@@ -819,7 +823,7 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
           defaultMessage: 'Service operation(s)',
         }),
         sortable: false,
-        width: '15%',
+        width: '12%',
         truncateText: true,
         render: (operations: string[]) => {
           if (!operations || operations.length === 0) return '-';
@@ -855,7 +859,7 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
           </EuiFlexGroup>
         ),
         sortable: true,
-        width: '13%',
+        width: '11%',
         render: formatLatency,
       },
       {
@@ -875,14 +879,16 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
           </EuiFlexGroup>
         ),
         sortable: true,
-        width: '13%',
+        width: '9%',
         render: (count: number | undefined) => formatCount(count ?? 0),
       },
       {
         field: 'faultRate',
         name: (
-          <EuiFlexGroup gutterSize="xs" alignItems="center" responsive={false}>
-            <EuiFlexItem grow={false}>{METRIC_LABELS.faultRate5xx}</EuiFlexItem>
+          <EuiFlexGroup gutterSize="xs" alignItems="center" responsive={false} wrap>
+            <EuiFlexItem grow={false} style={{ whiteSpace: 'normal', minWidth: 0 }}>
+              {METRIC_LABELS.faultRate5xx}
+            </EuiFlexItem>
             <EuiFlexItem grow={false}>
               <EuiToolTip content={tableTooltips.faultRate}>
                 <EuiIcon type="questionInCircle" size="s" color="subdued" />
@@ -890,14 +896,17 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
             </EuiFlexItem>
           </EuiFlexGroup>
         ),
+        width: '12%',
         sortable: true,
         render: formatRate,
       },
       {
         field: 'errorRate',
         name: (
-          <EuiFlexGroup gutterSize="xs" alignItems="center" responsive={false}>
-            <EuiFlexItem grow={false}>{METRIC_LABELS.errorRate4xx}</EuiFlexItem>
+          <EuiFlexGroup gutterSize="xs" alignItems="center" responsive={false} wrap>
+            <EuiFlexItem grow={false} style={{ whiteSpace: 'normal', minWidth: 0 }}>
+              {METRIC_LABELS.errorRate4xx}
+            </EuiFlexItem>
             <EuiFlexItem grow={false}>
               <EuiToolTip content={tableTooltips.errorRate}>
                 <EuiIcon type="questionInCircle" size="s" color="subdued" />
@@ -906,14 +915,16 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
           </EuiFlexGroup>
         ),
         sortable: true,
-        width: '13%',
+        width: '12%',
         render: formatRate,
       },
       {
         field: 'availability',
         name: (
-          <EuiFlexGroup gutterSize="xs" alignItems="center" responsive={false}>
-            <EuiFlexItem grow={false}>{METRIC_LABELS.availability}</EuiFlexItem>
+          <EuiFlexGroup gutterSize="xs" alignItems="center" responsive={false} wrap>
+            <EuiFlexItem grow={false} style={{ whiteSpace: 'normal', minWidth: 0 }}>
+              {METRIC_LABELS.availability}
+            </EuiFlexItem>
             <EuiFlexItem grow={false}>
               <EuiToolTip content={tableTooltips.availability}>
                 <EuiIcon type="questionInCircle" size="s" color="subdued" />
@@ -922,7 +933,7 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
           </EuiFlexGroup>
         ),
         sortable: true,
-        width: '13%',
+        width: '11%',
         render: formatAvailability,
       },
     ],
