@@ -7,7 +7,6 @@ import React, { useMemo } from 'react';
 import {
   EuiText,
   EuiSpacer,
-  EuiLoadingSpinner,
   EuiFlexGroup,
   EuiFlexItem,
   EuiPanel,
@@ -23,24 +22,26 @@ import { ServiceCell } from './service_cell';
 import { PageScope, SCOPED_TOPK } from '../../utils/scope_filters';
 import { isDependencyType } from '../../utils/platform_utils';
 import { serviceNodeKey } from '../../hooks/use_services_red_metrics';
+import { LoadingPanel } from '../loading_states';
+import { ApmErrorState } from '../apm_error_state';
 
 // i18n translations
 const i18nTexts = {
   title: i18n.translate('observability.apm.faultWidgets.services.title', {
-    defaultMessage: 'Top services by fault rate',
+    defaultMessage: 'Top services by server error rate',
   }),
   columnService: i18n.translate('observability.apm.faultWidgets.services.columnService', {
     defaultMessage: 'Service',
   }),
   columnFaultRate: i18n.translate('observability.apm.faultWidgets.services.columnFaultRate', {
-    defaultMessage: 'Fault rate',
+    defaultMessage: 'Server error rate',
   }),
   prometheusRequired: i18n.translate('observability.apm.faultWidgets.services.prometheusRequired', {
     defaultMessage:
-      'Prometheus connection required. Configure a Prometheus data source to view fault rate metrics.',
+      'Prometheus connection required. Configure a Prometheus data source to view server error rate metrics.',
   }),
   noData: i18n.translate('observability.apm.faultWidgets.services.noData', {
-    defaultMessage: 'No fault rate data available',
+    defaultMessage: 'No server error rate data available',
   }),
 };
 
@@ -63,8 +64,8 @@ interface ServiceFaultRateItem {
 }
 
 /**
- * Widget displaying top services ranked by fault rate
- * Shows service name, environment, and fault rate percentage with progress bar
+ * Widget displaying top services ranked by server error rate
+ * Shows service name, environment, and server error rate percentage with progress bar
  */
 export const TopServicesByFaultRate: React.FC<TopServicesByFaultRateProps> = ({
   timeRange,
@@ -98,6 +99,7 @@ export const TopServicesByFaultRate: React.FC<TopServicesByFaultRateProps> = ({
     data: services,
     isLoading,
     error,
+    refetch,
   } = useTopServicesByFaultRate({
     startTime,
     endTime,
@@ -168,11 +170,17 @@ export const TopServicesByFaultRate: React.FC<TopServicesByFaultRateProps> = ({
             <h4>{i18nTexts.title}</h4>
           </EuiText>
           <EuiSpacer size="s" />
-          <EuiFlexGroup justifyContent="center" alignItems="center" style={{ minHeight: 150 }}>
-            <EuiFlexItem grow={false}>
-              <EuiLoadingSpinner size="l" />
-            </EuiFlexItem>
-          </EuiFlexGroup>
+          <LoadingPanel
+            variant="list"
+            rows={5}
+            timeoutTitle={i18n.translate(
+              'observability.apm.faultWidgets.topServices.timeoutTitle',
+              {
+                defaultMessage: 'Couldn’t load the top services',
+              }
+            )}
+            onRetry={refetch}
+          />
         </EuiPanel>
       </EuiFlexItem>
     );
@@ -190,18 +198,20 @@ export const TopServicesByFaultRate: React.FC<TopServicesByFaultRateProps> = ({
             <h4>{i18nTexts.title}</h4>
           </EuiText>
           <EuiSpacer size="s" />
-          <EuiText color="subdued" size="s">
-            {isConfigError || isAuthError ? (
+          {isConfigError || isAuthError ? (
+            <EuiText color="subdued" size="s">
               <p>{i18nTexts.prometheusRequired}</p>
-            ) : (
-              <p>
-                {i18n.translate('observability.apm.faultWidgets.services.error', {
-                  defaultMessage: 'Error loading fault rate data: {errorMessage}',
-                  values: { errorMessage: error.message },
-                })}
-              </p>
-            )}
-          </EuiText>
+            </EuiText>
+          ) : (
+            <ApmErrorState
+              appearance="panel"
+              title={i18n.translate('observability.apm.faultWidgets.topServices.errorTitle', {
+                defaultMessage: 'Couldn’t load the top services',
+              })}
+              error={error}
+              onRetry={refetch}
+            />
+          )}
         </EuiPanel>
       </EuiFlexItem>
     );

@@ -608,8 +608,11 @@ describe('ApplicationMapPage large-map mode', () => {
     render(<ApplicationMapPage {...props} />);
 
     expect(useServiceMap.mock.calls.every((c: any[]) => c[0].enabled === false)).toBe(true);
-    expect(screen.getByText('timed out')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('mapErrorRetry'));
+    // A plain-words headline and cause; the raw message is behind "Show details".
+    expect(screen.getByText('Couldn’t load the topology map')).toBeInTheDocument();
+    expect(screen.getByTestId('apmErrorCause')).toHaveTextContent('took too long');
+    expect(screen.getByTestId('apmErrorRaw')).toHaveTextContent('timed out');
+    fireEvent.click(screen.getByTestId('apmErrorRetry'));
     expect(retry).toHaveBeenCalled();
   });
 

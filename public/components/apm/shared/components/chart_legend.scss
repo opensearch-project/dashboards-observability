@@ -1,0 +1,73 @@
+/*
+ * Copyright OpenSearch Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.apmChartLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-top: 4px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  font-size: 11px;
+  line-height: 16px;
+
+  &__item {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: $euiColorDarkShade;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+      color: $euiTextColor;
+    }
+
+    // Mouse clicks must not leave EUI's full-width focus bar; keyboard focus keeps a ring.
+    &:focus {
+      outline: none;
+      background: none;
+      box-shadow: none;
+      text-decoration: none;
+    }
+
+    &:focus-visible {
+      outline: 2px solid $euiColorPrimary;
+      outline-offset: -2px;
+    }
+
+    &--static {
+      cursor: default;
+    }
+
+    &--hidden {
+      opacity: .45;
+
+      .apmChartLegend__name {
+        text-decoration: line-through;
+      }
+    }
+  }
+
+  &__swatch {
+    flex: none;
+    width: 14px;
+    height: 3px;
+    margin-top: 6px;
+    border-radius: 2px;
+  }
+
+  &__name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}

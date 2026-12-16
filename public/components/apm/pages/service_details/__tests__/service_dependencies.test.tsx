@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 // Counts expanded-row chart mounts to detect a table remount on a percentile switch
 // (the pre-#2626 bug). See service_operations.test.tsx for the full rationale.
@@ -349,5 +349,88 @@ describe('ServiceDependencies - requests filter does not blank the table on load
 
     expect(rowVisiblePerCommit.length).toBeGreaterThan(0);
     expect(rowVisiblePerCommit.every(Boolean)).toBe(true);
+  });
+});
+
+describe('ServiceDependencies - metric columns', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    const dependencies = buildDependencies();
+    (useDependencies as jest.Mock).mockReturnValue({
+      data: dependencies,
+      groupedData: dependencies,
+      isLoading: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    (useDependencyMetrics as jest.Mock).mockReturnValue({
+      metrics: buildMetricsMap(dependencies),
+      isLoading: false,
+      error: null,
+    });
+  });
+
+  it('shows the server error rate next to the client error rate and availability', () => {
+    render(<ServiceDependencies {...props} />);
+    const headers = Array.from(document.querySelectorAll('thead th')).map(
+      (th) => th.textContent?.trim() ?? ''
+    );
+    const server = headers.findIndex((h) => h.includes('Server error rate (5xx)'));
+    const client = headers.findIndex((h) => h.includes('Client error rate (4xx)'));
+    const availability = headers.findIndex((h) => h.includes('Availability'));
+    expect(server).toBeGreaterThan(-1);
+    expect(client).toBe(server + 1);
+    expect(availability).toBe(client + 1);
+  });
+
+  it('gives every column a width and keeps the widths within the table (none squeezed to zero)', () => {
+    render(<ServiceDependencies {...props} />);
+    const widths = Array.from(document.querySelectorAll('thead th'))
+      .map((th) => (th as HTMLElement).style.width)
+      .filter((w) => w.endsWith('%'))
+      .map((w) => parseFloat(w));
+    const total = widths.reduce((sum, w) => sum + w, 0);
+    expect(total).toBeLessThanOrEqual(100);
+    // All eight data columns (service, remote operation, service operations, latency, requests,
+    // server error rate, client error rate, availability) carry a width; a column without one gets
+    // squeezed to nothing when the others already add up to 100%.
+    expect(widths).toHaveLength(8);
+    widths.forEach((w) => expect(w).toBeGreaterThanOrEqual(8));
+  });
+});
+
+describe('slow loading Retry reruns the list and the metrics', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers();
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it('calls both refetches, not just the list one', () => {
+    const refetchList = jest.fn();
+    const refetchMetrics = jest.fn();
+    const items = buildDependencies();
+    (useDependencies as jest.Mock).mockReturnValue({
+      data: items,
+      groupedData: items,
+      isLoading: false,
+      error: null,
+      refetch: refetchList,
+    });
+    (useDependencyMetrics as jest.Mock).mockReturnValue({
+      metrics: buildMetricsMap(items),
+      isLoading: true,
+      error: null,
+      refetch: refetchMetrics,
+    });
+
+    render(<ServiceDependencies {...props} />);
+    act(() => {
+      jest.advanceTimersByTime(10_000);
+    });
+    fireEvent.click(screen.getByTestId('apmLoadingRetry'));
+
+    expect(refetchList).toHaveBeenCalledTimes(1);
+    expect(refetchMetrics).toHaveBeenCalledTimes(1);
   });
 });

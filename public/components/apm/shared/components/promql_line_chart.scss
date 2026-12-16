@@ -46,8 +46,23 @@
     z-index: 1;
   }
 
+  &__plot {
+    position: relative;
+  }
+
+  &__loading {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    background: $euiColorEmptyShade;
+  }
+
   &__chart {
     width: 100%;
+    // ECharts sizes its inner canvas in px. Without this that width becomes the chart's
+    // min-content, so a flex/grid parent (EuiPanel/EuiFlexItem, min-width: auto) can't
+    // shrink when the container narrows (e.g. the left nav is pinned open).
+    contain: inline-size;
   }
 
   &__chart-placeholder {

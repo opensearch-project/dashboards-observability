@@ -9,7 +9,7 @@ import {
   getQueryServiceMapErrors,
   getQueryServicesThroughput,
   getQueryServicesThroughputTotal,
-  getQueryServicesFailureRatio,
+  getQueryServicesFaultRate,
   getQueryDependencyRequests,
   getQueryDependencyLatency,
   getQueryDependencyFaultRateCard,
@@ -19,10 +19,12 @@ import {
   getQueryDependencyLatencyP99Card,
   dependencyNamesFilter,
   getQueryServiceMapDependencyThroughput,
-  getQueryServiceMapDependencyFailureRatioTotal,
+  getQueryServiceMapDependencyFaultRateTotal,
+  getQueryServicesFaultRateTotal,
+  getQueryTopServicesByFaultRateAvg,
   getQueryServiceMapDependencyLatencyInstant,
   getQueryServiceMapDependencyThroughputRange,
-  getQueryServiceMapDependencyFailureRatioRange,
+  getQueryServiceMapDependencyFaultRateRange,
   getQueryServiceMapDependencyLatencyRange,
   getQueryEdgeRequests,
   getQueryEdgeLatencyP99,
@@ -63,7 +65,7 @@ describe('promql_queries selectors', () => {
     const servicesBuilders: Array<[string, string]> = [
       ['getQueryServicesThroughput', getQueryServicesThroughput('')],
       ['getQueryServicesThroughputTotal', getQueryServicesThroughputTotal('', '15m')],
-      ['getQueryServicesFailureRatio', getQueryServicesFailureRatio('')],
+      ['getQueryServicesFaultRate', getQueryServicesFaultRate('')],
     ];
 
     servicesBuilders.forEach(([name, q]) => {
@@ -89,10 +91,10 @@ describe('dependency queries and the spanKind label', () => {
       getQueryDependencyLatency('generic:default', 'kafka:orders'),
       getQueryDependencyFaultRateCard('generic:default', 'kafka:orders'),
       getQueryServiceMapDependencyThroughput('15m'),
-      getQueryServiceMapDependencyFailureRatioTotal('15m'),
+      getQueryServiceMapDependencyFaultRateTotal('15m'),
       getQueryServiceMapDependencyLatencyInstant(0.99, '15m'),
       getQueryServiceMapDependencyThroughputRange(),
-      getQueryServiceMapDependencyFailureRatioRange(),
+      getQueryServiceMapDependencyFaultRateRange(),
       getQueryServiceMapDependencyLatencyRange(0.99),
     ].forEach((q) => {
       expect(q).toContain('spanKind!="CONSUMER"');
@@ -104,7 +106,7 @@ describe('dependency queries and the spanKind label', () => {
     const filter = 'remoteService=~"redis"';
     [
       getQueryServiceMapDependencyThroughput('15m', filter),
-      getQueryServiceMapDependencyFailureRatioTotal('15m', filter),
+      getQueryServiceMapDependencyFaultRateTotal('15m', filter),
       getQueryServiceMapDependencyLatencyInstant(0.99, '15m', filter),
     ].forEach((q) => {
       expect(q).not.toContain('remoteService!=""');
@@ -115,13 +117,13 @@ describe('dependency queries and the spanKind label', () => {
   });
 
   it('every selector is publish-side, or consumer-side only in the fallback', () => {
-    const q = getQueryServiceMapDependencyFailureRatioTotal('15m');
+    const q = getQueryServiceMapDependencyFaultRateTotal('15m');
     const [publish, consumer] = q.split(') or (');
     const publishSelectors = publish.match(/\{remoteService!=""[^}]*\}/g) || [];
     const consumerSelectors = consumer.match(/\{remoteService!=""[^}]*\}/g) || [];
-    expect(publishSelectors.length).toBe(3);
+    expect(publishSelectors.length).toBe(2); // fault + request
     publishSelectors.forEach((sel) => expect(sel).toContain('spanKind!="CONSUMER"'));
-    expect(consumerSelectors.length).toBe(3);
+    expect(consumerSelectors.length).toBe(2);
     consumerSelectors.forEach((sel) => expect(sel).toContain('spanKind="CONSUMER"'));
   });
 
@@ -193,5 +195,22 @@ describe('dependency queries and the spanKind label', () => {
     expect(producer).toContain('service="checkout"');
     expect(producer).toContain('spanKind!="CONSUMER"');
     expect(producer).not.toContain('spanKind!="PRODUCER"');
+  });
+});
+
+describe('one definition of fault rate', () => {
+  it('the catalog fault rate is 5xx only: faults over requests, no 4xx errors', () => {
+    const q = getQueryServicesFaultRateTotal('', '15m');
+    expect(q).toContain('sum_over_time(fault{');
+    expect(q).toContain('sum_over_time(request{');
+    expect(q).not.toMatch(/\berror\{/);
+  });
+
+  it('matches the top-list ratio of sums over the same window', () => {
+    // Same numerator, denominator and clamp as the top list (which adds only topk + selector).
+    const strip = (q: string) => q.replace(/\s+/g, '').replace(/\{[^}]*\}/g, '{}');
+    const catalog = strip(getQueryServicesFaultRateTotal('', '15m'));
+    const top = strip(getQueryTopServicesByFaultRateAvg('15m', 5, ''));
+    expect(top).toContain(catalog.replace('*100', ''));
   });
 });

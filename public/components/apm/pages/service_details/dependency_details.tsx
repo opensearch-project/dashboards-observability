@@ -50,6 +50,7 @@ import {
 } from '../../query_services/query_requests/ppl_queries';
 import { getMappedFieldNames } from '../../query_services/field_mapping_service';
 import { toPplDataset } from '../../shared/utils/dataset_utils';
+import { METRIC_COLORS } from '../../common/metric_definitions';
 
 export interface DependencyDetailsProps {
   dependencyName: string;
@@ -445,7 +446,7 @@ export const DependencyDetails: React.FC<DependencyDetailsProps> = ({
         <EuiFlexItem>
           <PromQLMetricCard
             title={i18n.translate('observability.apm.dependencyDetails.faultRate', {
-              defaultMessage: 'Fault rate (5xx)',
+              defaultMessage: 'Server error rate (5xx)',
             })}
             promqlQuery={getQueryDependencyFaultRateCard(environment, dependencyName)}
             timeRange={timeRange}
@@ -458,7 +459,7 @@ export const DependencyDetails: React.FC<DependencyDetailsProps> = ({
         <EuiFlexItem>
           <PromQLMetricCard
             title={i18n.translate('observability.apm.dependencyDetails.errorRate', {
-              defaultMessage: 'Error rate (4xx)',
+              defaultMessage: 'Client error rate (4xx)',
             })}
             promqlQuery={getQueryDependencyErrorRateCard(environment, dependencyName)}
             timeRange={timeRange}
@@ -531,7 +532,7 @@ export const DependencyDetails: React.FC<DependencyDetailsProps> = ({
               <EuiText size="xs">
                 <strong>
                   {i18n.translate('observability.apm.dependencyDetails.faults5xx', {
-                    defaultMessage: 'Faults (5xx)',
+                    defaultMessage: 'Server errors (5xx)',
                   })}
                 </strong>
               </EuiText>
@@ -545,7 +546,7 @@ export const DependencyDetails: React.FC<DependencyDetailsProps> = ({
                 formatValue={formatCount}
                 refreshTrigger={refreshTrigger}
                 onTimeRangeChange={onTimeRangeChange}
-                color={APM_CONSTANTS.COLORS.FAULT}
+                color={METRIC_COLORS.fault}
               />
             </EuiPanel>
           </EuiFlexItem>
@@ -554,7 +555,7 @@ export const DependencyDetails: React.FC<DependencyDetailsProps> = ({
               <EuiText size="xs">
                 <strong>
                   {i18n.translate('observability.apm.dependencyDetails.errors4xx', {
-                    defaultMessage: 'Errors (4xx)',
+                    defaultMessage: 'Client errors (4xx)',
                   })}
                 </strong>
               </EuiText>
@@ -568,7 +569,7 @@ export const DependencyDetails: React.FC<DependencyDetailsProps> = ({
                 formatValue={formatCount}
                 refreshTrigger={refreshTrigger}
                 onTimeRangeChange={onTimeRangeChange}
-                color={APM_CONSTANTS.COLORS.WARNING}
+                color={METRIC_COLORS.error}
               />
             </EuiPanel>
           </EuiFlexItem>

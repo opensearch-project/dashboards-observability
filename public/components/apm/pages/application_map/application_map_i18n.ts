@@ -67,10 +67,10 @@ export const applicationMapI18nTexts = {
       defaultMessage: 'No grouping',
     }),
     faultRate: i18n.translate('observability.apm.applicationMap.filters.faultRate', {
-      defaultMessage: 'Fault Rate (5xx)',
+      defaultMessage: 'Server error rate (5xx)',
     }),
     errorRate: i18n.translate('observability.apm.applicationMap.filters.errorRate', {
-      defaultMessage: 'Error Rate (4xx)',
+      defaultMessage: 'Client error rate (4xx)',
     }),
     environment: i18n.translate('observability.apm.applicationMap.filters.environment', {
       defaultMessage: 'Environment',
@@ -118,10 +118,10 @@ export const applicationMapI18nTexts = {
       defaultMessage: 'Metrics',
     }),
     errorRate: i18n.translate('observability.apm.applicationMap.detailsPanel.errorRate', {
-      defaultMessage: 'Error Rate',
+      defaultMessage: 'Client error rate',
     }),
     faultRate: i18n.translate('observability.apm.applicationMap.detailsPanel.faultRate', {
-      defaultMessage: 'Fault Rate',
+      defaultMessage: 'Server error rate',
     }),
     requests: i18n.translate('observability.apm.applicationMap.detailsPanel.requests', {
       defaultMessage: 'Requests',
@@ -130,19 +130,19 @@ export const applicationMapI18nTexts = {
       defaultMessage: 'Latency',
     }),
     faults5xx: i18n.translate('observability.apm.applicationMap.detailsPanel.faults5xx', {
-      defaultMessage: 'Faults (5xx)',
+      defaultMessage: 'Server errors (5xx)',
     }),
     errors4xx: i18n.translate('observability.apm.applicationMap.detailsPanel.errors4xx', {
-      defaultMessage: 'Errors (4xx)',
+      defaultMessage: 'Client errors (4xx)',
     }),
     totalRequests: i18n.translate('observability.apm.applicationMap.detailsPanel.totalRequests', {
       defaultMessage: 'Total Requests',
     }),
     totalErrors: i18n.translate('observability.apm.applicationMap.detailsPanel.totalErrors', {
-      defaultMessage: 'Total Errors (4xx)',
+      defaultMessage: 'Total client errors (4xx)',
     }),
     totalFaults: i18n.translate('observability.apm.applicationMap.detailsPanel.totalFaults', {
-      defaultMessage: 'Total Faults (5xx)',
+      defaultMessage: 'Total server errors (5xx)',
     }),
     // Latency percentile labels
     p99: i18n.translate('observability.apm.applicationMap.detailsPanel.p99', {
@@ -202,10 +202,10 @@ export const applicationMapI18nTexts = {
       defaultMessage: 'P99 Latency',
     }),
     faults: i18n.translate('observability.apm.applicationMap.edgeMetrics.faults', {
-      defaultMessage: 'Faults (5xx)',
+      defaultMessage: 'Server errors (5xx)',
     }),
     errors: i18n.translate('observability.apm.applicationMap.edgeMetrics.errors', {
-      defaultMessage: 'Errors (4xx)',
+      defaultMessage: 'Client errors (4xx)',
     }),
     closeAriaLabel: i18n.translate('observability.apm.applicationMap.edgeMetrics.closeAriaLabel', {
       defaultMessage: 'Close edge metrics popup',
@@ -240,8 +240,7 @@ export const applicationMapI18nTexts = {
   },
   error: {
     title: i18n.translate('observability.apm.applicationMap.error.title', {
-      defaultMessage:
-        'Error loading services, verify your configuration setup and index schema under APM settings',
+      defaultMessage: 'Couldn’t load the topology map',
     }),
     retryButton: i18n.translate('observability.apm.applicationMap.error.retryButton', {
       defaultMessage: 'Retry',

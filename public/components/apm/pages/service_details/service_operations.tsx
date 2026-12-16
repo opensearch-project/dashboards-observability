@@ -55,6 +55,13 @@ import { formatCount, formatLatency } from '../../common/format_utils';
 import { navigateToServiceDetails } from '../../shared/utils/navigation_utils';
 import { ServiceCorrelationsFlyout } from '../../shared/components/service_correlations_flyout';
 import { useDebouncedValue } from '../../shared/hooks/use_debounced_value';
+import {
+  FAULT_ERROR_SERIES_COLORS,
+  METRIC_LABELS,
+  METRIC_TOOLTIPS,
+} from '../../common/metric_definitions';
+import { ApmErrorState } from '../../shared/components/apm_error_state';
+import { ExpandedRowEmpty, SlowLoadingBanner } from '../../shared/components/loading_states';
 
 // Tooltip content for column headers
 const tableTooltips = {
@@ -64,12 +71,9 @@ const tableTooltips = {
   requests: i18n.translate('observability.apm.operations.tooltip.requests', {
     defaultMessage: 'Total number of requests in the selected time range',
   }),
-  errorRate: i18n.translate('observability.apm.operations.tooltip.errorRate', {
-    defaultMessage: 'Percentage of requests with client errors (4xx)',
-  }),
-  availability: i18n.translate('observability.apm.operations.tooltip.availability', {
-    defaultMessage: 'Percentage of successful requests (excludes 5xx server faults)',
-  }),
+  faultRate: METRIC_TOOLTIPS.faultRate,
+  errorRate: METRIC_TOOLTIPS.errorRate,
+  availability: METRIC_TOOLTIPS.availability,
   dependencies: i18n.translate('observability.apm.operations.tooltip.dependencies', {
     defaultMessage: 'Number of downstream dependencies called by this operation',
   }),
@@ -99,8 +103,10 @@ interface OperationRow {
   p50Duration: number;
   p90Duration: number;
   p99Duration: number;
-  errorRate: number;
-  availability: number;
+  /** Fault rate (5xx), Error rate (4xx), Availability: undefined when their query failed. */
+  faultRate?: number;
+  errorRate?: number;
+  availability?: number;
   dependencyCount: number;
 }
 
@@ -271,6 +277,7 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
     isLoading: opsLoading,
     error: opsError,
     warnings: opsWarnings,
+    refetch: refetchOperations,
   } = useOperations({
     serviceName,
     environment: normalizedEnvironment,
@@ -280,7 +287,12 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
   });
 
   // Fetch Prometheus metrics for operations
-  const { metrics: operationMetrics, isLoading: metricsLoading } = useOperationMetrics({
+  const {
+    metrics: operationMetrics,
+    isLoading: metricsLoading,
+    error: metricsError,
+    refetch: refetchMetrics,
+  } = useOperationMetrics({
     operations: operationsData || [],
     serviceName,
     environment: normalizedEnvironment,
@@ -289,6 +301,13 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
     prometheusConnectionId,
     refreshTrigger,
   });
+
+  // Retry both the operation list and the metrics queries; refetching the list alone leaves
+  // slow metrics untouched.
+  const retryAll = useCallback(() => {
+    refetchOperations();
+    refetchMetrics();
+  }, [refetchOperations, refetchMetrics]);
 
   // Merge operations with metrics
   const operations: OperationRow[] = useMemo(() => {
@@ -301,8 +320,9 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
         p50Duration: metrics?.p50Duration ?? 0,
         p90Duration: metrics?.p90Duration ?? 0,
         p99Duration: metrics?.p99Duration ?? 0,
-        errorRate: metrics?.errorRate ?? 0,
-        availability: metrics?.availability ?? 0,
+        faultRate: metrics?.faultRate,
+        errorRate: metrics?.errorRate,
+        availability: metrics?.availability,
         dependencyCount: op.dependencyCount ?? 0,
       };
     });
@@ -332,16 +352,19 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
 
       // Availability threshold filter (OR logic - pass if matches ANY selected threshold)
       if (selectedAvailabilityThresholds.length > 0) {
-        const matchesAny = selectedAvailabilityThresholds.some((threshold) =>
-          matchesAvailabilityThreshold(op.availability, threshold)
+        const matchesAny = selectedAvailabilityThresholds.some(
+          (threshold) =>
+            op.availability !== undefined &&
+            matchesAvailabilityThreshold(op.availability, threshold)
         );
         if (!matchesAny) return false;
       }
 
       // Error rate threshold filter (OR logic)
       if (selectedErrorRateThresholds.length > 0) {
-        const matchesAny = selectedErrorRateThresholds.some((threshold) =>
-          matchesErrorRateThreshold(op.errorRate, threshold)
+        const matchesAny = selectedErrorRateThresholds.some(
+          (threshold) =>
+            op.errorRate !== undefined && matchesErrorRateThreshold(op.errorRate, threshold)
         );
         if (!matchesAny) return false;
       }
@@ -531,7 +554,7 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
       badges.push({
         key: 'errorRate',
         category: i18n.translate('observability.apm.operations.filterCategory.errorRate', {
-          defaultMessage: 'Error rate',
+          defaultMessage: 'Client error rate',
         }),
         values: selectedErrorRateThresholds.map(
           (threshold) => THRESHOLD_LABELS.errorRate[threshold]
@@ -640,20 +663,25 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
   }, []);
 
   // Note: rate values from PromQL are already in percentage (0-100) format
-  const formatRate = (rate: number, operation: OperationRow): React.ReactNode => {
+  const formatRate = (rate: number | undefined, operation: OperationRow): React.ReactNode => {
     // Show '-' if no data (no requests)
     if (rate === undefined || isNaN(rate) || operation.requestCount === 0) return '-';
     const percentage = rate.toFixed(2);
     const color = rate === 0 ? 'success' : rate > 5 ? 'danger' : rate > 1 ? 'warning' : 'success';
     return (
       <EuiToolTip content="< 1% = Healthy, 1-5% = Degraded, > 5% = Critical">
-        <EuiHealth color={color}>{percentage}%</EuiHealth>
+        <EuiHealth color={color} style={{ whiteSpace: 'nowrap' }}>
+          {percentage}%
+        </EuiHealth>
       </EuiToolTip>
     );
   };
 
   // Note: availability values from PromQL are already in percentage (0-100) format
-  const formatAvailability = (avail: number, operation: OperationRow): React.ReactNode => {
+  const formatAvailability = (
+    avail: number | undefined,
+    operation: OperationRow
+  ): React.ReactNode => {
     // Show '-' if no data (no requests)
     if (avail === undefined || isNaN(avail) || operation.requestCount === 0) return '-';
     const percentage = avail.toFixed(1);
@@ -661,7 +689,9 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
       avail === 0 ? 'danger' : avail >= 99 ? 'success' : avail >= 95 ? 'warning' : 'danger';
     return (
       <EuiToolTip content="≥ 99% = Healthy, 95-99% = Degraded, < 95% = Critical">
-        <EuiHealth color={color}>{percentage}%</EuiHealth>
+        <EuiHealth color={color} style={{ whiteSpace: 'nowrap' }}>
+          {percentage}%
+        </EuiHealth>
       </EuiToolTip>
     );
   };
@@ -806,13 +836,28 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
         render: (count: number) => formatCount(count),
       },
       {
+        field: 'faultRate',
+        name: (
+          <EuiFlexGroup gutterSize="xs" alignItems="center" responsive={false} wrap>
+            <EuiFlexItem grow={false} style={{ whiteSpace: 'normal', minWidth: 0 }}>
+              {METRIC_LABELS.faultRate5xx}
+            </EuiFlexItem>
+            <EuiFlexItem grow={false}>
+              <EuiToolTip content={tableTooltips.faultRate}>
+                <EuiIcon type="questionInCircle" size="s" color="subdued" />
+              </EuiToolTip>
+            </EuiFlexItem>
+          </EuiFlexGroup>
+        ),
+        sortable: true,
+        render: (rate: number | undefined, operation: OperationRow) => formatRate(rate, operation),
+      },
+      {
         field: 'errorRate',
         name: (
-          <EuiFlexGroup gutterSize="xs" alignItems="center" responsive={false}>
-            <EuiFlexItem grow={false}>
-              {i18n.translate('observability.apm.operations.errorRate', {
-                defaultMessage: 'Error rate',
-              })}
+          <EuiFlexGroup gutterSize="xs" alignItems="center" responsive={false} wrap>
+            <EuiFlexItem grow={false} style={{ whiteSpace: 'normal', minWidth: 0 }}>
+              {METRIC_LABELS.errorRate4xx}
             </EuiFlexItem>
             <EuiFlexItem grow={false}>
               <EuiToolTip content={tableTooltips.errorRate}>
@@ -827,11 +872,9 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
       {
         field: 'availability',
         name: (
-          <EuiFlexGroup gutterSize="xs" alignItems="center" responsive={false}>
-            <EuiFlexItem grow={false}>
-              {i18n.translate('observability.apm.operations.availability', {
-                defaultMessage: 'Availability',
-              })}
+          <EuiFlexGroup gutterSize="xs" alignItems="center" responsive={false} wrap>
+            <EuiFlexItem grow={false} style={{ whiteSpace: 'normal', minWidth: 0 }}>
+              {METRIC_LABELS.availability}
             </EuiFlexItem>
             <EuiFlexItem grow={false}>
               <EuiToolTip content={tableTooltips.availability}>
@@ -841,17 +884,37 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
           </EuiFlexGroup>
         ),
         sortable: true,
-        render: (avail: number, operation: OperationRow) => formatAvailability(avail, operation),
+        render: (avail: number | undefined, operation: OperationRow) =>
+          formatAvailability(avail, operation),
       },
     ],
     [toggleRowExpand, latencyPercentile, serviceName, environment, openCorrelationsFlyout]
   );
 
   // Create expanded row content
+  const requestCounts = useMemo(
+    () => new Map(operations.map((op) => [op.operationName, op.requestCount])),
+    [operations]
+  );
+
   const itemIdToExpandedRowMap = useMemo(() => {
     const map: Record<string, React.ReactNode> = {};
 
     expandedRows.forEach((operationName) => {
+      // Metrics loaded and the operation has no requests in the window: say so once, instead of
+      // "No data available" in every chart.
+      if (!metricsLoading && !metricsError && requestCounts.get(operationName) === 0) {
+        map[operationName] = (
+          <EuiPanel color="subdued" paddingSize="m">
+            <ExpandedRowEmpty
+              subject={i18n.translate('observability.apm.operations.emptyRowSubject', {
+                defaultMessage: 'operation',
+              })}
+            />
+          </EuiPanel>
+        );
+        return;
+      }
       map[operationName] = (
         <EuiPanel color="subdued" paddingSize="m">
           <EuiSpacer size="s" />
@@ -874,7 +937,10 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
             </EuiFlexItem>
             <EuiFlexItem>
               <PromQLLineChart
-                title="Faults and Errors"
+                title={i18n.translate('observability.apm.operations.faultsAndErrorsChart', {
+                  defaultMessage: 'Server error rate and client error rate',
+                })}
+                seriesColorByName={FAULT_ERROR_SERIES_COLORS}
                 promqlQuery={getQueryOperationFaultsAndErrorsOverTime(
                   environment,
                   serviceName,
@@ -908,6 +974,9 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
     return map;
   }, [
     expandedRows,
+    requestCounts,
+    metricsLoading,
+    metricsError,
     environment,
     serviceName,
     timeRange,
@@ -918,15 +987,13 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
 
   if (error) {
     return (
-      <EuiCallOut
+      <ApmErrorState
         title={i18n.translate('observability.apm.operations.error', {
-          defaultMessage: 'Error loading operations',
+          defaultMessage: 'Couldn’t load operations',
         })}
-        color="danger"
-        iconType="alert"
-      >
-        <p>{(error as Error).message}</p>
-      </EuiCallOut>
+        error={error}
+        onRetry={retryAll}
+      />
     );
   }
 
@@ -1033,6 +1100,7 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
                 scrollable={false}
                 style={{ padding: '8px 0px 0px 8px' }}
               >
+                <SlowLoadingBanner isLoading={isLoading} onRetry={retryAll} />
                 <OperationsTablePanel
                   filteredOperations={filteredOperations}
                   columns={columns}

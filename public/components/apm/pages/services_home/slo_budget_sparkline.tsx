@@ -43,6 +43,7 @@ import { i18n } from '@osd/i18n';
 import { EchartsRender } from '../../../alerting/echarts_render';
 import { usePromQLChartData } from '../../shared/hooks/use_promql_chart_data';
 import { formatPct } from '../../../../../common/slo/format';
+import { confinedTooltipOptions } from '../../shared/utils/chart_tooltip';
 
 /** Fixed 7d window. Independent of the page time picker by design. */
 const TIME_RANGE = { from: 'now-7d', to: 'now' } as const;
@@ -82,14 +83,14 @@ export interface SloBudgetSparklineProps {
 
 const t = {
   label: i18n.translate('observability.apm.services.sloBudgetSparkline.label', {
-    defaultMessage: 'Aggregate error ratio (7d)',
+    defaultMessage: 'Aggregate SLO miss rate (7d)',
   }),
   scopeCaption: i18n.translate('observability.apm.services.sloHealth.sparklineScopeCaption', {
-    defaultMessage: '7d error-ratio trend across all services in this datasource',
+    defaultMessage: '7d SLO miss-rate trend across all services in this datasource',
   }),
   tooltipRemaining: (v: number, ts: string) =>
     i18n.translate('observability.apm.services.sloBudgetSparkline.tooltip', {
-      defaultMessage: '{ts}: {pct} error ratio',
+      defaultMessage: '{ts}: {pct} SLO miss rate',
       values: { ts, pct: formatPct(v) },
     }),
 };
@@ -99,6 +100,7 @@ function buildOption(data: Array<[number, number]>): EChartsOption {
     grid: { left: 0, right: 0, top: 2, bottom: 2, containLabel: false },
     tooltip: {
       trigger: 'axis',
+      ...confinedTooltipOptions(),
       formatter: (params: unknown) => {
         const list = params as Array<{ axisValue: number; value: [number, number] }>;
         if (!list || list.length === 0) return '';

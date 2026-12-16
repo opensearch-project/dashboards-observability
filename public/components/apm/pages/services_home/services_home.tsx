@@ -15,6 +15,7 @@ import {
   EuiCallOut,
   EuiFlexGroup,
   EuiFlexItem,
+  EuiLoadingSpinner,
   EuiLink,
   EuiPanel,
   EuiButtonIcon,
@@ -86,6 +87,8 @@ import { servicesI18nTexts as i18nTexts } from './services_home_i18n';
 import { formatThroughput } from '../../common/format_utils';
 import { TruncatedLabel } from '../../../common/truncated_label';
 import '../../shared/styles/apm_common.scss';
+import { ApmErrorState } from '../../shared/components/apm_error_state';
+import { SlowLoadingBanner } from '../../shared/components/loading_states';
 
 const toMetricsNode = (s: ServiceTableItem) => ({
   serviceName: s.serviceName,
@@ -113,6 +116,8 @@ interface ServicesTablePanelProps {
   displayedServices: ServiceTableItem[];
   columns: Array<EuiBasicTableColumn<ServiceTableItem>>;
   isTableLoading: boolean;
+  /** Retry from the still-loading / timeout banner. */
+  onRetryLoading?: () => void;
   onTableChange: (criteria: Criteria<ServiceTableItem>) => void;
   // Controlled pagination + sort, so the metrics hook's visible-page slice
   // stays in step with what the table renders (and page clamps on filter).
@@ -171,6 +176,7 @@ const ServicesTablePanelUI: React.FC<ServicesTablePanelProps> = ({
   displayedServices,
   columns,
   isTableLoading,
+  onRetryLoading,
   onTableChange,
   pageIndex,
   pageSize,
@@ -298,6 +304,7 @@ const ServicesTablePanelUI: React.FC<ServicesTablePanelProps> = ({
           <EuiSpacer size="s" />
         </>
       )}
+      <SlowLoadingBanner isLoading={isTableLoading} onRetry={onRetryLoading} />
       {metricsFailed && !isTableLoading && (
         <>
           <EuiCallOut
@@ -362,6 +369,8 @@ const ServicesTablePanel = React.memo(ServicesTablePanelUI);
 
 export interface ServicesHomeProps {
   chrome: any;
+  /** Opens the APM settings (the error state offers it when the dataset is wrong). */
+  onOpenSettings?: () => void;
   parentBreadcrumb: ChromeBreadcrumb;
   onServiceClick?: (
     serviceName: string,
@@ -391,6 +400,7 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
   chrome,
   parentBreadcrumb: _parentBreadcrumb,
   onServiceClick,
+  onOpenSettings,
 }) => {
   // Shared, persisted time range (sessionStorage) so the picker keeps the
   // user's selection instead of resetting on every navigation/reload.
@@ -788,6 +798,8 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
   const {
     metricsMap,
     isLoading: metricsLoading,
+    isCoreLoading: coreMetricsLoading,
+    isLatencyLoading: latencyLoading,
     error: metricsError,
     scopeFellBack,
     refetch: refetchMetrics,
@@ -812,7 +824,9 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
   }, [refetch, refetchMetrics]);
 
   // Combined loading state for table and filters
-  const isTableLoading = isLoading || metricsLoading;
+  // The table waits for the rows' core numbers only; the latency column fills in on its own
+  // (it is the heaviest query and can fail at long ranges without blanking the rest).
+  const isTableLoading = isLoading || coreMetricsLoading;
 
   // Compute min/max values for range filters based on filtered services' metrics
   const metricRanges = useMemo(() => {
@@ -899,9 +913,17 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
       return filtered;
     }
 
-    // Filter by latency range (only if range has been adjusted from full range)
+    // Filter by latency range (only if range has been adjusted from full range). While the
+    // percentile reloads the previous values are kept and still filter; it is skipped only while no
+    // row has a value yet (nothing could be placed in the range, so every row would be dropped).
+    const hasAnyLatency = filtered.some(
+      (service) =>
+        metricsMap.get(serviceNodeKey(service.serviceName, service.environment))?.avgLatency !==
+        undefined
+    );
     const isLatencyFilterActive =
       latencyUserModified &&
+      (hasAnyLatency || !latencyLoading) &&
       (latencyRange[0] > metricRanges.latencyMin || latencyRange[1] < metricRanges.latencyMax);
     if (isLatencyFilterActive) {
       filtered = filtered.filter((service) => {
@@ -945,6 +967,7 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
     fullyFilteredItems,
     metricsMap,
     metricRanges,
+    latencyLoading,
     latencyUserModified,
     throughputUserModified,
     latencyRange,
@@ -1310,7 +1333,11 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
           // Use average latency over the time period
           const avgLatency = metrics?.avgLatency;
           const latencyText =
-            avgLatency === undefined ? i18nTexts.unavailable : `${avgLatency.toFixed(0)} ms`;
+            avgLatency === undefined
+              ? latencyLoading
+                ? ''
+                : i18nTexts.unavailable
+              : `${avgLatency.toFixed(0)} ms`;
 
           return (
             <EuiFlexGroup
@@ -1320,7 +1347,11 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
               responsive={false}
             >
               <EuiFlexItem grow={false} style={{ minWidth: APM_CONSTANTS.METRIC_VALUE_MIN_WIDTH }}>
-                <EuiText size="s">{latencyText}</EuiText>
+                {latencyLoading && avgLatency === undefined ? (
+                  <EuiLoadingSpinner size="s" data-test-subj="latencyCellLoading" />
+                ) : (
+                  <EuiText size="s">{latencyText}</EuiText>
+                )}
               </EuiFlexItem>
               {/* Sparkline grows to fill the cell so wide screens get a
                   longer trend; minWidth keeps it readable when the column
@@ -1527,6 +1558,7 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
       onServiceClick,
       metricsMap,
       metricsLoading,
+      latencyLoading,
       timeRange,
       latencyPercentile,
       getSloHealth,
@@ -1541,9 +1573,13 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
         <EuiPageBody>
           <EuiPageContent>
             <EuiPageContentBody>
-              <EuiCallOut title={i18nTexts.error.title} color="danger" iconType="alert">
-                <p>{error.message}</p>
-              </EuiCallOut>
+              <ApmErrorState
+                title={i18nTexts.error.title}
+                error={error}
+                onRetry={refetch}
+                onOpenSettings={onOpenSettings}
+                data-test-subj="servicesError"
+              />
             </EuiPageContentBody>
           </EuiPageContent>
         </EuiPageBody>
@@ -2026,6 +2062,7 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
                           displayedServices={displayedServices}
                           columns={columns}
                           isTableLoading={isTableLoading}
+                          onRetryLoading={handleRefresh}
                           onTableChange={handleTableChange}
                           pageIndex={pageIndex}
                           pageSize={pageSize}

@@ -51,6 +51,7 @@ import { formatCount, formatLatency } from '../../../common/format_utils';
 import { isDependencyType } from '../../utils/platform_utils';
 import { useChartStepWindow } from '../../hooks/use_chart_step_window';
 import { colorSwatchStyle } from './edge_metrics_flyout';
+import { METRIC_COLORS } from '../../../common/metric_definitions';
 
 export interface ServiceDetailsPanelProps {
   node: SelectedNodeState;
@@ -465,7 +466,7 @@ label_replace(
                     formatValue={formatCount}
                     refreshTrigger={refreshTrigger}
                     onTimeRangeChange={onTimeRangeChange}
-                    color={APM_CONSTANTS.COLORS.FAULT}
+                    color={METRIC_COLORS.fault}
                     seriesLabel={i18nTexts.detailsPanel.faults5xx}
                   />
                 </EuiPanel>
@@ -489,7 +490,7 @@ label_replace(
                     formatValue={formatCount}
                     refreshTrigger={refreshTrigger}
                     onTimeRangeChange={onTimeRangeChange}
-                    color={APM_CONSTANTS.COLORS.WARNING}
+                    color={METRIC_COLORS.error}
                     seriesLabel={i18nTexts.detailsPanel.errors4xx}
                   />
                 </EuiPanel>
