@@ -108,7 +108,7 @@ describe('ServiceDependenciesByFaultRate', () => {
       ).toBeInTheDocument();
     });
 
-    it('shows a quiet grey failure state (not a callout) with the cause, and the raw message in the details', () => {
+    it('shows a quiet grey failure state (not a callout) with the cause.', () => {
       mockUseServiceDependenciesByFaultRate.mockReturnValue({
         data: null,
         isLoading: false,
@@ -120,7 +120,6 @@ describe('ServiceDependenciesByFaultRate', () => {
 
       expect(screen.getByText('Couldn’t load the top dependencies')).toBeInTheDocument();
       expect(screen.getByTestId('apmErrorCause')).toHaveTextContent('took too long');
-      expect(screen.getByTestId('apmErrorRaw')).toHaveTextContent('Query timeout');
       expect(container.querySelector('.euiCallOut')).not.toBeInTheDocument();
     });
   });

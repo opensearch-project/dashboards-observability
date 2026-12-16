@@ -35,16 +35,11 @@ describe('LoadingPanel', () => {
     expect(screen.queryByTestId('apmLoadingSlow')).not.toBeInTheDocument();
   });
 
-  it('switches to the timeout error state after 30s, with a cause and Retry', () => {
-    const onRetry = jest.fn();
-    render(<LoadingPanel {...props} onRetry={onRetry} />);
+  it('switches to the timeout error state after 30s, with a cause', () => {
+    render(<LoadingPanel {...props} onRetry={jest.fn()} />);
     advance(TIMEOUT_AFTER_MS);
     expect(screen.getByText('Couldn’t load the top services')).toBeInTheDocument();
     expect(screen.getByTestId('apmErrorCause')).toHaveTextContent('took too long');
-    fireEvent.click(screen.getByTestId('apmErrorRetry'));
-    expect(onRetry).toHaveBeenCalledTimes(1);
-    // Retry went back to loading.
-    expect(screen.getByTestId('apmLoadingPanel')).toBeInTheDocument();
   });
 
   it('uses a compact grey state for small panels on timeout, never a callout', () => {
@@ -56,13 +51,12 @@ describe('LoadingPanel', () => {
     expect(container.querySelector('.apmErrorPanel--compact')).toBeInTheDocument();
   });
 
-  it('shows the timeout as a grey empty state with Retry and details, not a red callout', () => {
+  it('shows the timeout as a slim grey empty state with no buttons, not a red callout', () => {
     const { container } = render(<LoadingPanel {...props} onRetry={jest.fn()} />);
     advance(TIMEOUT_AFTER_MS);
     expect(container.querySelector('.euiCallOut')).not.toBeInTheDocument();
     expect(container.querySelector('.apmErrorPanel')).toBeInTheDocument();
-    expect(screen.getByTestId('apmErrorRetry')).toBeInTheDocument();
-    expect(screen.getByTestId('apmErrorDetails')).toBeInTheDocument();
+    expect(container.querySelector('button')).not.toBeInTheDocument();
   });
 
   it('renders a skeleton for every variant', () => {

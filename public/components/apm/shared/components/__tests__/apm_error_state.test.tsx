@@ -100,38 +100,21 @@ describe('ApmErrorState', () => {
   });
 
   describe('panel appearance', () => {
-    it('is a grey empty state with the same copy and actions, not a callout', () => {
-      const onRetry = jest.fn();
+    it('is a slim grey empty state with the title and cause only, no buttons', () => {
       const { container } = render(
         <ApmErrorState
           appearance="panel"
           title={title}
           error={httpError(503, 'No Living connections')}
-          onRetry={onRetry}
+          onRetry={jest.fn()}
         />
       );
       expect(container.querySelector('.euiCallOut')).not.toBeInTheDocument();
       expect(container.querySelector('.apmErrorPanel')).toBeInTheDocument();
       expect(screen.getByText(title)).toBeInTheDocument();
       expect(screen.getByTestId('apmErrorCause')).toHaveTextContent('isn’t responding');
-      fireEvent.click(screen.getByTestId('apmErrorRetry'));
-      expect(onRetry).toHaveBeenCalledTimes(1);
-      expect(screen.getByTestId('apmErrorRaw')).toHaveTextContent('No Living connections');
-    });
-
-    it('compact drops Copy details and Show details (for charts)', () => {
-      render(
-        <ApmErrorState
-          appearance="panel"
-          compact
-          title={title}
-          error={new Error('x')}
-          onRetry={jest.fn()}
-        />
-      );
-      expect(screen.queryByTestId('apmErrorCopyDetails')).not.toBeInTheDocument();
+      expect(container.querySelector('button')).not.toBeInTheDocument();
       expect(screen.queryByTestId('apmErrorDetails')).not.toBeInTheDocument();
-      expect(screen.getByTestId('apmErrorRetry')).toBeInTheDocument();
     });
   });
 });

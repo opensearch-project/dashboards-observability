@@ -227,66 +227,18 @@ export const ApmErrorState: React.FC<ApmErrorStateProps> = ({
     .filter(Boolean);
 
   if (isPanel) {
+    // Quiet and small on purpose: icon, what failed, likely cause. Retry is the page Refresh.
     return (
       <div
         className={`apmErrorPanel${compact ? ' apmErrorPanel--compact' : ''}`}
         role="alert"
         data-test-subj={dataTestSubj}
       >
-        <EuiIcon type="alert" size={compact ? 'm' : 'l'} color="subdued" />
-        <EuiText size={compact ? 'xs' : 's'} color="subdued" textAlign="center">
-          <p>
-            <strong>{title}</strong>
-          </p>
+        <EuiIcon type="alert" size="m" color="subdued" />
+        <EuiText size="xs" color="subdued" textAlign="center">
+          <strong>{title}</strong>
           <p data-test-subj="apmErrorCause">{cause(details)}</p>
         </EuiText>
-        <EuiFlexGroup
-          gutterSize="s"
-          alignItems="center"
-          justifyContent="center"
-          wrap
-          responsive={false}
-        >
-          {buttons.map((button, i) => (
-            <EuiFlexItem grow={false} key={i}>
-              {button}
-            </EuiFlexItem>
-          ))}
-          {!compact && (
-            <EuiFlexItem grow={false}>
-              <EuiCopy textToCopy={supportText}>
-                {(copy) => (
-                  <EuiButtonEmpty
-                    size="s"
-                    color={buttonColor}
-                    iconType="copyClipboard"
-                    onClick={copy}
-                    data-test-subj="apmErrorCopyDetails"
-                  >
-                    {t.copy}
-                  </EuiButtonEmpty>
-                )}
-              </EuiCopy>
-            </EuiFlexItem>
-          )}
-        </EuiFlexGroup>
-        {!compact && showQuery && query && (
-          <EuiCodeBlock language="sql" paddingSize="s" isCopyable data-test-subj="apmErrorQuery">
-            {query}
-          </EuiCodeBlock>
-        )}
-        {!compact && (
-          <EuiAccordion
-            id={accordionId}
-            buttonContent={t.showDetails}
-            paddingSize="s"
-            data-test-subj="apmErrorDetails"
-          >
-            <EuiCodeBlock paddingSize="s" fontSize="s" data-test-subj="apmErrorRaw">
-              {prettyRawMessage(details.raw)}
-            </EuiCodeBlock>
-          </EuiAccordion>
-        )}
       </div>
     );
   }
