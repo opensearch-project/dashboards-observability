@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { PromQLSearchService } from '../../query_services/promql_search_service';
 import { useApmConfig } from '../../config/apm_config_context';
 import { DependencyMetrics, GroupedDependency } from '../../common/types/service_details_types';
@@ -60,6 +60,9 @@ export const useDependencyMetrics = (
   const [responses, setResponses] = useState<MetricResponses | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
+  // Bumped by `refetch` so the metrics queries re-run even when no other dependency changed.
+  const [retryCount, setRetryCount] = useState(0);
+  const refetch = useCallback(() => setRetryCount((c) => c + 1), []);
 
   // Source the Prometheus connection meta from the APM config context, matching the
   // working pattern in useServiceMapMetrics.
@@ -192,6 +195,7 @@ export const useDependencyMetrics = (
     params.endTime,
     params.prometheusConnectionId,
     params.refreshTrigger,
+    retryCount,
     promqlService,
   ]);
 
@@ -219,7 +223,7 @@ export const useDependencyMetrics = (
     return metricsMap;
   }, [params.dependencies, responses]);
 
-  return { metrics, isLoading, error };
+  return { metrics, isLoading, error, refetch };
 };
 
 const PERCENTILE_FIELD_MAP: Record<string, keyof DependencyMetrics> = {

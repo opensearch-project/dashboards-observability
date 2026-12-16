@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 // Counts expanded-row chart mounts. The pre-#2626 bug keyed the table on latencyPercentile,
 // so a percentile switch remounted every row's charts (which re-fetch on mount). The fix
@@ -328,5 +328,40 @@ describe('ServiceOperations - an expanded operation with no requests', () => {
     setup(0, new Error('metrics failed'));
     await waitFor(() => expect(mockChartState.mounts).toBe(3));
     expect(screen.queryByTestId('apmExpandedRowEmpty')).not.toBeInTheDocument();
+  });
+});
+
+describe('slow loading Retry reruns the list and the metrics', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers();
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it('calls both refetches, not just the list one', () => {
+    const refetchList = jest.fn();
+    const refetchMetrics = jest.fn();
+    const items = buildOperations();
+    (useOperations as jest.Mock).mockReturnValue({
+      data: items,
+      isLoading: false,
+      error: null,
+      refetch: refetchList,
+    });
+    (useOperationMetrics as jest.Mock).mockReturnValue({
+      metrics: buildMetricsMap(items),
+      isLoading: true,
+      error: null,
+      refetch: refetchMetrics,
+    });
+
+    render(<ServiceOperations {...props} />);
+    act(() => {
+      jest.advanceTimersByTime(10_000);
+    });
+    fireEvent.click(screen.getByTestId('apmLoadingRetry'));
+
+    expect(refetchList).toHaveBeenCalledTimes(1);
+    expect(refetchMetrics).toHaveBeenCalledTimes(1);
   });
 });

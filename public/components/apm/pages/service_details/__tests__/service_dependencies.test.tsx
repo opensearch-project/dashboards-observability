@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 // Counts expanded-row chart mounts to detect a table remount on a percentile switch
 // (the pre-#2626 bug). See service_operations.test.tsx for the full rationale.
@@ -396,5 +396,41 @@ describe('ServiceDependencies - metric columns', () => {
     // squeezed to nothing when the others already add up to 100%.
     expect(widths).toHaveLength(8);
     widths.forEach((w) => expect(w).toBeGreaterThanOrEqual(8));
+  });
+});
+
+describe('slow loading Retry reruns the list and the metrics', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers();
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it('calls both refetches, not just the list one', () => {
+    const refetchList = jest.fn();
+    const refetchMetrics = jest.fn();
+    const items = buildDependencies();
+    (useDependencies as jest.Mock).mockReturnValue({
+      data: items,
+      groupedData: items,
+      isLoading: false,
+      error: null,
+      refetch: refetchList,
+    });
+    (useDependencyMetrics as jest.Mock).mockReturnValue({
+      metrics: buildMetricsMap(items),
+      isLoading: true,
+      error: null,
+      refetch: refetchMetrics,
+    });
+
+    render(<ServiceDependencies {...props} />);
+    act(() => {
+      jest.advanceTimersByTime(10_000);
+    });
+    fireEvent.click(screen.getByTestId('apmLoadingRetry'));
+
+    expect(refetchList).toHaveBeenCalledTimes(1);
+    expect(refetchMetrics).toHaveBeenCalledTimes(1);
   });
 });

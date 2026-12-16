@@ -292,6 +292,7 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
     metrics: dependencyMetrics,
     isLoading: metricsLoading,
     error: metricsError,
+    refetch: refetchMetrics,
   } = useDependencyMetrics({
     dependencies: dependenciesData || [],
     serviceName,
@@ -301,6 +302,13 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
     prometheusConnectionId,
     refreshTrigger,
   });
+
+  // Retry both the dependency list and the metrics queries; refetching the list alone leaves
+  // slow metrics untouched.
+  const retryAll = useCallback(() => {
+    refetchDependencies();
+    refetchMetrics();
+  }, [refetchDependencies, refetchMetrics]);
 
   // Merge dependencies with metrics
   const dependencies: GroupedDependency[] = useMemo(() => {
@@ -1040,7 +1048,7 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
           defaultMessage: 'Couldn’t load dependencies',
         })}
         error={error}
-        onRetry={refetchDependencies}
+        onRetry={retryAll}
       />
     );
   }
@@ -1148,7 +1156,7 @@ export const ServiceDependencies: React.FC<ServiceDependenciesProps> = ({
                 scrollable={false}
                 style={{ padding: '8px 0px 0px 8px' }}
               >
-                <SlowLoadingBanner isLoading={isLoading} onRetry={refetchDependencies} />
+                <SlowLoadingBanner isLoading={isLoading} onRetry={retryAll} />
                 <DependenciesTablePanel
                   filteredDependencies={filteredDependencies}
                   columns={columns}

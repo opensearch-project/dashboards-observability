@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { useDependencyMetrics } from '../use_dependency_metrics';
 import { PromQLSearchService } from '../../../query_services/promql_search_service';
 import { useApmConfig } from '../../../config/apm_config_context';
@@ -430,6 +430,19 @@ describe('useDependencyMetrics', () => {
       renderHook(() => useDependencyMetrics(defaultParams));
 
       expect(PromQLSearchService).toHaveBeenCalledWith('prometheus-1', undefined);
+    });
+  });
+
+  describe('refetch', () => {
+    it('re-runs the metrics queries even when no other input changed', async () => {
+      mockExecuteInstantQuery.mockResolvedValue(createMockResponse([]));
+      const { result } = renderHook(() => useDependencyMetrics(defaultParams));
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      const callsAfterFirstLoad = mockExecuteInstantQuery.mock.calls.length;
+      expect(callsAfterFirstLoad).toBe(5);
+
+      act(() => result.current.refetch());
+      await waitFor(() => expect(mockExecuteInstantQuery.mock.calls.length).toBe(10));
     });
   });
 });

@@ -289,6 +289,7 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
     metrics: operationMetrics,
     isLoading: metricsLoading,
     error: metricsError,
+    refetch: refetchMetrics,
   } = useOperationMetrics({
     operations: operationsData || [],
     serviceName,
@@ -298,6 +299,13 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
     prometheusConnectionId,
     refreshTrigger,
   });
+
+  // Retry both the operation list and the metrics queries; refetching the list alone leaves
+  // slow metrics untouched.
+  const retryAll = useCallback(() => {
+    refetchOperations();
+    refetchMetrics();
+  }, [refetchOperations, refetchMetrics]);
 
   // Merge operations with metrics
   const operations: OperationRow[] = useMemo(() => {
@@ -982,7 +990,7 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
           defaultMessage: 'Couldn’t load operations',
         })}
         error={error}
-        onRetry={refetchOperations}
+        onRetry={retryAll}
       />
     );
   }
@@ -1085,7 +1093,7 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
                 scrollable={false}
                 style={{ padding: '8px 0px 0px 8px' }}
               >
-                <SlowLoadingBanner isLoading={isLoading} onRetry={refetchOperations} />
+                <SlowLoadingBanner isLoading={isLoading} onRetry={retryAll} />
                 <OperationsTablePanel
                   filteredOperations={filteredOperations}
                   columns={columns}
