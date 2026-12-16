@@ -46,6 +46,7 @@ import {
   filtersToDsl,
   generateServiceUrl,
   processTimeStamp,
+  shouldFetchTraceData,
 } from '../common/helper_functions';
 import { ServiceMap, ServiceObject } from '../common/plots/service_map';
 import { redirectToServiceLogs, redirectToServiceTraces } from '../common/redirection_helpers';
@@ -85,6 +86,7 @@ export function ServiceView(props: ServiceViewProps) {
       const id = params.get('serviceId');
       setServiceId(id);
     } catch (error) {
+      console.error('[ServiceView] Failed to parse serviceId from URL:', error);
       setServiceId(null);
     }
   }, [location]);
@@ -107,6 +109,7 @@ export function ServiceView(props: ServiceViewProps) {
         setFields(data);
       }
     } catch (e) {
+      console.error('[ServiceView] Failed to process service data response:', e);
       setserviceIdEmpty(true);
       setFields({});
       setServiceMap({});
@@ -180,7 +183,7 @@ export function ServiceView(props: ServiceViewProps) {
   }, [props.serviceName, props.setDataSourceMenuSelectable]);
 
   const redirectToServicePage = (service: string) => {
-    window.location.href = generateServiceUrl(service, props.dataSourceMDSId[0].id, mode);
+    window.location.assign(generateServiceUrl(service, props.dataSourceMDSId[0].id, mode));
   };
 
   const onClickConnectedService = (service: string) => {
@@ -240,7 +243,7 @@ export function ServiceView(props: ServiceViewProps) {
                 >
                   <EuiToolTip content="View service page">
                     <EuiLink data-test-subj={'service-view-flyout-action-btn'}>
-                      <EuiSmallButtonIcon iconType="graphApp" display="base" />
+                      <EuiSmallButtonIcon iconType="navAiFlow" display="base" />
                     </EuiLink>
                   </EuiToolTip>
                 </EuiFlexItem>
@@ -253,8 +256,16 @@ export function ServiceView(props: ServiceViewProps) {
   };
 
   useEffect(() => {
-    if (!redirect) refresh();
-  }, [props.startTime, props.endTime, props.serviceName, props.mode]);
+    if (!redirect && shouldFetchTraceData(props.dataSourceEnabled, props.dataSourceMDSId[0]?.id))
+      refresh();
+  }, [
+    props.startTime,
+    props.endTime,
+    props.serviceName,
+    props.mode,
+    props.dataSourceEnabled,
+    props.dataSourceMDSId[0]?.id,
+  ]);
 
   const serviceHeader = (
     <EuiText size="s">
@@ -417,11 +428,10 @@ export function ServiceView(props: ServiceViewProps) {
     );
   };
 
-  const overview = useMemo(() => renderOverview(), [
-    fields,
-    isServiceOverviewLoading,
-    props.serviceName,
-  ]);
+  const overview = useMemo(
+    () => renderOverview(),
+    [fields, isServiceOverviewLoading, props.serviceName]
+  );
 
   const title = useMemo(
     () =>
@@ -577,6 +587,7 @@ export function ServiceView(props: ServiceViewProps) {
             serviceName={props.serviceName}
             mode={mode}
             dataSourceMDSId={props.dataSourceMDSId}
+            dataSourceEnabled={props.dataSourceEnabled}
             setStartTime={props.setStartTime}
             setEndTime={props.setEndTime}
             page={props.page}

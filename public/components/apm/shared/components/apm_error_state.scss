@@ -1,0 +1,19 @@
+/*
+ * Copyright OpenSearch Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+// Quiet grey failure state for a panel or chart (see ApmErrorState appearance="panel").
+.apmErrorPanel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 16px;
+  text-align: center;
+
+  &--compact {
+    gap: 8px;
+    padding: 12px 8px;
+  }
+}

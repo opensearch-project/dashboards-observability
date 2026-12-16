@@ -3,8 +3,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { configure } from 'enzyme';
-import Adapter from 'enzyme-adapter-react-16';
 import React from 'react';
 import { CustomPanelViewSO } from '../custom_panel_view_so';
 
@@ -17,12 +15,12 @@ import {
   sampleSavedObjectPanel,
   sampleSavedObjectPanelWithVisualization,
 } from '../../../../test/panels_constants';
-// eslint-disable-next-line jest/no-mocks-import
+
 import httpClientMock from '../../../../test/__mocks__/httpClientMock';
 import PPLService from '../../../../public/services/requests/ppl';
 import { HttpResponse } from '../../../../../../src/core/public';
 import DSLService from '../../../../public/services/requests/dsl';
-// eslint-disable-next-line jest/no-mocks-import
+
 import { coreStartMock } from '../../../../test/__mocks__/coreMocks';
 import { applyMiddleware, createStore } from 'redux';
 import { coreRefs } from '../../../framework/core_refs';
@@ -43,7 +41,6 @@ jest.mock('react-router-dom', () => ({
 }));
 
 describe('Panels View SO Component', () => {
-  configure({ adapter: new Adapter() });
   const store = createStore(rootReducer, applyMiddleware(thunk));
 
   const http = httpClientMock;
@@ -51,10 +48,10 @@ describe('Panels View SO Component', () => {
   http.get = jest.fn(() => {
     if (counter === 0) {
       counter += 1;
-      return Promise.resolve((samplePanel as unknown) as HttpResponse);
-    } else return Promise.resolve((sampleSavedVisualization as unknown) as HttpResponse);
+      return Promise.resolve(samplePanel as unknown as HttpResponse);
+    } else return Promise.resolve(sampleSavedVisualization as unknown as HttpResponse);
   });
-  http.post = jest.fn(() => Promise.resolve((samplePPLResponse as unknown) as HttpResponse));
+  http.post = jest.fn(() => Promise.resolve(samplePPLResponse as unknown as HttpResponse));
   const pplService = new PPLService(http);
   const dslService = new DSLService(http);
   coreRefs.savedObjectsClient.create = jest
@@ -106,18 +103,18 @@ describe('Panels View SO Component', () => {
   });
 
   it('renders panel view SO container without visualizations', async () => {
-    const utils = renderPanelView(sampleSavedObjectPanel);
+    const _utils = renderPanelView(sampleSavedObjectPanel);
 
     await waitFor(() => {
-      expect(utils.container.firstChild).toMatchSnapshot();
+      expect(document.body).toMatchSnapshot();
     });
   });
 
   it('renders panels view SO container with visualizations', async () => {
-    const utils = renderPanelView(sampleSavedObjectPanelWithVisualization);
+    const _utils = renderPanelView(sampleSavedObjectPanelWithVisualization);
 
     await waitFor(() => {
-      expect(utils.container.firstChild).toMatchSnapshot();
+      expect(document.body).toMatchSnapshot();
     });
   });
 
@@ -125,7 +122,7 @@ describe('Panels View SO Component', () => {
     const utils = renderPanelView(sampleSavedObjectPanelWithVisualization);
     fireEvent.click(utils.getByTestId('superDatePickerApplyTimeButton'));
 
-    expect(utils.container.firstChild).toMatchSnapshot();
+    expect(document.body).toMatchSnapshot();
   });
 
   it('render panel view so container and duplicate dashboard', async () => {
@@ -143,7 +140,7 @@ describe('Panels View SO Component', () => {
       fireEvent.click(utils.getByTestId('runModalButton'));
     });
     await waitFor(() => {
-      expect(coreRefs.savedObjectsClient.create).toBeCalledTimes(1);
+      expect(coreRefs.savedObjectsClient.create).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -162,7 +159,7 @@ describe('Panels View SO Component', () => {
       fireEvent.click(utils.getByTestId('popoverModal__deleteButton'));
     });
     await waitFor(() => {
-      expect(coreRefs.http.delete).toBeCalledTimes(1);
+      expect(coreRefs.http.delete).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -172,6 +169,33 @@ describe('Panels View SO Component', () => {
 
     fireEvent.click(utils.getByTestId('panelActionContextMenu'));
     fireEvent.click(utils.getByTestId('reloadPanelContextMenuItem'));
-    expect(utils.container.firstChild).toMatchSnapshot();
+    expect(document.body).toMatchSnapshot();
+  });
+
+  it('writes the panel once when applying a date range', async () => {
+    // Applying a date range refreshes the panel via onRefreshFilters, which
+    // performs the single saved-object write that persists both the time range
+    // and the filter. The date picker must not also persist the time range
+    // itself: a second concurrent write to the same document can 409 and abort
+    // the refresh, leaving charts stale.
+    store.dispatch(setPanelList([sampleSavedObjectPanelWithVisualization]));
+
+    const utils = renderPanelView(sampleSavedObjectPanelWithVisualization);
+    // Flush the initial panel load before counting writes from the interaction.
+    await act(async () => {});
+
+    const soUpdate = jest.fn().mockResolvedValue({});
+    const httpPost = jest.fn().mockResolvedValue({});
+    coreRefs.savedObjectsClient.update = soUpdate;
+    coreRefs.http.post = httpPost;
+
+    await act(async () => {
+      fireEvent.click(utils.getByTestId('superDatePickerApplyTimeButton'));
+    });
+
+    // Only onRefreshFilters writes the panel; the redundant time-range write
+    // (updatePanel, which for this legacy-id fixture would post to http) is gone.
+    await waitFor(() => expect(soUpdate).toHaveBeenCalledTimes(1));
+    expect(httpPost).not.toHaveBeenCalled();
   });
 });

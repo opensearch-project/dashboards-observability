@@ -1,7 +1,7 @@
 {
   "id": "observabilityDashboards",
-  "version": "3.2.0.0",
-  "opensearchDashboardsVersion": "3.2.0",
+  "version": "3.11.0.0",
+  "opensearchDashboardsVersion": "3.11.0",
   "server": true,
   "ui": true,
   "requiredPlugins": [
@@ -25,7 +25,8 @@
     "securityDashboards",
     "dataSource",
     "dataSourceManagement",
-    "investigationDashboards"
+    "investigationDashboards",
+    "explore"
   ],
   "configPath": [
     "observability"
@@ -34,5 +35,8 @@
   "requiredOSDataSourcePlugins": [
     "opensearch-sql",
     "opensearch-observability"
+  ],
+  "unsupportedOSDataSourceEngineTypes": [
+    "AnalyticEngine"
   ]
 }

@@ -1,0 +1,565 @@
+/*
+ * Copyright OpenSearch Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+@import '../common/styles/standard_table_rows';
+
+/* 3-letter prefix `alt` scopes these rules to the Alert Manager UI. */
+
+/* Compact timeline empty state: one line instead of empty chart axes. */
+.altTimelineEmpty {
+  padding: $euiSizeS 0;
+}
+
+/* Row count under the alerts table (moved from above it). */
+.altTableFooterCount {
+  margin-top: $euiSizeXS;
+}
+
+.altPageRoot {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Tab row: tabs on the left, the active tab's page-level controls on the right
+ * (portaled in by `TabRowActions`). The row draws the tabs' bottom rule across
+ * its full width, so the line runs under the controls too. The controls wrap
+ * under the tabs on a narrow viewport instead of overlapping them. */
+.altTabRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: $euiSizeM;
+  box-shadow: inset 0 (-$euiBorderWidthThin) 0 $euiBorderColor;
+}
+
+.altHeaderActions {
+  display: flex;
+  align-items: center;
+  gap: $euiSizeS;
+
+  &:empty {
+    display: none;
+  }
+}
+
+.altTabRow__tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.altTabRow__actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: $euiSizeS;
+  margin-left: auto;
+
+  /* Vertical: clear of the rule under the tabs. Right: the content gutter. */
+  padding: $euiSizeXS $euiSize $euiSizeXS 0;
+
+  &:empty {
+    display: none;
+  }
+}
+
+/* Per-datasource error indicator in the filter facet (FacetErrorIndicator). */
+.altFacetErrorBtn {
+  margin-left: 4px;
+  flex-shrink: 0;
+}
+
+/*
+ * Shared >=24px hit target (WCAG 2.5.8 AA) for the small interactive controls
+ * in the facet header — the per-option error button and the "Clear" link. Kept
+ * as one class so the target-size rule lives in SCSS alongside the other facet
+ * styling instead of being re-declared inline per control (which is how the
+ * error button was missed the first time). `min-width`/`min-height` win over
+ * any smaller intrinsic size EUI sets on `size="xs"` controls.
+ */
+.altFacetTarget {
+  min-width: 24px;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.altFacetErrorPopover {
+  max-width: 260px;
+  // Classified error text can carry long unbroken tokens (ARNs, endpoint
+  // hosts in redacted excerpts) — wrap them instead of overflowing the panel.
+  overflow-wrap: anywhere;
+}
+
+.altResizableContainer {
+  /* Cap (not floor) the table region to the viewport so the inner
+   * `.monitors-table-wrapper` scrolls internally instead of the whole page
+   * growing past the viewport (double-scroll regression from #2686, which used
+   * `min-height` here). `min-height: 0` lets the flex children shrink so the
+   * inner overflow engages. */
+  height: calc(100vh - 140px);
+  min-height: 0;
+}
+
+/* Alerts tab, Discover-style: the container fits the viewport (inherits the
+ * `height` above). The content column stacks the timeline (fixed height) and
+ * the alerts table panel, which takes the rest and scrolls its rows
+ * internally: sticky column headers, pagination and the row count stay in
+ * view. (Replaces the page-scroll layout, where the timeline pushed most rows
+ * below the fold.) On short viewports, where the timeline and a usable table
+ * don't both fit, it falls back to the page scrolling (see the media query
+ * below). OSD core's `.app-wrapper` min-height can still add a few pixels of
+ * page scroll under the updated page header; that's outside this plugin. */
+.altResizableContainer--fitViewport {
+  /* `min-height` keeps a usable table on short viewports. */
+  .altTablePanel {
+    flex: 1 1 0;
+    min-height: 240px;
+  }
+
+  /* Only the table takes the panel's spare height; the title/search row
+   * (an EuiFlexGroup, which grows by default) stays at the top. */
+  .altTablePanelHeader {
+    flex: 0 0 auto;
+  }
+
+  .altAlertsTable {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+
+    > .euiBasicTable {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+
+      /* The table wrapper scrolls; the pagination block after it stays put.
+       * OUI renders both as unclassed divs, so they're picked by position. With
+       * no rows there's no pagination block: the lone child is the table
+       * wrapper, so the pagination rule only applies when there are two. */
+      > div:first-child {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+      }
+
+      > div:last-child:not(:first-child) {
+        flex: 0 0 auto;
+      }
+    }
+
+    thead th {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      background: $euiColorEmptyShade;
+    }
+  }
+}
+
+/* Short viewports (the timeline plus the 240px table minimum don't fit): let
+ * the page scroll as before instead of nesting a page scroll around the
+ * table's own scroller. */
+@media (max-height: 760px) {
+  .altResizableContainer--fitViewport {
+    height: auto;
+    min-height: calc(100vh - 140px);
+
+    .altTablePanel {
+      flex: 0 0 auto;
+    }
+
+    .altAlertsTable,
+    .altAlertsTable > .euiBasicTable,
+    .altAlertsTable > .euiBasicTable > div:first-child {
+      overflow: visible;
+    }
+  }
+}
+
+.altFiltersPanel {
+  padding-top: 8px;
+  padding-right: 8px;
+}
+
+.altFiltersInner {
+  height: 100%;
+  overflow-y: auto;
+}
+
+/*
+ * FacetFilterGroup's header title (the toggle button's `flush="left"`
+ * EuiButtonEmpty) had no truncation of its own. In this ~182px-wide column,
+ * a long facet label — or even a short one once the active-count badge +
+ * "Clear" link are showing alongside it — didn't fit, and the non-wrapping
+ * header row overflowed the panel instead of the title shrinking. Fixed via
+ * `contentProps`/`textProps`/EuiFlexItem `style` inline styles in
+ * facet_filter_panel.tsx rather than here — the `min-width: 0` + ellipsis
+ * cascade needs to reach through several EUI-internal elements (the flex
+ * item, the button, its content span, its text span) that this file isn't
+ * allowed to select (`no_modifying_global_selectors` — alerting.scss has no
+ * approved-file entry for `.eui*`).
+ */
+
+.altFiltersBody {
+  margin-top: 8px;
+}
+
+.altContentPanel {
+  padding-top: 8px;
+  padding-left: 4px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+
+  /* Allow the column to shrink so its flex:1 table child can bound its own
+   * scroll region rather than expanding to content height. */
+  min-height: 0;
+}
+
+.altTablePanel {
+  /* Alerts tab only (the Rules tab uses .altContentPanel + its own wrapper).
+   * Fills the content column; see `.altResizableContainer--fitViewport`. */
+  display: flex;
+  flex-direction: column;
+}
+
+.altAlertsTable {
+  min-width: 0;
+  /* Horizontal scroll only when the table's min-width doesn't fit. No vertical
+   * scroller: `hidden` (not `auto`) so the pagination footer's negative-margin
+   * bleed (see `padding-right` below) can't produce a few-pixel inner scroll. */
+  overflow-x: auto;
+  overflow-y: hidden;
+
+  @include obsStandardTableRows;
+
+  /* State labels never wrap mid-word ("Acknowledged" broke at 143px). The
+   * column width floor is set on the column itself (`max(12%, 136px)`). */
+  .altAlertStateColumn {
+    .euiTableCellContent {
+      white-space: nowrap;
+    }
+  }
+
+  .euiTable {
+    table-layout: fixed;
+    min-width: 940px;
+  }
+
+  .altAlertColumn .euiTableCellContent {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  /*
+   * EuiBasicTable's own footer (rows-per-page + pagination) renders an
+   * EuiFlexGroup with `gutterSize="l"`. EUI implements that gutter via
+   * `padding: 12px` on each flex item counteracted by `margin: -12px` on the
+   * group itself — a trick that assumes the surrounding panel already has
+   * >=12px of padding to absorb the negative margin. This scroll wrapper has
+   * none, so the -12px bleeds 12px past the right edge and manufactures a
+   * permanent phantom horizontal scrollbar even when the table content
+   * itself fits (`scrollWidth` includes the bled-out footer even though
+   * nothing is visibly clipped). Reserving that same 12px back as padding
+   * absorbs the bleed inside the box instead of past its edge, without
+   * touching any EUI-internal selector. `overflow-x: auto` above still
+   * engages a real scrollbar once the table's own min-width genuinely
+   * doesn't fit.
+   */
+  padding-right: 12px;
+}
+
+.altAlertCell {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.altAlertNameItem {
+  min-width: 0;
+  overflow: hidden;
+
+  .euiToolTipAnchor {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+  }
+}
+
+.altAlertNameButton {
+  min-width: 0;
+  max-width: 100%;
+
+  .euiButtonEmpty__content,
+  .euiButtonEmpty__text {
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+  }
+}
+
+.altAlertNameText {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// The region line under a Data source tag (datasource_tag.tsx), truncated like the name.
+.altDatasourceTagDetail {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.altAlertOccurrencesItem {
+  flex-shrink: 0;
+}
+
+.altAlertOccurrencesButton .euiButtonEmpty__text {
+  white-space: nowrap;
+}
+
+.altGroupedOccurrencesBody {
+  overflow-x: hidden;
+}
+
+/* The six columns of the alerts table: Status, Started, Severity, Alert,
+ * Data source, Actions (no Message or Duration column). */
+.altGroupedOccurrenceGrid {
+  display: grid;
+  grid-template-columns:
+    140px
+    120px
+    100px
+    minmax(260px, 1fr)
+    200px
+    150px;
+  align-items: center;
+  min-width: 1080px;
+  width: calc(100% + 50px);
+  margin-left: -25px;
+}
+
+.altGroupedOccurrenceCell {
+  min-width: 0;
+  padding: 0 8px;
+}
+
+.altGroupedOccurrenceAlertCell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.altGroupedOccurrenceMessage {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A recent-alert message in the rule flyout: wraps anywhere, capped at about five lines and
+   scrolled past that, so a long exception doesn't make the history row that tall. */
+.altHistoryMessage {
+  display: block;
+  max-height: 90px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.altVizRow {
+  min-width: 0;
+  flex: 0 0 auto !important;
+}
+
+.altVizItem {
+  min-width: 0;
+}
+
+.altVizPanel {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.altUnifiedSignalsEmptyState {
+  padding: 4px 20px 16px;
+}
+
+.altUnifiedSignalsPrompt {
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.altUnifiedSignalsCards {
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+.altUnifiedSignalsCard {
+  height: 100%;
+}
+
+/*
+ * Scope: checkbox rows inside a facet filter group. EuiCheckbox's internal
+ * <label> is `display: inline-block`, which shrink-wraps to the intrinsic
+ * width of its content — that prevents any `min-width: 0` / ellipsis logic
+ * in the label's descendants from kicking in, so long datasource names
+ * overflow the filter panel. Forcing the label to `block + overflow: hidden`
+ * gives the inner TruncatedLabel an ancestor with a bounded width so the
+ * `text-overflow: ellipsis` can apply.
+ */
+.altFacetCheckboxRow {
+  min-width: 0;
+  overflow: hidden;
+  margin-bottom: 2px;
+
+  // EuiCheckbox renders as `.euiCheckbox { display: flex }` around an input
+  // + label. The label is `inline-block` and flex children default to
+  // `min-width: auto`, so long text blows out the row width. Constrain both.
+  .euiCheckbox {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .euiCheckbox__label {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    overflow: hidden;
+  }
+}
+
+// TruncatedLabel styles moved to the shared component's stylesheet
+// (`public/components/common/truncated_label/truncated_label.scss`).
+
+// Per-row count badge after each facet option label. EuiText "subdued"
+// + "xs" handles theming; the inline-block keeps it on the same line as
+// the truncated label without expanding the row height.
+.altFacetCount {
+  display: inline-block;
+  line-height: 18px;
+}
+
+// Count next to a facet-GROUP KEY (the collapsible header button) only. The
+// label + count share the button's flex content, whose inter-node whitespace
+// collapses to zero, so a plain space renders no gap — an explicit, RTL-safe,
+// token-based margin is required. Scoped to this modifier so it does NOT touch
+// the per-OPTION count, whose row already supplies its own `gap`.
+.altFacetGroupCount {
+  margin-inline-start: $euiSizeXS;
+  // Never let the count be squeezed out when the key label truncates.
+  flex-shrink: 0;
+}
+
+// Monitors table wrapper — keeps the table content scrollable horizontally
+// inside the resizable panel and removes the trailing header-cell border so
+// the right edge sits flush with the panel edge.
+.monitors-table-wrapper {
+  @include obsStandardTableRows;
+
+  .euiTable {
+    table-layout: auto;
+    min-width: 100%;
+  }
+
+  .euiTableHeaderCell {
+    position: relative;
+
+    &:last-child {
+      border-right: none;
+    }
+  }
+
+  /* Same EuiBasicTable footer negative-margin bleed as `.altAlertsTable`'s
+   * `padding-right` — see that rule's comment for the full explanation.
+   * Absorbing it here too so the Rules table doesn't grow a phantom ~12px
+   * horizontal scrollbar. */
+  padding-right: 12px;
+}
+
+// PPL preview panel — column-share layout that prevents trace ids and
+// stringified structs from blowing out the EuiPanel width.
+.altPplPreview {
+  // Wrapper around the EuiBasicTable. Hard-clips horizontal overflow as a
+  // defense-in-depth in case a renderer ever sets `white-space: nowrap`
+  // outside of `.altPplPreview__cell`.
+  &__tableWrap {
+    overflow-x: hidden;
+    width: 100%;
+  }
+
+  // Even column widths — without this, EUI defaults to `auto` which lets
+  // a long string column eat space from its neighbors.
+  .euiTable {
+    table-layout: fixed;
+    width: 100%;
+  }
+
+  // EUI nests <td> → .euiTableCellContent (flex) → EuiToolTip anchor
+  // (inline-block) → our EuiText. Each layer needs `min-width: 0` /
+  // `overflow: hidden` for the eventual `text-overflow: ellipsis` on the
+  // inner span to actually clip — without these, the natural-width content
+  // sails past the column boundary and overlaps the next cell.
+  .euiTableRowCell,
+  .euiTableCellContent {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  // EuiToolTip wraps its children in a `<span class="euiToolTipAnchor">`
+  // that defaults to `display: inline-block` — that's the layer that lets
+  // long text escape sideways. Promote it to a clipping block-level box.
+  &__anchor {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+  }
+
+  // Single-line truncation with ellipsis. The tooltip layer is provided
+  // by the EuiToolTip wrapping this span via `anchorClassName`.
+  &__cell {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  // `$euiColorMediumShade` is the subdued grey other plugin SCSS uses
+  // (e.g. event_analytics sidebar) — it's resolved via the auto-prepended
+  // `_globals_<theme>.scss` import the optimizer adds to every SCSS file.
+  // `$euiColorSubduedText` doesn't exist in this build's variable set.
+  &__cellNull {
+    color: $euiColorMediumShade;
+  }
+
+  // Column header type-tag — small subdued suffix on each header label
+  // (e.g. "body · string"). Class form keeps the rule in one place
+  // alongside the rest of the preview styles.
+  &__columnTypeTag {
+    color: $euiColorMediumShade;
+  }
+}
+
+// Long text with no break points (exception messages, message templates) wraps anywhere and
+// keeps its line breaks, in the alert flyout's error callout and the rule flyout's message
+// template.
+.altWrapAnywhere {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

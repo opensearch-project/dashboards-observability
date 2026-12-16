@@ -25,12 +25,14 @@ import { DataSourceAttributes } from '../../../../../src/plugins/data_source_man
 import { observabilityTracesNewNavID } from '../../../common/constants/shared';
 import { TRACE_TABLE_TYPE_KEY } from '../../../common/constants/trace_analytics';
 import { TraceAnalyticsMode, TraceQueryMode } from '../../../common/types/trace_analytics';
+import { dataSourceFilterFnByEngineType } from '../../../common/utils/shared';
 import { coreRefs } from '../../framework/core_refs';
 import { FilterType } from './components/common/filters/filters';
 import {
   TraceSettings,
   getAttributeFieldNames,
   getSpanIndices,
+  shouldFetchTraceData,
 } from './components/common/helper_functions';
 import { SearchBarProps } from './components/common/search_bar';
 import { ServiceView, Services } from './components/services';
@@ -144,13 +146,11 @@ export const Home = (props: HomeProps) => {
   const { chrome } = props;
   const isNavGroupEnabled = chrome.navGroup.getNavGroupEnabled();
 
-  const DataSourceMenu = props.dataSourceManagement?.ui?.getDataSourceMenu<
-    DataSourceSelectableConfig
-  >();
+  const DataSourceMenu =
+    props.dataSourceManagement?.ui?.getDataSourceMenu<DataSourceSelectableConfig>();
 
-  const DataSourceMenuView = props.dataSourceManagement?.ui?.getDataSourceMenu<
-    DataSourceViewConfig
-  >();
+  const DataSourceMenuView =
+    props.dataSourceManagement?.ui?.getDataSourceMenu<DataSourceViewConfig>();
 
   const onSelectedDataSource = (e) => {
     const dataConnectionId = e[0] ? e[0].id : undefined;
@@ -186,11 +186,15 @@ export const Home = (props: HomeProps) => {
         componentConfig={{
           ...sharedProps.componentConfig,
           onSelectedDataSources: onSelectedDataSource,
+          dataSourceFilter: dataSourceFilterFnByEngineType,
         }}
       />
     ) : (
       <DataSourceMenuView {...sharedProps} componentType={'DataSourceView'} />
     );
+    // DataSourceMenu, DataSourceMenuView and onSelectedDataSource are re-created every render,
+    // so intentionally memoize only on the values that should rebuild the menu.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     dataSourceMDSId,
     dataSourceMenuSelectable,
@@ -215,12 +219,18 @@ export const Home = (props: HomeProps) => {
   };
 
   useEffect(() => {
-    handleJaegerIndicesExistRequest(props.http, setJaegerIndicesExist, dataSourceMDSId[0].id);
+    // Defer initial requests until a data source id has been resolved when MDS is enabled,
+    // otherwise the request is routed to a nonexistent local cluster ("No Living connections").
+    if (!shouldFetchTraceData(props.dataSourceEnabled, dataSourceMDSId[0]?.id)) return;
+    handleJaegerIndicesExistRequest(props.http, setJaegerIndicesExist, dataSourceMDSId[0]?.id);
     // When datasource is loaded form the URL, the label is set to undefined
-    if (dataSourceMDSId[0].id && dataSourceMDSId[0].label === undefined) {
+    if (dataSourceMDSId[0]?.id && dataSourceMDSId[0].label === undefined) {
       getDatasourceAttributes();
     }
-  }, [dataSourceMDSId]);
+    // Depend on the resolved id (not the array object) so a label-only update from
+    // getDatasourceAttributes does not re-trigger a duplicate jaeger_indices request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dataSourceMDSId[0]?.id, props.dataSourceEnabled]);
 
   const modes = [
     { id: 'jaeger', title: 'Jaeger', 'data-test-subj': 'jaeger-mode' },
@@ -284,8 +294,13 @@ export const Home = (props: HomeProps) => {
   }, []);
 
   useEffect(() => {
-    if (mode === 'data_prepper') fetchAttributesFields();
-  }, [mode, dataSourceMDSId]);
+    if (
+      mode === 'data_prepper' &&
+      shouldFetchTraceData(props.dataSourceEnabled, dataSourceMDSId[0]?.id)
+    )
+      fetchAttributesFields();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, dataSourceMDSId[0]?.id, props.dataSourceEnabled]);
 
   const serviceBreadcrumbs = [
     ...(!isNavGroupEnabled
@@ -458,7 +473,7 @@ export const Home = (props: HomeProps) => {
                     tracesTableMode={tracesTableMode}
                     setTracesTableMode={setTracesTableMode}
                     {...commonProps}
-                    mode={((traceMode as unknown) as TraceAnalyticsMode) || mode}
+                    mode={(traceMode as unknown as TraceAnalyticsMode) || mode}
                   />
                 </SideBarComponent>
               );
@@ -469,7 +484,7 @@ export const Home = (props: HomeProps) => {
                   chrome={props.chrome}
                   http={props.http}
                   traceId={decodeURIComponent(traceId)}
-                  mode={((traceMode as unknown) as TraceAnalyticsMode) || mode}
+                  mode={(traceMode as unknown as TraceAnalyticsMode) || mode}
                   dataSourceMDSId={dataSourceMDSId}
                   dataSourceManagement={props.dataSourceManagement}
                   setActionMenu={props.setActionMenu}
@@ -504,7 +519,7 @@ export const Home = (props: HomeProps) => {
                     toasts={toasts}
                     dataSourceMDSId={dataSourceMDSId}
                     {...commonProps}
-                    mode={((serviceMode as unknown) as TraceAnalyticsMode) || mode}
+                    mode={(serviceMode as unknown as TraceAnalyticsMode) || mode}
                   />
                 </SideBarComponent>
               );
@@ -513,7 +528,7 @@ export const Home = (props: HomeProps) => {
                 <ServiceView
                   serviceName={decodeURIComponent(serviceId)}
                   {...commonProps}
-                  mode={((serviceMode as unknown) as TraceAnalyticsMode) || mode}
+                  mode={(serviceMode as unknown as TraceAnalyticsMode) || mode}
                   addFilter={(filter: FilterType) => {
                     for (const addedFilter of filters) {
                       if (

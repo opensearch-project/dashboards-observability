@@ -10,8 +10,6 @@ import { SpacerSize } from '@elastic/eui/src/components/spacer/spacer';
 import { isEmpty, round } from 'lodash';
 import React from 'react';
 import {
-  DATA_PREPPER_INDEX_NAME,
-  DATA_PREPPER_SERVICE_INDEX_NAME,
   DEFAULT_CORRELATED_LOGS_FIELD_MAPPINGS,
   JAEGER_INDEX_NAME,
   JAEGER_SERVICE_INDEX_NAME,
@@ -40,7 +38,7 @@ import { ServiceObject } from './plots/service_map';
 
 const missingJaegerTracesConfigurationMessage = `The indices required for trace analytics (${JAEGER_INDEX_NAME} and ${JAEGER_SERVICE_INDEX_NAME}) do not exist or you do not have permission to access them.`;
 
-const missingCustomDataPrepperTracesConfigurationMessage = `The indices required for trace analytics (${DATA_PREPPER_INDEX_NAME} and ${DATA_PREPPER_SERVICE_INDEX_NAME}) do not exist or you do not have permission to access them. Update the indices for custom source in advanced settings`;
+const missingCustomDataPrepperTracesConfigurationMessage = `The indices required for trace analytics (otel-v1-apm-span-* and otel-v1-apm-service-map*) do not exist or you do not have permission to access them. Update the indices for custom source in advanced settings`;
 
 export function PanelTitle({ title, totalItems }: { title: string; totalItems?: number }) {
   return (
@@ -121,6 +119,19 @@ export function processTimeStamp(time: string, mode: TraceAnalyticsMode, isEndTi
     return timeMoment.unix() * 1000000;
   }
   return time;
+}
+
+// When MDS is enabled, the data source picker resolves and selects a default data source
+// asynchronously. Until it does, the data source id is undefined and the core HTTP client
+// strips the undefined `dataSourceMDSId` query param, causing the request to be routed to a
+// (possibly nonexistent) local cluster and fail with "No Living connections". This guard
+// defers the initial fetch until a data source id has been resolved. When MDS is disabled,
+// requests fire immediately against the local cluster (unchanged behavior).
+export function shouldFetchTraceData(
+  dataSourceEnabled: boolean,
+  dataSourceMDSId: string | undefined
+): boolean {
+  return dataSourceEnabled ? dataSourceMDSId !== undefined : true;
 }
 
 export function renderBenchmark(value: number) {

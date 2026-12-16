@@ -5,7 +5,7 @@
 
 import { schema } from '@osd/config-schema';
 import { i18n } from '@osd/i18n';
-import { UiSettingsServiceSetup } from '../../../../src/core/server/ui_settings';
+import { UiSettingScope, UiSettingsServiceSetup } from '../../../../src/core/server/ui_settings';
 import {
   DATA_PREPPER_INDEX_NAME,
   DATA_PREPPER_SERVICE_INDEX_NAME,
@@ -21,6 +21,13 @@ import {
   TRACE_SERVICE_MAP_MAX_NODES,
   TRACE_SERVICE_MAP_MAX_EDGES,
 } from '../../common/constants/trace_analytics';
+import { APM_ENABLED_SETTING } from '../../common/constants/apm';
+import {
+  ALERT_MANAGER_DEFAULT_DATASOURCES_SETTING,
+  ALERT_MANAGER_MAX_DATASOURCES_DEFAULT,
+  ALERT_MANAGER_MAX_DATASOURCES_LIMIT,
+  ALERT_MANAGER_MAX_DATASOURCES_SETTING,
+} from '../../common/constants/alerting_settings';
 
 export const registerObservabilityUISettings = (uiSettings: UiSettingsServiceSetup) => {
   uiSettings.register({
@@ -136,6 +143,64 @@ export const registerObservabilityUISettings = (uiSettings: UiSettingsServiceSet
       schema: schema.number({
         min: 1,
       }),
+    },
+  });
+
+  // APM Feature Toggle - requires Discover Traces to be enabled
+  uiSettings.register({
+    [APM_ENABLED_SETTING]: {
+      name: i18n.translate('observability.apmEnabled.name', {
+        defaultMessage: 'Enable APM',
+      }),
+      value: true,
+      category: ['Observability'],
+      description: i18n.translate('observability.apmEnabled.description', {
+        defaultMessage:
+          'Enable the APM (Application Performance Monitoring) feature. When enabled and the Discover Traces feature is active, APM Services and Topology Map pages are available in the navigation. Otherwise, Trace Analytics pages are shown as fallback.',
+      }),
+      schema: schema.boolean(),
+      requiresPageReload: true,
+      scope: UiSettingScope.GLOBAL,
+    },
+  });
+
+  // Alert Manager datasource settings register unconditionally so they
+  // exist whenever the dynamic flag flips the UI on. UI visibility is
+  // gated by `capabilities.observability.alertManagerEnabled`.
+  uiSettings.register({
+    [ALERT_MANAGER_DEFAULT_DATASOURCES_SETTING]: {
+      name: i18n.translate('observability.alertManagerSelectedDatasources.name', {
+        defaultMessage: 'Alerts selected datasources',
+      }),
+      value: [],
+      category: ['Observability'],
+      description: i18n.translate('observability.alertManagerSelectedDatasources.description', {
+        defaultMessage:
+          'Datasources pre-selected when the Alerts page first loads. Each entry can be a datasource name (recommended — stable across restarts) or id. Leave empty to default to the first discovered datasource. Entries beyond the maximum are ignored; unknown entries are skipped. Also used as a fallback when a previously cached selection no longer resolves.',
+      }),
+      schema: schema.arrayOf(schema.string()),
+      // Read once at mount in home.tsx; changes only take effect on a fresh
+      // AlertingHome render, so surface OSD's "reload page" prompt.
+      requiresPageReload: true,
+    },
+  });
+
+  uiSettings.register({
+    [ALERT_MANAGER_MAX_DATASOURCES_SETTING]: {
+      name: i18n.translate('observability.alertManagerMaxDatasources.name', {
+        defaultMessage: 'Alerts maximum selected datasources',
+      }),
+      value: ALERT_MANAGER_MAX_DATASOURCES_DEFAULT,
+      category: ['Observability'],
+      description: i18n.translate('observability.alertManagerMaxDatasources.description', {
+        defaultMessage:
+          'Maximum number of datasources that can be selected at once on the Alerts page. A CloudWatch account counts once, whatever the number of regions selected. Raising this increases fan-out query cost.',
+      }),
+      schema: schema.number({
+        min: 1,
+        max: ALERT_MANAGER_MAX_DATASOURCES_LIMIT,
+      }),
+      requiresPageReload: true,
     },
   });
 };

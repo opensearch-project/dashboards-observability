@@ -5,8 +5,6 @@ on: [pull_request, push]
 env:
   PLUGIN_NAME: dashboards-observability
   OPENSEARCH_DASHBOARDS_VERSION: 'main'
-  OPENSEARCH_VERSION: '3.1.0'
-  OPENSEARCH_PLUGIN_VERSION: '3.1.0.0'
 
 jobs:
   tests:
@@ -32,6 +30,7 @@ jobs:
             notebooks_test,
             panels_test,
             trace_analytics_test,
+            apm_test,
           ]
         include:
           - os: ubuntu-latest
@@ -40,34 +39,79 @@ jobs:
 
     steps:
       - name: Set up Java 21
-        uses: actions/setup-java@v3
+        uses: actions/setup-java@17f84c3641ba7b8f6deff6309fc4c864478f5d62 # v3
         with:
           distribution: 'corretto'
           java-version: '21'
 
-      - name: Download Job Scheduler artifact
-        uses: suisei-cn/actions-download-file@v1.4.0
+      - name: Checkout OpenSearch Dashboards
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
-          url: https://aws.oss.sonatype.org/service/local/artifact/maven/redirect?r=snapshots&g=org.opensearch.plugin&a=opensearch-job-scheduler&v=${{ env.OPENSEARCH_PLUGIN_VERSION }}-SNAPSHOT&p=zip
+          repository: opensearch-project/Opensearch-Dashboards
+          ref: ${{ env.OPENSEARCH_DASHBOARDS_VERSION }}
+          path: OpenSearch-Dashboards
+
+      - name: Get OpenSearch and plugin versions from package.json
+        id: versions
+        run: |
+          VERSION=$(node -p "require('./OpenSearch-Dashboards/package.json').version")
+          echo "OPENSEARCH_VERSION=$VERSION" >> $GITHUB_ENV
+          echo "OPENSEARCH_PLUGIN_VERSION=${VERSION}.0-SNAPSHOT" >> $GITHUB_ENV
+          echo "OpenSearch version: $VERSION"
+          echo "Plugin version: ${VERSION}.0-SNAPSHOT"
+
+      - name: Checkout dashboards observability
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          path: OpenSearch-Dashboards/plugins/dashboards-observability
+
+      - name: Get latest Job Scheduler snapshot version
+        id: job-scheduler-snapshot
+        run: |
+          METADATA_URL="https://ci.opensearch.org/ci/dbc/snapshots/maven/org/opensearch/plugin/opensearch-job-scheduler/${{ env.OPENSEARCH_PLUGIN_VERSION }}/maven-metadata.xml"
+          SNAPSHOT_VERSION=$(curl -s $METADATA_URL | grep '<value>' | head -1 | sed 's/.*<value>\(.*\)<\/value>.*/\1/')
+          echo "version=$SNAPSHOT_VERSION" >> $GITHUB_OUTPUT
+          echo "Job Scheduler snapshot version: $SNAPSHOT_VERSION"
+
+      - name: Download Job Scheduler artifact
+        uses: suisei-cn/actions-download-file@15306412d2c75df56b46844362b86b65235b7db1 # v1.4.0
+        with:
+          url: https://ci.opensearch.org/ci/dbc/snapshots/maven/org/opensearch/plugin/opensearch-job-scheduler/${{ env.OPENSEARCH_PLUGIN_VERSION }}/opensearch-job-scheduler-${{ steps.job-scheduler-snapshot.outputs.version }}.zip
           target: plugin-artifacts/
           filename: opensearch-job-scheduler.zip
 
+      - name: Get latest Observability snapshot version
+        id: observability-snapshot
+        run: |
+          METADATA_URL="https://ci.opensearch.org/ci/dbc/snapshots/maven/org/opensearch/plugin/opensearch-observability/${{ env.OPENSEARCH_PLUGIN_VERSION }}/maven-metadata.xml"
+          SNAPSHOT_VERSION=$(curl -s $METADATA_URL | grep '<value>' | head -1 | sed 's/.*<value>\(.*\)<\/value>.*/\1/')
+          echo "version=$SNAPSHOT_VERSION" >> $GITHUB_OUTPUT
+          echo "Observability snapshot version: $SNAPSHOT_VERSION"
+
       - name: Download observability artifact
-        uses: suisei-cn/actions-download-file@v1.4.0
+        uses: suisei-cn/actions-download-file@15306412d2c75df56b46844362b86b65235b7db1 # v1.4.0
         with:
-          url: https://aws.oss.sonatype.org/service/local/artifact/maven/redirect?r=snapshots&g=org.opensearch.plugin&a=opensearch-observability&v=${{ env.OPENSEARCH_PLUGIN_VERSION }}-SNAPSHOT&p=zip
+          url: https://ci.opensearch.org/ci/dbc/snapshots/maven/org/opensearch/plugin/opensearch-observability/${{ env.OPENSEARCH_PLUGIN_VERSION }}/opensearch-observability-${{ steps.observability-snapshot.outputs.version }}.zip
           target: plugin-artifacts/
           filename: observability.zip
 
+      - name: Get latest SQL Plugin snapshot version
+        id: sql-snapshot
+        run: |
+          METADATA_URL="https://ci.opensearch.org/ci/dbc/snapshots/maven/org/opensearch/plugin/opensearch-sql-plugin/${{ env.OPENSEARCH_PLUGIN_VERSION }}/maven-metadata.xml"
+          SNAPSHOT_VERSION=$(curl -s $METADATA_URL | grep '<value>' | head -1 | sed 's/.*<value>\(.*\)<\/value>.*/\1/')
+          echo "version=$SNAPSHOT_VERSION" >> $GITHUB_OUTPUT
+          echo "SQL Plugin snapshot version: $SNAPSHOT_VERSION"
+
       - name: Download SQL artifact
-        uses: suisei-cn/actions-download-file@v1.4.0
+        uses: suisei-cn/actions-download-file@15306412d2c75df56b46844362b86b65235b7db1 # v1.4.0
         with:
-          url: https://aws.oss.sonatype.org/service/local/artifact/maven/redirect?r=snapshots&g=org.opensearch.plugin&a=opensearch-sql-plugin&v=${{ env.OPENSEARCH_PLUGIN_VERSION }}-SNAPSHOT&p=zip
+          url: https://ci.opensearch.org/ci/dbc/snapshots/maven/org/opensearch/plugin/opensearch-sql-plugin/${{ env.OPENSEARCH_PLUGIN_VERSION }}/opensearch-sql-plugin-${{ steps.sql-snapshot.outputs.version }}.zip
           target: plugin-artifacts/
           filename: sql.zip
 
       - name: Download OpenSearch
-        uses: peternied/download-file@v2
+        uses: peternied/download-file@6a5025a112bb8811a2eb5ee6dd3417acf6d928e4 # v2
         with:
           url: https://artifacts.opensearch.org/snapshots/core/opensearch/${{ env.OPENSEARCH_VERSION }}-SNAPSHOT/opensearch-min-${{ env.OPENSEARCH_VERSION }}-SNAPSHOT-linux-x64-latest.tar.gz
 
@@ -92,21 +136,16 @@ jobs:
           /bin/bash -c "yes | ./opensearch-${{ env.OPENSEARCH_VERSION }}-SNAPSHOT/bin/opensearch-plugin install file:$(pwd)/plugin-artifacts/sql.zip"
         shell: bash
 
-      - name: Run OpenSearch
-        run: /bin/bash -c "./opensearch-${{ env.OPENSEARCH_VERSION }}-SNAPSHOT/bin/opensearch &"
+      - name: Configure OpenSearch for auto index creation
+        run: |
+          cat << 'EOF' >> ./opensearch-${{ env.OPENSEARCH_VERSION }}-SNAPSHOT/config/opensearch.yml
+          action.auto_create_index: true
+          EOF
         shell: bash
 
-      - name: Checkout OpenSearch Dashboards
-        uses: actions/checkout@v4
-        with:
-          repository: opensearch-project/Opensearch-Dashboards
-          ref: ${{ env.OPENSEARCH_DASHBOARDS_VERSION }}
-          path: OpenSearch-Dashboards
-
-      - name: Checkout dashboards observability
-        uses: actions/checkout@v4
-        with:
-          path: OpenSearch-Dashboards/plugins/dashboards-observability
+      - name: Run OpenSearch
+        run: /bin/bash -c "./opensearch-${{ env.OPENSEARCH_VERSION }}-SNAPSHOT/bin/opensearch -Ecluster.routing.allocation.disk.threshold_enabled=false -Ecluster.routing.allocation.disk.watermark.low=1gb -Ecluster.routing.allocation.disk.watermark.high=500mb -Ecluster.routing.allocation.disk.watermark.flood_stage=100mb -Ecluster.blocks.read_only_allow_delete=false &"
+        shell: bash
 
       - name: Get node and yarn versions
         working-directory: ${{ env.WORKING_DIR }}
@@ -116,7 +155,7 @@ jobs:
           echo "::set-output name=yarn_version::$(node -p "(require('./OpenSearch-Dashboards/package.json').engines.yarn).match(/[.0-9]+/)[0]")"
 
       - name: Setup node
-        uses: actions/setup-node@v1
+        uses: actions/setup-node@f1f314fca9dfce2769ece7d933488f076716723e # v1
         with:
           node-version: ${{ steps.versions_step.outputs.node_version }}
           registry-url: 'https://registry.npmjs.org'
@@ -137,28 +176,138 @@ jobs:
           echo "Installing yarn ${{ steps.versions_step.outputs.yarn_version }}"
           npm i -g yarn@${{ steps.versions_step.outputs.yarn_version }}
 
+      - name: Get Cypress version
+        id: cypress_version
+        run: |
+          cd ./OpenSearch-Dashboards/plugins/dashboards-observability
+          echo "::set-output name=cypress_version::$(cat ./package.json | jq '.dependencies.cypress' | tr -d '"')"
+
       - name: Yarn Cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             OpenSearch-Dashboards/**/target
             OpenSearch-Dashboards/**/node_modules
           key: ${{ runner.OS }}-build-${{ hashFiles('OpenSearch-Dashboards/**/yarn.lock') }}
 
+      - name: Cache Cypress binary
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ matrix.cypress_cache_folder }}
+          key: ${{ runner.OS }}-cypress-${{ steps.cypress_version.outputs.cypress_version }}
+          restore-keys: |
+            ${{ runner.OS }}-cypress-
+
       - name: Bootstrap OpenSearch Dashboards
         run: |
           cd OpenSearch-Dashboards
           yarn osd bootstrap --single-version=loose
+
+      - name: Install/Verify Cypress binary
+        run: |
+          cd ./OpenSearch-Dashboards
+          npx cypress install
+          npx cypress verify
 
       - name: Compile OpenSearch Dashboards
         run: |
           cd OpenSearch-Dashboards
           node scripts/build_opensearch_dashboards_platform_plugins --no-examples --workers=10 --verbose
 
+      - name: Start APM Metrics Server and Prometheus
+        if: matrix.testgroups == 'apm_test'
+        run: |
+          cd OpenSearch-Dashboards/plugins/dashboards-observability
+
+          # Download and extract Prometheus
+          echo "Downloading Prometheus..."
+          cd ../../..
+          PROM_VERSION="3.8.1"
+          curl -sL https://github.com/prometheus/prometheus/releases/download/v${PROM_VERSION}/prometheus-${PROM_VERSION}.linux-amd64.tar.gz | tar xzf -
+
+          # Add Prometheus to PATH
+          export PATH="$(pwd)/prometheus-${PROM_VERSION}.linux-amd64:$PATH"
+
+          # Verify Prometheus is available
+          prometheus --version
+
+          cd OpenSearch-Dashboards/plugins/dashboards-observability
+
+          # Start metrics server in background
+          echo "Starting APM metrics server on port 8080..."
+          node .cypress/utils/metrics_server.js > /tmp/metrics-server.log 2>&1 &
+          METRICS_SERVER_PID=$!
+          echo "Metrics server PID: $METRICS_SERVER_PID"
+
+          # Wait for metrics server to be ready
+          echo "Waiting for metrics server to start..."
+          for i in {1..15}; do
+            if curl -s http://localhost:8080/metrics > /dev/null 2>&1; then
+              echo "Metrics server is ready!"
+              break
+            fi
+            echo "Attempt $i: Metrics server not ready yet..."
+            sleep 1
+          done
+
+          # Start Prometheus (will scrape metrics server every 10 seconds)
+          echo "Starting Prometheus..."
+          prometheus \
+            --config.file=./.cypress/fixtures/prometheus/prometheus.yml \
+            --storage.tsdb.path=/tmp/prometheus-apm-data \
+            --web.listen-address=:9090 \
+            --web.enable-lifecycle \
+            --web.enable-admin-api > /tmp/prometheus.log 2>&1 &
+
+          PROMETHEUS_PID=$!
+          echo "Prometheus PID: $PROMETHEUS_PID"
+
+          # Wait for Prometheus to be ready
+          echo "Waiting for Prometheus to start..."
+          for i in {1..30}; do
+            if curl -s http://localhost:9090/-/ready > /dev/null 2>&1; then
+              echo "Prometheus is ready!"
+              break
+            fi
+            echo "Attempt $i: Prometheus not ready yet..."
+            sleep 2
+          done
+
+          # Wait for initial scrapes (scrape interval is 5 seconds)
+          echo "Waiting 10 seconds for initial metric scrapes..."
+          sleep 10
+
+          # Verify metrics are available
+          echo "Verifying metrics are available..."
+          QUERY='fault{remoteService=""}'
+          RESPONSE=$(curl -s "http://localhost:9090/api/v1/query" --data-urlencode "query=$QUERY")
+          RESULT_COUNT=$(echo "$RESPONSE" | jq '.data.result | length')
+          echo "Instant query returned $RESULT_COUNT fault metric series"
+
+          if [ "$RESULT_COUNT" -eq "0" ]; then
+            echo "⚠️  Warning: No fault metrics found after waiting"
+          else
+            echo "✓ Metrics are available for testing"
+          fi
+        shell: bash
+
       - name: Run OpenSearch Dashboards server
         run: |
           cd OpenSearch-Dashboards
-          nohup yarn start --no-base-path --no-watch | tee dashboard.log &
+          if [ "${{ matrix.testgroups }}" = "apm_test" ]; then
+            # APM tests require workspace, query enhancements, and dataset management features
+            nohup yarn start --no-base-path --no-watch \
+              --home.disableExperienceModal=true \
+              --uiSettings.overrides["query:enhancements:enabled"]=true \
+              --data_source.enabled=true \
+              --workspace.enabled=true \
+              --explore.enabled=true \
+              --explore.discoverTraces.enabled=true \
+              --datasetManagement.enabled=true | tee dashboard.log &
+          else
+            # Other tests use minimal configuration
+            nohup yarn start --no-base-path --no-watch --home.disableExperienceModal=true | tee dashboard.log &
+          fi
 
       - name: Check If OpenSearch Dashboards Is Ready
         if: ${{ runner.os == 'Linux' }}
@@ -168,21 +317,17 @@ jobs:
             echo "OpenSearch Dashboards started successfully."
           else
             echo "Timeout of 1200 seconds reached. OpenSearch Dashboards did not start successfully."
+            echo "Last 100 lines of dashboard.log for debugging:"
+            tail -100 dashboard.log
             exit 1
-          fi&
+          fi
 
       - name: Upload Dashboards logs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()
         with:
           name: dashboard.logs
           path: OpenSearch-Dashboards/dashboard.log
-
-      - name: Get Cypress version
-        id: cypress_version
-        run: |
-          cd ./OpenSearch-Dashboards/plugins/dashboards-observability
-          echo "::set-output name=cypress_version::$(cat ./package.json | jq '.dependencies.cypress' | tr -d '"')"
 
       - name: Reset npm's script shell
         if: ${{ matrix.os == 'windows-latest' }}
@@ -193,16 +338,18 @@ jobs:
         run: |
           cd ./OpenSearch-Dashboards/plugins/dashboards-observability
           yarn cypress:run --headless --spec '.cypress/integration/${{ matrix.testgroups }}/*'
+        env:
+          PROMETHEUS_CONNECTION_URL: ${{ matrix.testgroups == 'apm_test' && 'http://localhost:9090' || '' }}
 
       - name: Capture failure screenshots
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()
         with:
           name: cypress-screenshots-${{ matrix.os }}-${{ matrix.testgroups }}
           path: OpenSearch-Dashboards/plugins/dashboards-observability/.cypress/screenshots
 
       - name: Capture test video
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: cypress-videos-${{ matrix.os }}-${{ matrix.testgroups }}

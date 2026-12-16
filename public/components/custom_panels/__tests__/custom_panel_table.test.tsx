@@ -5,8 +5,6 @@
 
 import { applyMiddleware, createStore } from '@reduxjs/toolkit';
 import { fireEvent, render, waitFor, act, cleanup } from '@testing-library/react';
-import { configure } from 'enzyme';
-import Adapter from 'enzyme-adapter-react-16';
 import React from 'react';
 import { Provider } from 'react-redux';
 import thunk from 'redux-thunk';
@@ -28,7 +26,6 @@ jest.mock('react-router-dom', () => ({
 }));
 
 describe('Panels Table Component', () => {
-  configure({ adapter: new Adapter() });
   const store = createStore(rootReducer, applyMiddleware(thunk));
   coreRefs.savedObjectsClient.find = jest.fn(() =>
     Promise.resolve({
@@ -75,38 +72,38 @@ describe('Panels Table Component', () => {
   });
 
   it('renders empty dashboard table container', async () => {
-    const utils = renderPanelTable();
+    renderPanelTable();
 
     await waitFor(() => {
-      expect(utils.container.firstChild).toMatchSnapshot();
+      expect(document.body).toMatchSnapshot();
     });
   });
 
   it('render dashboard table container with panels', async () => {
     store.dispatch(setPanelList(panelsData.panels));
-    const utils = renderPanelTable();
+    renderPanelTable();
 
     await waitFor(() => {
-      expect(utils.container.firstChild).toMatchSnapshot();
+      expect(document.body).toMatchSnapshot();
     });
   });
 
   it('create a custom dashboard from empty table view', async () => {
     const utils = renderPanelTable();
 
-    fireEvent.click(utils.getByTestId('customPanels__createNewPanels'));
-    await waitFor(() => {
-      expect(global.window.location.href).toContain('create');
-    });
+    // The create button is an <a href="#/create">. jsdom 26 no longer performs
+    // anchor default navigation on click, so assert the link target directly
+    // instead of the post-click window.location.
+    expect(utils.getByTestId('customPanels__createNewPanels')).toHaveAttribute('href', '#/create');
   });
 
   it('create a custom dashboard from populated table view', async () => {
     const utils = renderPanelTable();
 
-    fireEvent.click(utils.getByTestId('customPanels__createNewPanels'));
-    await waitFor(() => {
-      expect(global.window.location.href).toContain('create');
-    });
+    // The create button is an <a href="#/create">. jsdom 26 no longer performs
+    // anchor default navigation on click, so assert the link target directly
+    // instead of the post-click window.location.
+    expect(utils.getByTestId('customPanels__createNewPanels')).toHaveAttribute('href', '#/create');
   });
 
   it('clone a custom dashboard', async () => {
@@ -127,6 +124,12 @@ describe('Panels Table Component', () => {
     await waitFor(() => {
       expect(coreRefs.savedObjectsClient.create).toHaveBeenCalledTimes(1);
     });
+
+    // The copy must not carry the source id, otherwise it shares the original's
+    // row id and selection and deletion act on the wrong dashboard.
+    const [, attributes] = coreRefs.savedObjectsClient.create.mock.calls[0];
+    expect(attributes).not.toHaveProperty('id');
+    expect(attributes.title).toBe('copy');
   });
 
   it('rename a custom panel', async () => {
@@ -170,9 +173,9 @@ describe('Panels Table Component', () => {
   });
 
   it('renders empty panel table container2', async () => {
-    const utils = renderPanelTable();
+    renderPanelTable();
     await waitFor(() => {
-      expect(utils.container.firstChild).toMatchSnapshot();
+      expect(document.body).toMatchSnapshot();
     });
   });
 });

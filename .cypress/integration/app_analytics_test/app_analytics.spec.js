@@ -50,41 +50,97 @@ describe('Creating application', () => {
     cy.get('[data-test-subj="createPageTitle"').should('contain', 'Create application');
     cy.get('[data-test-subj="logSourceAccordion"]').trigger('mouseover').click();
     cy.get('[data-test-subj="searchAutocompleteTextArea"]').click();
-    cy.get('.aa-List').find('.aa-Item').should('have.length', 1);
+
+    // Wait for autocomplete list to appear and load suggestions
+    cy.get('.aa-List', { timeout: 10000 }).should('be.visible');
+    cy.get('.aa-List').find('.aa-Item', { timeout: 10000 }).should('have.length', 1);
     cy.get('.aa-Item').contains('source').should('exist');
+
     cy.focused().type('{enter}');
-    cy.get('.aa-List').find('.aa-Item').should('have.length', 1);
-    cy.get('.aa-Item').contains('=').should('exist');
+
+    // Wait for textarea to update after selection
+    cy.get('[data-test-subj="searchAutocompleteTextArea"]', { timeout: 10000 }).should('contain', 'source ');
+
+    // Wait for autocomplete to update with next suggestion (should reopen automatically after blur/focus)
+    cy.get('.aa-List', { timeout: 10000 }).should('be.visible');
+    cy.get('.aa-List').find('.aa-Item', { timeout: 10000 }).should('have.length', 1);
+    cy.get('.aa-Item', { timeout: 10000 }).contains('=').should('exist');
+
     cy.focused().type('{enter}');
+
+    // Wait for textarea to update after selection
+    cy.get('[data-test-subj="searchAutocompleteTextArea"]', { timeout: 10000 }).should('contain', 'source = ');
+
+    // Type to filter indices
     cy.focused().type('opensearch');
-    cy.get('[data-test-subj="searchAutocompleteTextArea"]').click();
-    cy.get('.aa-Item').contains('opensearch_dashboards_sample_data_flights').click();
-    cy.focused().clear();
-    cy.get('.aa-List').find('.aa-Item').should('have.length', 1);
-    cy.focused().type('{enter}');
-    cy.get('[data-test-subj="searchAutocompleteTextArea"]').should('contain', 'source ');
-    cy.focused().type('{enter}');
-    cy.get('[data-test-subj="searchAutocompleteTextArea"]').should('contain', 'source = ');
-    cy.focused().type('opensearch');
-    cy.get('[data-test-subj="searchAutocompleteTextArea"]').click();
-    cy.get('.aa-Item').contains('opensearch_dashboards_sample_data_flights').click();
-    cy.get('[data-test-subj="searchAutocompleteTextArea"]').should(
+
+    // Wait for autocomplete to show index suggestions
+    cy.get('.aa-Item', { timeout: 10000 }).contains('opensearch_dashboards_sample_data_flights').should('be.visible').click();
+
+    // Wait for selection to complete and verify textarea was updated
+    cy.get('[data-test-subj="searchAutocompleteTextArea"]', { timeout: 10000 }).should(
       'contain',
       'source = opensearch_dashboards_sample_data_flights '
     );
+
+    cy.focused().clear();
+
+    // Wait for autocomplete to reset and show initial suggestion
+    cy.get('.aa-List', { timeout: 10000 }).should('be.visible');
+    cy.get('.aa-List').find('.aa-Item', { timeout: 10000 }).should('have.length', 1);
+
+    cy.focused().type('{enter}');
+
+    // Wait for textarea to update
+    cy.get('[data-test-subj="searchAutocompleteTextArea"]', { timeout: 10000 }).should('contain', 'source ');
+
+    // Wait for autocomplete to reopen with next suggestion
+    cy.get('.aa-List', { timeout: 10000 }).should('be.visible');
+    cy.get('.aa-Item', { timeout: 10000 }).contains('=').should('be.visible');
+
+    cy.focused().type('{enter}');
+
+    // Wait for textarea to update
+    cy.get('[data-test-subj="searchAutocompleteTextArea"]', { timeout: 10000 }).should('contain', 'source = ');
+
+    cy.focused().type('opensearch');
+
+    // Wait for autocomplete to show index suggestions
+    cy.get('.aa-Item', { timeout: 10000 }).contains('opensearch_dashboards_sample_data_flights').should('be.visible').click();
+
+    // Wait for selection to complete and textarea to update
+    cy.get('[data-test-subj="searchAutocompleteTextArea"]', { timeout: 10000 }).should(
+      'contain',
+      'source = opensearch_dashboards_sample_data_flights '
+    );
+
+    // Click to manually trigger autocomplete (in case blur/focus cycle hasn't completed in CI)
+    cy.get('[data-test-subj="searchAutocompleteTextArea"]').click();
+
+    // Wait for autocomplete to open with next suggestions
+    cy.get('.aa-List', { timeout: 10000 }).should('be.visible');
+    cy.get('.aa-Item', { timeout: 10000 }).should('have.length.greaterThan', 0);
+
     cy.focused().type('{downArrow}');
     cy.focused().type('{enter}');
     cy.get('[data-test-subj="searchAutocompleteTextArea"]').should(
       'contain',
       'source = opensearch_dashboards_sample_data_flights, '
     );
+
     cy.focused().type('opensearch');
-    cy.get('[data-test-subj="searchAutocompleteTextArea"]').click();
-    cy.get('.aa-Item').contains('opensearch_dashboards_sample_data_logs').click();
-    cy.get('[data-test-subj="searchAutocompleteTextArea"]').should(
+
+    // Wait for autocomplete to show index suggestions
+    cy.get('.aa-Item', { timeout: 10000 }).contains('opensearch_dashboards_sample_data_logs').should('be.visible').click();
+
+    // Wait for selection to complete
+    cy.get('[data-test-subj="searchAutocompleteTextArea"]', { timeout: 10000 }).should(
       'contain',
       'source = opensearch_dashboards_sample_data_flights,opensearch_dashboards_sample_data_logs '
     );
+
+    // Verify autocomplete is closed after final selection
+    cy.get('.aa-List').should('not.exist');
   });
 
   it('Creates an application and redirects to application', () => {
@@ -319,21 +375,46 @@ describe('Viewing application', () => {
   });
 
   it('Opens trace detail flyout when Trace Id is clicked', () => {
+    const traceId = '03f9c770db5ee2f1caac0afc36db49ba';
     cy.get('[data-test-subj="app-analytics-traceTab"]').click();
     cy.get('[data-test-subj="globalLoadingIndicator"]').should('not.exist');
-    cy.get('[title="03f9c770db5ee2f1caac0afc36db49ba"]').click();
-    cy.get('[data-test-subj="traceDetailFlyoutTitle"]').should('be.visible');
+    cy.get(`[data-test-subj="trace-link"]:has([title="${traceId}"])`, { timeout: timeoutDelay })
+      .should('be.visible')
+      .click({ force: true });
+    cy.wait(500);
+    cy.get('body').then(($body) => {
+      if ($body.find('[data-test-subj="traceDetailFlyoutTitle"]').length === 0) {
+        cy.get(`[data-test-subj="trace-link"]:has([title="${traceId}"])`).click({ force: true });
+      }
+    });
+    cy.get('[data-test-subj="traceDetailFlyoutTitle"]', { timeout: timeoutDelay }).should(
+      'be.visible'
+    );
     cy.get('[data-test-subj="traceDetailFlyout"]').within(($flyout) => {
       cy.get('[data-test-subj="LatencyDescriptionList"]').should('contain', '225.00');
     });
     cy.get('[data-test-subj="euiFlyoutCloseButton"]').click();
     cy.get('[data-test-subj="traceDetailFlyout"]').should('not.exist');
-    cy.get('[data-test-subj="superDatePickerShowDatesButton"]').click(); //added to replace wait
-    cy.get('[title="03f9c770db5ee2f1caac0afc36db49ba"]').click();
-    cy.get('.panel-title-count').contains('(11)').should('exist');
+    cy.get('[data-test-subj="globalLoadingIndicator"]').should('not.exist');
+    cy.get('[data-test-subj="superDatePickerShowDatesButton"]').click();
+    cy.get('[data-test-subj="globalLoadingIndicator"]').should('not.exist');
+    cy.get(`[data-test-subj="trace-link"]:has([title="${traceId}"])`, { timeout: timeoutDelay })
+      .should('be.visible')
+      .click({ force: true });
+    cy.wait(500);
+    cy.get('body').then(($body) => {
+      if ($body.find('[data-test-subj="traceDetailFlyoutTitle"]').length === 0) {
+        cy.get(`[data-test-subj="trace-link"]:has([title="${traceId}"])`).click({ force: true });
+      }
+    });
+    cy.get('.panel-title-count', { timeout: timeoutDelay }).contains('(11)').should('exist');
     cy.get('[data-text="Span list"]').click();
-    cy.get('[data-test-subj="dataGridRowCell"]').contains('d67c5bb617ba9203').should('exist');
-    cy.get('[data-test-subj="dataGridRowCell"]').contains('d67c5bb617ba9203').click();
+    cy.get('[data-test-subj="dataGridRowCell"]', { timeout: timeoutDelay })
+      .contains('d67c5bb617ba9203')
+      .should('exist');
+    cy.get('[data-test-subj="dataGridRowCell"]')
+      .contains('d67c5bb617ba9203')
+      .click({ force: true });
     cy.get('[data-test-subj="spanDetailFlyout"]').should('be.visible');
     cy.get('[data-test-subj="euiFlyoutCloseButton"]').click();
     cy.get('[data-test-subj="spanDetailFlyout"]').should('not.exist');
@@ -342,10 +423,27 @@ describe('Viewing application', () => {
   it('Opens span detail flyout when Span ID is clicked', () => {
     cy.get('[data-test-subj="app-analytics-traceTab"]').click();
     cy.get('[data-test-subj="globalLoadingIndicator"]').should('not.exist');
-    cy.get('input[type="search"]').click().type(`5ff3516909562c60`);
-    cy.get('[data-test-subj="globalLoadingIndicator"]').should('not.exist');
-    cy.get('[data-test-subj="dataGridRowCell"]').contains('5ff3516909562c60').click();
-    cy.get('[data-test-subj="spanDetailFlyout"]').should('be.visible');
+    // Capture the unfiltered row count so we can assert the filter actually
+    // narrowed the grid (and therefore the async span fetch has settled)
+    // before attempting to click a cell.
+    cy.get('[data-test-subj="dataGridRowCell"]', { timeout: timeoutDelay })
+      .its('length')
+      .then((initialCount) => {
+        cy.get('[data-test-subj="search-bar-input-box"]').click().type(`5ff3516909562c60`);
+        cy.get('[data-test-subj="globalLoadingIndicator"]').should('not.exist');
+        cy.get('[data-test-subj="dataGridRowCell"]', { timeout: timeoutDelay }).should(
+          'have.length.lessThan',
+          initialCount
+        );
+      });
+    // force: true skips the actionability retry (which was losing the element
+    // reference when EuiDataGrid re-rendered mid-click) but still runs through
+    // Cypress's click pipeline — visibility is already asserted by the length
+    // check above.
+    cy.get('[data-test-subj="dataGridRowCell"]')
+      .contains('5ff3516909562c60')
+      .click({ force: true });
+    cy.get('[data-test-subj="spanDetailFlyout"]', { timeout: timeoutDelay }).should('be.visible');
     cy.get('[data-test-subj="spanDetailFlyout"]').within(($flyout) => {
       cy.get('[data-test-subj="OperationDescriptionList"]').should('contain', 'HTTP GET');
     });
@@ -369,9 +467,13 @@ describe('Viewing application', () => {
 
   it('Saves visualization #1 to panel', () => {
     cy.get('[data-test-subj="app-analytics-panelTab"]').click();
+
+    // Wait for panel to load
+    cy.get('[data-test-subj="globalLoadingIndicator"]').should('not.exist');
+
     cy.get('[data-test-subj="addVisualizationButton"]').first().click();
     cy.get('[data-test-subj="superDatePickerApplyTimeButton"]').click();
-    cy.get('[id="explorerPlotComponent"]').should('exist');
+    cy.get('[id="explorerPlotComponent"]', { timeout: 30000 }).should('exist');
     cy.get('[data-test-subj="searchAutocompleteTextArea"]').click();
     cy.get('.aa-List').find('.aa-Item').should('have.length', 11);
     cy.get('[data-test-subj="searchAutocompleteTextArea"]').focus();

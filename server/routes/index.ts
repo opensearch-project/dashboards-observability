@@ -3,7 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { ILegacyClusterClient, IRouter, Logger } from '../../../../src/core/server';
+import {
+  ILegacyClusterClient,
+  IRouter,
+  Logger,
+  OpenSearchDashboardsRequest,
+} from '../../../../src/core/server';
 import { DSLFacet } from '../services/facets/dsl_facet';
 import { PPLFacet } from '../services/facets/ppl_facet';
 import SavedObjectFacet from '../services/facets/saved_objects';
@@ -24,18 +29,43 @@ import { registerSqlRoute } from './notebooks/sqlRouter';
 import { registerVizRoute } from './notebooks/vizRouter';
 import { registerPplRoute } from './ppl';
 import { registerQueryAssistRoutes } from './query_assist/routes';
+import { MLCommonsRCFFacet } from '../services/facets/ml_commons_rcf_facet';
+import { registerMLCommonsRCFRoute } from './ml_commons_rcf';
 import { registerTraceAnalyticsDslRouter } from './trace_analytics_dsl_router';
+import { registerAlertingRoutes } from './alerting';
+import {
+  HttpOpenSearchBackend,
+  MonitorMutationService,
+  DirectQueryPrometheusBackend,
+} from '../services/alerting';
+import { CloudWatchBackend } from '../services/alerting/cloudwatch/cloudwatch_backend';
+import type {
+  CloudWatchAlarmSourceFactory,
+  CloudWatchFlagResolver,
+} from '../services/alerting/cloudwatch/types';
 
 export function setupRoutes({
   router,
   client,
   dataSourceEnabled,
   logger,
+  cloudWatch,
+  cloudWatchAlarmSourceFactory,
 }: {
   router: IRouter;
   client: ILegacyClusterClient;
   dataSourceEnabled: boolean;
   logger: Logger;
+  /**
+   * `isEnabled` is the per-request flag (`observability.cloudwatch.enabled`, dynamic config
+   * aware); `region` is the region the source queries (undefined: the source's default).
+   */
+  cloudWatch?: { isEnabled: CloudWatchFlagResolver; region?: string };
+  /**
+   * Reaches CloudWatch for one request. This plugin ships none: a deployment that can call
+   * CloudWatch with the caller's credentials passes one (as it can pass a Prometheus backend).
+   */
+  cloudWatchAlarmSourceFactory?: CloudWatchAlarmSourceFactory;
 }) {
   PanelsRouter(router);
   VisualizationsRouter(router);
@@ -56,7 +86,7 @@ export function setupRoutes({
 
   registerMetricsRoute(router, dataSourceEnabled);
   registerIntegrationsRoute(router);
-  registerDataConnectionsRoute(router, dataSourceEnabled);
+  registerDataConnectionsRoute(router, dataSourceEnabled, logger);
   registerDatasourcesRoute(router, dataSourceEnabled);
 
   // query assist is part of log explorer, which will be disabled if datasource is enabled
@@ -65,4 +95,47 @@ export function setupRoutes({
   }
 
   registerGettingStartedRoutes(router);
+  registerMLCommonsRCFRoute({ router, facet: new MLCommonsRCFFacet() });
+
+  // Alerting routes register unconditionally so the dynamic capability
+  // flag (`capabilities.observability.alertManagerEnabled`, resolved per
+  // request) can hide the UI on a per-account basis without leaving
+  // the routes unreachable when re-enabled.
+  // Only construct the genuinely stateless deps at server start. The
+  // per-request `MultiBackendAlertService` and `PrometheusMetadataService`
+  // instances — both of which hold a `SavedObjectDatasourceService` — are
+  // built inside each route handler so the per-request scoped SavedObjects
+  // client never bleeds across concurrent requests.
+  const osBackend = new HttpOpenSearchBackend(logger);
+  const promBackend = new DirectQueryPrometheusBackend(logger);
+  // MonitorMutationService delegates to HttpOpenSearchBackend — shared
+  // stateless backend + thin write-path wrapper.
+  const mutationSvc = new MonitorMutationService(osBackend, logger);
+  // RulerClient for Prometheus rule CRUD via Prometheus ruler API.
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { DirectQueryRulerClient } = require('../services/slo/ruler_client');
+  const rulerClient = new DirectQueryRulerClient(logger);
+
+  // CloudWatch backend, built per request over the deployment's source so each call carries
+  // that caller's credentials. Experimental and fail dark: for each request it needs the flag on
+  // and the deployment's source to return a source; otherwise the virtual datasource, routes and
+  // UI stay off for that request. Resolved lazily, only when the CloudWatch datasource is used.
+  const cwBackend =
+    cloudWatch && cloudWatchAlarmSourceFactory
+      ? async (request: OpenSearchDashboardsRequest) => {
+          if (!(await cloudWatch.isEnabled(request))) return undefined;
+          const source = await cloudWatchAlarmSourceFactory(request);
+          return source ? new CloudWatchBackend(logger, source) : undefined;
+        }
+      : undefined;
+
+  registerAlertingRoutes(router, {
+    osBackend,
+    promBackend,
+    mutationSvc,
+    logger,
+    rulerClient,
+    cwBackend,
+    cloudWatchRegion: cloudWatch?.region,
+  });
 }

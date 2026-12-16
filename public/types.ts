@@ -14,6 +14,7 @@ import { DataSourceManagementPluginSetup } from '../../../src/plugins/data_sourc
 import { EmbeddableSetup, EmbeddableStart } from '../../../src/plugins/embeddable/public';
 import { ManagementOverViewPluginSetup } from '../../../src/plugins/management_overview/public';
 import { NavigationPublicPluginStart } from '../../../src/plugins/navigation/public';
+import { ExplorePluginSetup } from '../../../src/plugins/explore/public';
 import { UiActionsStart } from '../../../src/plugins/ui_actions/public';
 import { VisualizationsSetup } from '../../../src/plugins/visualizations/public';
 import {
@@ -28,6 +29,10 @@ import {
   ContentManagementPluginSetup,
   ContentManagementPluginStart,
 } from '../../../src/plugins/content_management/public/types';
+import type {
+  ExploreAlertRuleKind,
+  ExploreAlertSupport,
+} from './components/alerting/explore_alert_action_gates';
 
 export interface AppPluginStartDependencies {
   navigation: NavigationPublicPluginStart;
@@ -51,10 +56,25 @@ export interface SetupDependencies {
   dataSourceManagement: DataSourceManagementPluginSetup;
   contentManagement?: ContentManagementPluginSetup;
   investigationDashboards?: unknown;
+  /** Optional — when present we register the "Create observability monitor" entry under the Logs page Actions menu. */
+  explore?: ExplorePluginSetup;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-empty-interface
-export interface ObservabilitySetup {}
+export interface ObservabilitySetup {
+  /**
+   * Which queries Explore's "Create alert rule" actions are offered for. Built in: PPL on
+   * OpenSearch index patterns and indexes (Logs), and PromQL on Prometheus connections (Metrics).
+   * A deployment that supports more adds them here, from its plugin's setup.
+   *
+   * This only controls where the actions show; the flyouts are unchanged. Add only queries the
+   * flyout can turn into a rule: PPL on an OpenSearch cluster for `logs`, and a Prometheus-backed
+   * dataset for `metrics` (its flyout uses `dataset.dataSource.id`, else `dataset.id`, as the
+   * Prometheus connection). Entries can be added, not removed.
+   */
+  exploreAlerting: {
+    addSupported: (kind: ExploreAlertRuleKind, support: ExploreAlertSupport) => void;
+  };
+}
 
 export interface ObservabilityStart {
   renderAccelerationDetailsFlyout: ({

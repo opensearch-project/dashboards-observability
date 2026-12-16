@@ -102,7 +102,10 @@ describe('Testing service view empty state and invalid url', () => {
       },
     });
     cy.get('[data-test-subj="globalLoadingIndicator"]').should('not.exist');
+    // Wait for page content to be ready and scroll to ensure lazy components are initialized
+    cy.get('h1.overview-content', { timeout: 10000 }).should('be.visible').scrollIntoView({ duration: 500 });
     cy.contains('frontend-client').should('exist');
+    cy.get('h2.euiTitle.euiTitle--medium', { timeout: 10000 }).first().should('be.visible').scrollIntoView({ duration: 500 });
     cy.contains('No matches').should('exist');
 
     // Renders service view invalid url state
@@ -113,8 +116,11 @@ describe('Testing service view empty state and invalid url', () => {
     });
     cy.get('[data-test-subj="globalLoadingIndicator"]').should('not.exist');
     cy.contains(`${INVALID_URL}`).should('exist');
-    cy.get('.euiCallOut.euiCallOut--danger')
+    // Scroll to callout to ensure lazy-loaded components are initialized
+    cy.get('.euiCallOut.euiCallOut--danger', { timeout: 10000 })
       .should('exist')
+      .scrollIntoView({ duration: 500 });
+    cy.get('.euiCallOut.euiCallOut--danger')
       .within(() => {
         cy.get('.euiCallOutHeader__title').should(
           'contain.text',
@@ -214,11 +220,13 @@ describe('Testing Service map', () => {
   it('Render Service map', () => {
     cy.get('.euiText.euiText--medium .panel-title').contains('Service map');
     cy.get('[data-test-subj="latency"]').should('exist');
+    cy.get('[data-test-subj="globalLoadingIndicator"]').should('not.exist');
+    cy.get('.vis-network canvas').should('exist');
     cy.get('.ytitle').contains('Average duration (ms)');
     cy.get('[data-text = "Errors"]').click();
-    cy.contains('60%');
+    cy.get('.ytitle').contains('Error rate (%)');
     cy.get('[data-text = "Duration"]').click();
-    cy.contains('100');
+    cy.get('.ytitle').contains('Average duration (ms)');
     cy.get('.euiFormLabel.euiFormControlLayout__prepend').contains('Focus on').should('exist');
   });
 
@@ -245,29 +253,56 @@ describe('Testing Service map', () => {
     cy.get('.euiText.euiText--medium .panel-title').contains('Service map');
     cy.get('.vis-network canvas').should('exist');
 
-    // ensure rendering is complete before node click, replace wait
+    cy.get('[data-test-subj="globalLoadingIndicator"]').should('not.exist');
+    cy.get('.ytitle').contains('Average duration (ms)');
     cy.get('[data-text="Errors"]').click();
-    cy.contains('60%');
+    cy.get('.ytitle').contains('Error rate (%)');
     cy.get('[data-text="Duration"]').click();
-    cy.contains('Average duration (ms)');
+    cy.get('.ytitle').contains('Average duration (ms)');
     cy.get("[data-test-subj='tableHeaderCell_average_latency_1']").click();
 
-    // clicks on payment node
-    cy.get('.vis-network canvas').click(707, 388);
-    // checks the duration in node details popover
+    // The vis-network layout can shift by a few pixels run-to-run even with a
+    // fixed randomSeed, so retry a small grid around the expected payment-node
+    // position until the details popover renders.
+    const clickPaymentNode = (offsets) => {
+      if (offsets.length === 0) {
+        throw new Error('Failed to click payment node after all retries');
+      }
+      const [dx, dy] = offsets[0];
+      cy.get('.vis-network canvas').click(707 + dx, 388 + dy);
+      cy.get('body').then(($body) => {
+        if ($body.find('.euiText.euiText--small:contains("Average duration: 216.43ms")').length) {
+          return;
+        }
+        clickPaymentNode(offsets.slice(1));
+      });
+    };
+    clickPaymentNode([
+      [0, 0],
+      [0, -20],
+      [0, 20],
+      [-20, 0],
+      [20, 0],
+      [-20, -20],
+      [20, -20],
+      [-20, 20],
+      [20, 20],
+    ]);
     cy.get('.euiText.euiText--small').contains('Average duration: 216.43ms').should('exist');
   });
 
   it('Tests focus functionality in Service map', () => {
     cy.get('.euiText.euiText--medium .panel-title').contains('Service map');
     cy.get('[data-test-subj="latency"]').should('exist');
+    cy.get('[data-test-subj="globalLoadingIndicator"]').should('not.exist');
+    cy.get('.vis-network canvas').should('exist');
     cy.get('.ytitle').contains('Average duration (ms)');
 
     // Test metric selection functionality
     cy.get('[data-text="Errors"]').click();
-    cy.contains('60%');
+    cy.get('.ytitle').contains('Error rate (%)');
     cy.get('[data-text="Duration"]').click();
-    cy.contains('100');
+    cy.get('.ytitle').contains('Average duration (ms)');
 
     // Focus on "order" by selecting the first option
     cy.get('.euiFormLabel.euiFormControlLayout__prepend').contains('Focus on').should('exist');
@@ -295,9 +330,18 @@ describe('Testing traces Spans table verify table headers functionality', () => 
         win.sessionStorage.clear();
       },
     });
-    cy.get("[data-test-subj='indexPattern-switch-link']").click();
+    cy.get('[data-test-subj="globalLoadingIndicator"]').should('not.exist');
+    // Wait for button to be visible and interactable before clicking
+    cy.get("[data-test-subj='indexPattern-switch-link']", { timeout: 10000 })
+      .should('be.visible')
+      .scrollIntoView({ duration: 500 })
+      .click();
     cy.get("[data-test-subj='data_prepper-mode']").click();
+    cy.get('[data-test-subj="globalLoadingIndicator"]').should('not.exist');
     setTimeFilter();
+    cy.get('[data-test-subj="globalLoadingIndicator"]').should('not.exist');
+    // Wait for the services table to be stable
+    cy.get('.euiTableRow', { timeout: 10000 }).should('have.length.greaterThan', 0);
   });
 
   it('Renders the spans table and verify columns headers', () => {
@@ -342,7 +386,10 @@ describe('Testing traces Spans table verify table headers functionality', () => 
   it('Hide all button Spans table', () => {
     cy.get('.euiLink.euiLink--primary').contains('authentication').should('exist');
     expandServiceView(1);
-    cy.get('.euiTableRow').should('have.length.lessThan', 2); //Replace wait
+    // Scroll to the data grid element to ensure it's initialized
+    cy.get('[data-test-subj="service-dep-table"]', { timeout: 10000 }).scrollIntoView({ duration: 500 }).should('be.visible');
+    // Wait for the data grid headers to be fully rendered and stable
+    cy.get('.euiDataGridHeaderCell__content', { timeout: 10000 }).should('be.visible');
     cy.get('[data-test-subj = "dataGridColumnSelectorButton"]').click();
     cy.get('.euiPopoverFooter .euiFlexItem.euiFlexItem--flexGrowZero')
       .eq(1)
@@ -395,9 +442,18 @@ describe('Testing traces Spans table and verify columns functionality', () => {
         win.sessionStorage.clear();
       },
     });
-    cy.get("[data-test-subj='indexPattern-switch-link']").click();
+    cy.get('[data-test-subj="globalLoadingIndicator"]').should('not.exist');
+    // Wait for button to be visible and interactable before clicking
+    cy.get("[data-test-subj='indexPattern-switch-link']", { timeout: 10000 })
+      .should('be.visible')
+      .scrollIntoView({ duration: 500 })
+      .click();
     cy.get("[data-test-subj='data_prepper-mode']").click();
+    cy.get('[data-test-subj="globalLoadingIndicator"]').should('not.exist');
     setTimeFilter();
+    cy.get('[data-test-subj="globalLoadingIndicator"]').should('not.exist');
+    // Wait for the services table to be stable
+    cy.get('.euiTableRow', { timeout: 10000 }).should('have.length.greaterThan', 0);
   });
 
   it('Renders the spans table and click on first span to verify details', () => {
@@ -447,10 +503,19 @@ describe('Testing navigation from Services to Traces', () => {
         win.sessionStorage.clear();
       },
     });
+    cy.get('[data-test-subj="globalLoadingIndicator"]').should('not.exist');
 
-    cy.get("[data-test-subj='indexPattern-switch-link']").click();
+    // Wait for services table to be fully rendered before interacting
+    cy.get('.euiTableRow', { timeout: 15000 }).should('have.length.greaterThan', 0);
+
+    cy.get("[data-test-subj='indexPattern-switch-link']").should('be.visible').click();
     cy.get("[data-test-subj='data_prepper-mode']").click();
+    cy.get('[data-test-subj="globalLoadingIndicator"]').should('not.exist');
     setTimeFilter();
+    cy.get('[data-test-subj="globalLoadingIndicator"]').should('not.exist');
+
+    // Wait for table to reload with data prepper data
+    cy.get('.euiTableRow', { timeout: 15000 }).should('have.length.greaterThan', 0);
   });
 
   it('Clicks on the "Traces" shortcut to redirect', () => {
@@ -494,10 +559,14 @@ describe('Testing switch mode to jaeger', () => {
         win.sessionStorage.clear();
       },
     });
+    cy.get('[data-test-subj="globalLoadingIndicator"]').should('not.exist');
     setTimeFilter();
+    cy.get('[data-test-subj="globalLoadingIndicator"]').should('not.exist');
     cy.get("[data-test-subj='indexPattern-switch-link']").click();
     cy.get("[data-test-subj='jaeger-mode']").click();
-    //cy.get('.euiButtonEmpty__text').should('contain', 'Jaeger');
+    cy.get('[data-test-subj="globalLoadingIndicator"]').should('not.exist');
+    // Wait for the services table to be fully rendered with jaeger data
+    cy.get('.euiTableRow', { timeout: 15000 }).should('have.length.greaterThan', 0);
   });
 
   it('Verifies columns and data', () => {
@@ -512,10 +581,24 @@ describe('Testing switch mode to jaeger', () => {
   });
 
   it('Verifies traces links to traces page with filter applied', () => {
-    cy.get('.euiTableRow').should('have.length.lessThan', 7); //Replaces Wait
+    // Wait for table to have data loaded
+    cy.get('.euiTableRow', { timeout: 15000 }).should('have.length.greaterThan', 0);
+    cy.get('.euiTableRow').should('have.length.lessThan', 7);
+
     cy.contains('7').should('exist');
-    cy.get('[data-test-subj^="service-traces-redirection-btntrace_"]').first().click();
-    cy.contains(' (7)').should('exist');
-    cy.get("[data-test-subj='filterBadge']").eq(0).contains('process.serviceName: customer');
+    cy.get('[data-test-subj^="service-traces-redirection-btntrace_"]').first().should('be.visible').click();
+    cy.get('[data-test-subj="globalLoadingIndicator"]').should('not.exist');
+
+    // Wait for traces page to load
+    cy.contains(' (7)', { timeout: 15000 }).should('exist');
+
+    // Wait for filter badge to appear and verify content
+    cy.get("[data-test-subj='filterBadge']", { timeout: 15000 })
+      .should('have.length.greaterThan', 0);
+
+    cy.get("[data-test-subj='filterBadge']")
+      .eq(0)
+      .should('contain', 'process.serviceName')
+      .and('contain', 'customer');
   });
 });

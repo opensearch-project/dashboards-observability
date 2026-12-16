@@ -4,8 +4,6 @@
  */
 
 import { fireEvent, render } from '@testing-library/react';
-import { configure } from 'enzyme';
-import Adapter from 'enzyme-adapter-react-16';
 import DSLService from 'public/services/requests/dsl';
 import React from 'react';
 import { Autocomplete } from './autocomplete';
@@ -17,19 +15,17 @@ import {
 } from '../../../../common/constants/autocomplete';
 import { act } from 'react-dom/test-utils';
 
-configure({ adapter: new Adapter() });
-
 describe('renders autocomplete', function () {
   const query = '';
   const tempQuery = '';
   const handleQueryChange = jest.fn();
   const handleQuerySearch = jest.fn();
-  const dslService = ({
+  const dslService = {
     http: jest.fn(),
     fetch: jest.fn(),
     fetchIndices: jest.fn(),
     fetchFields: jest.fn(),
-  } as unknown) as DSLService;
+  } as unknown as DSLService;
   const getSuggestions = jest.fn();
   const onItemSelect = jest.fn();
   const utils = render(
@@ -53,19 +49,19 @@ describe('renders autocomplete', function () {
     act(() => {
       fireEvent.change(searchBar, { target: { value: 'new query' } });
     });
-    expect(handleQueryChange).toBeCalledWith('new query');
+    expect(handleQueryChange).toHaveBeenCalledWith('new query');
   });
 
   it('handles query search on shift enter', () => {
     act(() => {
       fireEvent.keyDown(searchBar, { keyCode: 13, shiftKey: true });
     });
-    expect(handleQuerySearch).toBeCalled();
+    expect(handleQuerySearch).toHaveBeenCalled();
   });
 });
 
 describe('autocomplete logic', function () {
-  const dslService = ({
+  const dslService = {
     http: jest.fn(),
     fetch: jest
       .fn()
@@ -95,7 +91,7 @@ describe('autocomplete logic', function () {
         },
       },
     }),
-  } as unknown) as DSLService;
+  } as unknown as DSLService;
 
   it('suggests source if empty', async () => {
     const input = '';
@@ -108,7 +104,7 @@ describe('autocomplete logic', function () {
       },
     ] as AutocompleteItem[];
     const suggestion = await parseGetSuggestions('', input, dslService);
-    expect(dslService.fetchIndices).toBeCalled();
+    expect(dslService.fetchIndices).toHaveBeenCalled();
     expect(suggestion).toStrictEqual(expected);
   });
 
@@ -198,7 +194,7 @@ describe('autocomplete logic', function () {
       };
     }) as AutocompleteItem[];
     const suggestion = await parseGetSuggestions('', input, dslService);
-    expect(dslService.fetchFields).toBeCalled();
+    expect(dslService.fetchFields).toHaveBeenCalled();
     expect(suggestion).toStrictEqual(expected);
   });
 
@@ -227,11 +223,11 @@ describe('autocomplete logic', function () {
       },
     ] as AutocompleteItem[];
     const suggestion = await parseGetSuggestions('', input, dslService);
-    expect(dslService.fetch).toBeCalled();
+    expect(dslService.fetch).toHaveBeenCalled();
     expect(suggestion).toStrictEqual(expected);
   });
 
-  it('suggests data after where str_field = ', async () => {
+  it('suggests data after where str_field =', async () => {
     const input = 'source = test_index | where str_field = ';
     const expected = [
       {
@@ -298,11 +294,11 @@ describe('autocomplete logic', function () {
       },
     ] as AutocompleteItem[];
     const suggestion = await parseGetSuggestions('', input, dslService);
-    expect(dslService.fetch).toBeCalled();
+    expect(dslService.fetch).toHaveBeenCalled();
     expect(suggestion).toStrictEqual(expected);
   });
 
-  it('suggests data after where bool_field = ', async () => {
+  it('suggests data after where bool_field =', async () => {
     const input = 'source = test_index | where bool_field = ';
     const expected = [
       {
@@ -401,7 +397,7 @@ describe('autocomplete logic', function () {
       },
     ] as AutocompleteItem[];
     const suggestion = await parseGetSuggestions('', input, dslService);
-    expect(dslService.fetch).toBeCalled();
+    expect(dslService.fetch).toHaveBeenCalled();
     expect(suggestion).toStrictEqual(expected);
   });
 
@@ -665,7 +661,7 @@ describe('autocomplete logic', function () {
     expect(suggestion).toStrictEqual(expected);
   });
 
-  it('suggests fields after fields str_field, ', async () => {
+  it('suggests fields after fields str_field,', async () => {
     const input = 'source = test_index | fields str_field , ';
     const expected = [
       {

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { fireEvent, render } from '@testing-library/react';
+import { fireEvent, render, waitFor } from '@testing-library/react';
 import React, { ComponentProps } from 'react';
 import { Timechart } from '../timechart';
 
@@ -51,11 +51,13 @@ describe('<Timechart /> spec', () => {
     fireEvent.change(component.getByTestId('eventAnalytics__EventIntervalSelect'), {
       target: { value: 'w' },
     });
-    expect(props.onChangeInterval).toBeCalledWith('w');
+    expect(props.onChangeInterval).toHaveBeenCalledWith('w');
   });
 
-  it('should match snapshot', () => {
-    const { component } = renderTimechart();
-    expect(component.container).toMatchSnapshot();
+  it('should match snapshot', async () => {
+    renderTimechart();
+    await waitFor(() => {
+      expect(document.body).toMatchSnapshot();
+    });
   });
 });

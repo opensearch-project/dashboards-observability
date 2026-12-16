@@ -16,6 +16,7 @@ import {
 } from '../../../../src/core/public';
 import { DashboardStart } from '../../../../src/plugins/dashboard/public';
 import { DataSourcePluginStart } from '../../../../src/plugins/data_source/public';
+import { DataPublicPluginStart } from '../../../../src/plugins/data/public';
 import PPLService from '../services/requests/ppl';
 import { NavigationPublicPluginStart } from '../../../../src/plugins/navigation/public';
 import { ContentManagementPluginStart } from '../../../../src/plugins/content_management/public';
@@ -33,10 +34,15 @@ class CoreRefs {
   public application?: ApplicationStart;
   public queryAssistEnabled?: boolean;
   public summarizeEnabled?: boolean;
+  public sloEnabled?: boolean;
+  /** APM service Infrastructure tab (`observability.apmInfrastructure.enabled`). */
+  public apmInfrastructureEnabled?: boolean;
+  public cloudwatchEnabled?: boolean;
   public dashboard?: DashboardStart;
   public dashboardProviders?: unknown;
   public overlays?: OverlayStart;
   public dataSource?: DataSourcePluginStart;
+  public data?: DataPublicPluginStart;
   public navigation?: NavigationPublicPluginStart;
   public contentManagement?: ContentManagementPluginStart;
   public workspaces?: WorkspacesStart;
