@@ -25,6 +25,7 @@ import {
   AvailabilityThreshold,
   ErrorRateThreshold,
 } from './filters';
+import { METRIC_LABELS } from '../../common/metric_definitions';
 
 // Initial item limit for checkbox lists (matching services home)
 const INITIAL_ITEM_LIMIT = 5;
@@ -415,7 +416,7 @@ export const OperationFilterSidebar: React.FC<OperationFilterSidebarProps> = ({
         id="errorRateThresholdAccordion"
         buttonContent={
           <EuiText size="xs">
-            <strong>Error rate</strong>
+            <strong>{METRIC_LABELS.errorRate}</strong>
           </EuiText>
         }
         initialIsOpen={true}
@@ -433,7 +434,7 @@ export const OperationFilterSidebar: React.FC<OperationFilterSidebarProps> = ({
           />
         ) : (
           <EuiText size="xs" color="subdued">
-            No error rate thresholds
+            No client error rate thresholds
           </EuiText>
         )}
       </EuiAccordion>

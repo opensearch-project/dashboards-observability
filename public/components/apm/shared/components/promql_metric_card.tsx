@@ -4,7 +4,7 @@
  */
 
 import React, { useRef, useEffect, useMemo, useState } from 'react';
-import { EuiLoadingChart, EuiPanel, EuiIcon, EuiToolTip } from '@elastic/eui';
+import { EuiPanel, EuiIcon, EuiToolTip } from '@elastic/eui';
 import * as echarts from 'echarts';
 import { i18n } from '@osd/i18n';
 import { usePromQLChartData, isResolutionExceededError } from '../hooks/use_promql_chart_data';
@@ -13,6 +13,8 @@ import { TimeRange, MetricDataPoint } from '../../common/types/service_details_t
 import { APM_CONSTANTS, SERVICE_DETAILS_CONSTANTS } from '../../common/constants';
 import './promql_metric_card.scss';
 import { useChartResize } from '../hooks/use_chart_resize';
+import { useInstantValue } from '../hooks/use_instant_value';
+import { KpiLoading } from './loading_states';
 
 export interface PromQLMetricCardProps {
   title: string;
@@ -29,6 +31,12 @@ export interface PromQLMetricCardProps {
   secondaryValue?: number; // Optional external secondary value (e.g., rate)
   secondaryFormatValue?: (value: number) => string; // Formatter for secondary value
   secondaryLabel?: string; // Label for secondary value (e.g., "rate", "latest")
+  /**
+   * Headline value as a windowed ratio of sums (see getQueryServiceFaultRateWindow), the same
+   * number the catalog and top lists show for the window. The chart and trend stay per-step.
+   * While it loads the headline is "-"; if it fails the per-step average is shown instead.
+   */
+  windowValueQuery?: string;
   divisor?: number; // When showTotal, avgValue = sum(data_points) / divisor (e.g., time range in seconds for req/s)
 }
 
@@ -68,6 +76,7 @@ export const PromQLMetricCard: React.FC<PromQLMetricCardProps> = ({
   secondaryFormatValue,
   secondaryLabel,
   divisor,
+  windowValueQuery,
 }) => {
   const chartRef = useRef<HTMLDivElement>(null);
   const chartInstance = useRef<echarts.ECharts | null>(null);
@@ -82,6 +91,14 @@ export const PromQLMetricCard: React.FC<PromQLMetricCardProps> = ({
     prometheusConnectionId,
     refreshTrigger,
     resolution: RESOLUTION_LOW,
+  });
+
+  // Headline value for the window (ratio of sums), when the card has one
+  const windowValue = useInstantValue({
+    query: windowValueQuery,
+    timeRange,
+    prometheusConnectionId,
+    refreshTrigger,
   });
 
   // Get chart data from first series
@@ -142,7 +159,14 @@ export const PromQLMetricCard: React.FC<PromQLMetricCardProps> = ({
   // Determine primary value:
   // - When divisor is provided OR showTotal is true, use avgValue (sum / divisor or sum / count)
   // - Otherwise, use the latest value from the query
-  const primaryValue = showTotal || divisor ? avgValue : latestValue;
+  const perStepValue = showTotal || divisor ? avgValue : latestValue;
+  const primaryValue = !windowValueQuery
+    ? perStepValue
+    : windowValue.value !== null
+      ? windowValue.value
+      : windowValue.isLoading
+        ? null
+        : perStepValue;
 
   // Format the display value
   const displayValue = useMemo(() => {
@@ -316,7 +340,7 @@ export const PromQLMetricCard: React.FC<PromQLMetricCardProps> = ({
 
         <div className="promql-metric-card__value-container">
           {isLoading ? (
-            <EuiLoadingChart size="m" mono />
+            <KpiLoading />
           ) : error ? (
             isResolutionExceededError(error) ? (
               <EuiToolTip

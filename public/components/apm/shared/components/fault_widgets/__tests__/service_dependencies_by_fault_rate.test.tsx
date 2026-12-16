@@ -59,7 +59,7 @@ describe('ServiceDependenciesByFaultRate', () => {
 
       const { container } = render(<ServiceDependenciesByFaultRate {...defaultProps} />);
 
-      expect(container.querySelector('.euiLoadingSpinner')).toBeInTheDocument();
+      expect(screen.getByTestId('apmLoadingPanel')).toBeInTheDocument();
     });
 
     it('should show title during loading', () => {
@@ -71,7 +71,7 @@ describe('ServiceDependenciesByFaultRate', () => {
 
       render(<ServiceDependenciesByFaultRate {...defaultProps} />);
 
-      expect(screen.getByText('Top dependencies by fault rate')).toBeInTheDocument();
+      expect(screen.getByText('Top dependencies by server error rate')).toBeInTheDocument();
     });
   });
 
@@ -87,7 +87,7 @@ describe('ServiceDependenciesByFaultRate', () => {
 
       expect(
         screen.getByText(
-          'Prometheus connection required. Configure a Prometheus data source to view dependency fault rate metrics.'
+          'Prometheus connection required. Configure a Prometheus data source to view dependency server error rate metrics.'
         )
       ).toBeInTheDocument();
     });
@@ -103,23 +103,24 @@ describe('ServiceDependenciesByFaultRate', () => {
 
       expect(
         screen.getByText(
-          'Prometheus connection required. Configure a Prometheus data source to view dependency fault rate metrics.'
+          'Prometheus connection required. Configure a Prometheus data source to view dependency server error rate metrics.'
         )
       ).toBeInTheDocument();
     });
 
-    it('should display generic error message for other errors', () => {
+    it('shows a quiet grey failure state (not a callout) with the cause.', () => {
       mockUseServiceDependenciesByFaultRate.mockReturnValue({
         data: null,
         isLoading: false,
         error: new Error('Query timeout'),
+        refetch: jest.fn(),
       });
 
-      render(<ServiceDependenciesByFaultRate {...defaultProps} />);
+      const { container } = render(<ServiceDependenciesByFaultRate {...defaultProps} />);
 
-      expect(
-        screen.getByText('Error loading dependency fault rate data: Query timeout')
-      ).toBeInTheDocument();
+      expect(screen.getByText('Couldn’t load the top dependencies')).toBeInTheDocument();
+      expect(screen.getByTestId('apmErrorCause')).toHaveTextContent('took too long');
+      expect(container.querySelector('.euiCallOut')).not.toBeInTheDocument();
     });
   });
 
@@ -133,7 +134,9 @@ describe('ServiceDependenciesByFaultRate', () => {
 
       render(<ServiceDependenciesByFaultRate {...defaultProps} />);
 
-      expect(screen.getByText('No dependency fault rate data available')).toBeInTheDocument();
+      expect(
+        screen.getByText('No dependency server error rate data available')
+      ).toBeInTheDocument();
     });
 
     it('should show no data message when dependencies is null', () => {
@@ -145,7 +148,9 @@ describe('ServiceDependenciesByFaultRate', () => {
 
       render(<ServiceDependenciesByFaultRate {...defaultProps} />);
 
-      expect(screen.getByText('No dependency fault rate data available')).toBeInTheDocument();
+      expect(
+        screen.getByText('No dependency server error rate data available')
+      ).toBeInTheDocument();
     });
   });
 
@@ -159,7 +164,7 @@ describe('ServiceDependenciesByFaultRate', () => {
 
       render(<ServiceDependenciesByFaultRate {...defaultProps} />);
 
-      expect(screen.getByText('Top dependencies by fault rate')).toBeInTheDocument();
+      expect(screen.getByText('Top dependencies by server error rate')).toBeInTheDocument();
     });
 
     it('should render dependency services', () => {
@@ -201,7 +206,7 @@ describe('ServiceDependenciesByFaultRate', () => {
 
       // EuiBasicTable renders column headers multiple times (for mobile and desktop)
       expect(screen.getAllByText('Dependency service').length).toBeGreaterThan(0);
-      expect(screen.getAllByText('Fault rate').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Server error rate').length).toBeGreaterThan(0);
     });
   });
 

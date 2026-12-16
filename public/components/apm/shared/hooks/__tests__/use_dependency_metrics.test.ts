@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { useDependencyMetrics } from '../use_dependency_metrics';
 import { PromQLSearchService } from '../../../query_services/promql_search_service';
 import { useApmConfig } from '../../../config/apm_config_context';
@@ -31,6 +31,7 @@ jest.mock('../../../query_services/query_requests/promql_queries', () => ({
   getQueryAllDependenciesErrorRateAvg: jest.fn(() => 'mock_error_rate_avg_query'),
   getQueryAllDependenciesAvailabilityAvg: jest.fn(() => 'mock_availability_avg_query'),
   getQueryAllDependenciesRequestCountTotal: jest.fn(() => 'mock_request_count_total_query'),
+  getQueryAllDependenciesFaultRateAvg: jest.fn(() => 'mock_fault_rate_avg_query'),
 }));
 
 describe('useDependencyMetrics', () => {
@@ -140,7 +141,7 @@ describe('useDependencyMetrics', () => {
       });
 
       expect(result.current.isLoading).toBe(false);
-      expect(mockExecuteInstantQuery).toHaveBeenCalledTimes(4);
+      expect(mockExecuteInstantQuery).toHaveBeenCalledTimes(5);
 
       // Key is "serviceName:remoteOperation"
       const metrics = result.current.metrics.get('cart:AddItem');
@@ -260,6 +261,41 @@ describe('useDependencyMetrics', () => {
 
       // Response has empty remoteOperation which defaults to 'unknown'
       expect(result.current.metrics.has('cart:unknown')).toBe(true);
+    });
+  });
+
+  describe('fault rate and failed queries', () => {
+    const row = (Value: string) => ({ remoteService: 'cart', remoteOperation: 'AddItem', Value });
+
+    it('returns the fault rate (5xx) separately from the error rate (4xx)', async () => {
+      // Order: latency, error rate, availability, request count, fault rate.
+      mockExecuteInstantQuery
+        .mockResolvedValueOnce(createMockResponse([]))
+        .mockResolvedValueOnce(createMockResponse([row('0')]))
+        .mockResolvedValueOnce(createMockResponse([row('86')]))
+        .mockResolvedValueOnce(createMockResponse([row('50')]))
+        .mockResolvedValueOnce(createMockResponse([row('14')]));
+      const { result } = renderHook(() => useDependencyMetrics(defaultParams));
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      const m = result.current.metrics.get('cart:AddItem');
+      expect(m?.errorRate).toBe(0);
+      expect(m?.faultRate).toBe(14);
+      expect(m?.availability).toBe(86);
+    });
+
+    it('leaves a column undefined (not 0%) when its query failed', async () => {
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+      mockExecuteInstantQuery
+        .mockResolvedValueOnce(createMockResponse([]))
+        .mockResolvedValueOnce(createMockResponse([row('0')]))
+        .mockRejectedValueOnce(new Error('availability query failed'))
+        .mockResolvedValueOnce(createMockResponse([row('50')]))
+        .mockResolvedValueOnce(createMockResponse([row('14')]));
+      const { result } = renderHook(() => useDependencyMetrics(defaultParams));
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      const m = result.current.metrics.get('cart:AddItem');
+      expect(m?.availability).toBeUndefined();
+      expect(m?.faultRate).toBe(14);
     });
   });
 
@@ -394,6 +430,19 @@ describe('useDependencyMetrics', () => {
       renderHook(() => useDependencyMetrics(defaultParams));
 
       expect(PromQLSearchService).toHaveBeenCalledWith('prometheus-1', undefined);
+    });
+  });
+
+  describe('refetch', () => {
+    it('re-runs the metrics queries even when no other input changed', async () => {
+      mockExecuteInstantQuery.mockResolvedValue(createMockResponse([]));
+      const { result } = renderHook(() => useDependencyMetrics(defaultParams));
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      const callsAfterFirstLoad = mockExecuteInstantQuery.mock.calls.length;
+      expect(callsAfterFirstLoad).toBe(5);
+
+      act(() => result.current.refetch());
+      await waitFor(() => expect(mockExecuteInstantQuery.mock.calls.length).toBe(10));
     });
   });
 });

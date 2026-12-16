@@ -97,6 +97,7 @@ import { LegacyBanner } from '../../shared/components/legacy_banner';
 import { ServiceCorrelationsFlyout } from '../../shared/components/service_correlations_flyout';
 import './application_map.scss';
 import '../../shared/styles/apm_common.scss';
+import { ApmErrorState } from '../../shared/components/apm_error_state';
 
 /**
  * URL parameter validation constants
@@ -1116,17 +1117,13 @@ export const ApplicationMapPage: React.FC<ApplicationMapPageProps> = ({
           <HeaderControlledComponentsWrapper components={[settingsButton]} />
           <EuiPageContent>
             <EuiPageContentBody>
-              <EuiCallOut title={i18nTexts.error.title} color="danger" iconType="alert">
-                <p>{mapError.message}</p>
-                <EuiButton
-                  size="s"
-                  color="danger"
-                  onClick={retryMap}
-                  data-test-subj="mapErrorRetry"
-                >
-                  {i18nTexts.error.retryButton}
-                </EuiButton>
-              </EuiCallOut>
+              <ApmErrorState
+                title={i18nTexts.error.title}
+                error={mapError}
+                onRetry={retryMap}
+                onOpenSettings={() => setIsSettingsModalVisible(true)}
+                data-test-subj="mapError"
+              />
             </EuiPageContentBody>
           </EuiPageContent>
         </EuiPageBody>

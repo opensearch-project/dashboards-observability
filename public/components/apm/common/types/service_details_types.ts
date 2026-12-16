@@ -167,8 +167,12 @@ export interface OperationMetrics {
   p50Duration: number;
   p90Duration: number;
   p99Duration: number;
-  errorRate: number;
-  availability: number;
+  /** Fault rate (5xx), %. Undefined when its query failed (shown as "-", never as 0%). */
+  faultRate?: number;
+  /** Error rate (4xx), %. Undefined when its query failed. */
+  errorRate?: number;
+  /** 100% - fault rate. Undefined when its query failed. */
+  availability?: number;
   dependencyCount: number;
   requestCount: number;
 }
@@ -180,7 +184,9 @@ export interface DependencyMetrics {
   p50Duration: number;
   p90Duration: number;
   p99Duration: number;
-  errorRate: number;
-  availability: number;
+  /** Fault rate (5xx), %. Undefined when its query failed (shown as "-", never as 0%). */
+  faultRate?: number;
+  errorRate?: number;
+  availability?: number;
   requestCount: number;
 }

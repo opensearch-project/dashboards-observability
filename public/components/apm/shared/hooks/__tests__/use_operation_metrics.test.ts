@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { useOperationMetrics } from '../use_operation_metrics';
 import { PromQLSearchService } from '../../../query_services/promql_search_service';
 import { useApmConfig } from '../../../config/apm_config_context';
@@ -30,6 +30,7 @@ jest.mock('../../../query_services/query_requests/promql_queries', () => ({
   getQueryAllOperationsErrorRateAvg: jest.fn(() => 'mock_error_rate_avg_query'),
   getQueryAllOperationsAvailabilityAvg: jest.fn(() => 'mock_availability_avg_query'),
   getQueryAllOperationsRequestCountTotal: jest.fn(() => 'mock_request_count_total_query'),
+  getQueryAllOperationsFaultRateAvg: jest.fn(() => 'mock_fault_rate_avg_query'),
 }));
 
 describe('useOperationMetrics', () => {
@@ -113,7 +114,7 @@ describe('useOperationMetrics', () => {
       });
 
       expect(result.current.isLoading).toBe(false);
-      expect(mockExecuteInstantQuery).toHaveBeenCalledTimes(4);
+      expect(mockExecuteInstantQuery).toHaveBeenCalledTimes(5);
 
       const metrics = result.current.metrics.get('GET /api/users');
       expect(metrics).toBeDefined();
@@ -212,6 +213,41 @@ describe('useOperationMetrics', () => {
       expect(result.current.metrics.size).toBe(2);
       expect(result.current.metrics.has('GET /api/users')).toBe(true);
       expect(result.current.metrics.has('POST /api/orders')).toBe(true);
+    });
+  });
+
+  describe('fault rate and failed queries', () => {
+    it('returns the fault rate (5xx) separately from the error rate (4xx)', async () => {
+      // Order: latency, error rate, availability, request count, fault rate.
+      mockExecuteInstantQuery
+        .mockResolvedValueOnce(createMockResponse([]))
+        .mockResolvedValueOnce(createMockResponse([{ operation: 'GET /api/users', Value: '0' }]))
+        .mockResolvedValueOnce(createMockResponse([{ operation: 'GET /api/users', Value: '24' }]))
+        .mockResolvedValueOnce(createMockResponse([{ operation: 'GET /api/users', Value: '50' }]))
+        .mockResolvedValueOnce(createMockResponse([{ operation: 'GET /api/users', Value: '76' }]));
+      const { result } = renderHook(() => useOperationMetrics(defaultParams));
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      const m = result.current.metrics.get('GET /api/users');
+      // Low availability is explained by the fault rate, not by a (zero) error rate.
+      expect(m?.errorRate).toBe(0);
+      expect(m?.faultRate).toBe(76);
+      expect(m?.availability).toBe(24);
+    });
+
+    it('leaves a column undefined (not 0%) when its query failed', async () => {
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+      mockExecuteInstantQuery
+        .mockResolvedValueOnce(createMockResponse([]))
+        .mockRejectedValueOnce(new Error('error rate query failed'))
+        .mockResolvedValueOnce(createMockResponse([{ operation: 'GET /api/users', Value: '24' }]))
+        .mockResolvedValueOnce(createMockResponse([{ operation: 'GET /api/users', Value: '50' }]))
+        .mockRejectedValueOnce(new Error('fault rate query failed'));
+      const { result } = renderHook(() => useOperationMetrics(defaultParams));
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      const m = result.current.metrics.get('GET /api/users');
+      expect(m?.errorRate).toBeUndefined();
+      expect(m?.faultRate).toBeUndefined();
+      expect(m?.availability).toBe(24);
     });
   });
 
@@ -330,6 +366,19 @@ describe('useOperationMetrics', () => {
       renderHook(() => useOperationMetrics(defaultParams));
 
       expect(PromQLSearchService).toHaveBeenCalledWith('prometheus-1', undefined);
+    });
+  });
+
+  describe('refetch', () => {
+    it('re-runs the metrics queries even when no other input changed', async () => {
+      mockExecuteInstantQuery.mockResolvedValue(createMockResponse([]));
+      const { result } = renderHook(() => useOperationMetrics(defaultParams));
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      const callsAfterFirstLoad = mockExecuteInstantQuery.mock.calls.length;
+      expect(callsAfterFirstLoad).toBe(5);
+
+      act(() => result.current.refetch());
+      await waitFor(() => expect(mockExecuteInstantQuery.mock.calls.length).toBe(10));
     });
   });
 });

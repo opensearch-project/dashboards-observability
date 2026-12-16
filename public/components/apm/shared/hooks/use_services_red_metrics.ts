@@ -8,15 +8,15 @@ import { PromQLSearchService } from '../../query_services/promql_search_service'
 import {
   getQueryServicesThroughput,
   getQueryServicesThroughputTotal,
-  getQueryServicesFailureRatio,
-  getQueryServicesFailureRatioTotal,
+  getQueryServicesFaultRate,
+  getQueryServicesFaultRateTotal,
   getQueryServicesLatency,
   getQueryServicesLatencyInstant,
   getQueryServiceMapDependencyThroughput,
-  getQueryServiceMapDependencyFailureRatioTotal,
+  getQueryServiceMapDependencyFaultRateTotal,
   getQueryServiceMapDependencyLatencyInstant,
   getQueryServiceMapDependencyThroughputRange,
-  getQueryServiceMapDependencyFailureRatioRange,
+  getQueryServiceMapDependencyFaultRateRange,
   getQueryServiceMapDependencyLatencyRange,
   dependencyNamesFilter,
 } from '../../query_services/query_requests/promql_queries';
@@ -48,7 +48,7 @@ export interface ServiceRedMetrics {
   throughput: MetricDataPoint[];
   avgThroughput?: number; // Requests per second over the time range
   failureRatio: MetricDataPoint[];
-  avgFailureRatio?: number; // (errors + faults) / requests over the time range, in %
+  avgFailureRatio?: number; // faults (5xx) / requests over the time range, in %
 }
 
 export interface MetricDataPoint {
@@ -135,7 +135,7 @@ interface ThroughputFailureMetrics {
  * Fetches metrics for all services on current page in 3 batch queries:
  * - Latency: histogram_quantile over latency_seconds_bucket (dependent on percentile)
  * - Throughput: sum of request gauge
- * - Failure Ratio: (error + fault) / request * 100
+ * - Fault rate: fault / request * 100
  *
  * Note: request, error, and fault are GAUGE metrics (not counters)
  * Note: Latency is fetched separately so changing percentile only refetches latency
@@ -259,7 +259,7 @@ export const useServicesRedMetrics = (
           ? runInstant(getQueryServicesThroughputTotal(serviceFilter, timeRangeDuration))
           : skipped,
         runServices
-          ? runInstant(getQueryServicesFailureRatioTotal(serviceFilter, timeRangeDuration))
+          ? runInstant(getQueryServicesFaultRateTotal(serviceFilter, timeRangeDuration))
           : skipped,
         // Dependency (database / messaging / external) rows have no SERVER-span series; these
         // caller-derived (remoteService=) queries fill them in, one bounded name batch at a time.
@@ -275,7 +275,7 @@ export const useServicesRedMetrics = (
           ? runDependencyBatches(
               dependencyBatches,
               runInstant,
-              (f) => getQueryServiceMapDependencyFailureRatioTotal(timeRangeDuration, f),
+              (f) => getQueryServiceMapDependencyFaultRateTotal(timeRangeDuration, f),
               { signal, limiter }
             )
           : noBatches,
@@ -430,7 +430,7 @@ export const useServicesRedMetrics = (
                 const filter = `service=~"${missingNames.map(escapePromQLRegex).join('|')}"`;
                 return Promise.allSettled([
                   runRange(getQueryServicesThroughput(filter)),
-                  runRange(getQueryServicesFailureRatio(filter)),
+                  runRange(getQueryServicesFaultRate(filter)),
                   runRange(getQueryServicesLatency(filter, percentileValue)),
                 ]);
               })()
@@ -447,7 +447,7 @@ export const useServicesRedMetrics = (
                 );
                 return Promise.allSettled([
                   runRange(getQueryServiceMapDependencyThroughputRange(depFilter)),
-                  runRange(getQueryServiceMapDependencyFailureRatioRange(depFilter)),
+                  runRange(getQueryServiceMapDependencyFaultRateRange(depFilter)),
                   runRange(getQueryServiceMapDependencyLatencyRange(percentileValue, depFilter)),
                 ]);
               })()

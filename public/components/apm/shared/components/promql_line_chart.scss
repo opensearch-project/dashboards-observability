@@ -46,6 +46,17 @@
     z-index: 1;
   }
 
+  &__plot {
+    position: relative;
+  }
+
+  &__loading {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    background: $euiColorEmptyShade;
+  }
+
   &__chart {
     width: 100%;
     // ECharts sizes its inner canvas in px. Without this that width becomes the chart's

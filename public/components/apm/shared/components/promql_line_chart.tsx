@@ -23,6 +23,7 @@ import {
 } from '../utils/chart_tooltip';
 import { ChartLegend, legendMaxHeightFor, nextVisibleSeries } from './chart_legend';
 import './promql_line_chart.scss';
+import { LoadingPanel } from './loading_states';
 
 /** Brushes narrower than this are ignored (plain clicks, sub-second slivers). */
 const MIN_BRUSH_MS = 1000;
@@ -69,6 +70,10 @@ export interface PromQLLineChartProps {
    * time range pre-loaded. Default true.
    */
   showOpenInMetrics?: boolean;
+  /** Colour by series name (e.g. fault vs error), so a measure has one colour everywhere. */
+  seriesColorByName?: Record<string, string>;
+  /** Why the chart is empty, shown when the query returns no series (default: no data in range). */
+  emptyMessage?: string;
   /**
    * Custom header row content (e.g. a title with a help tip and a percentile
    * toggle). Rendered left of the "Open in Discover metrics" button so the
@@ -117,6 +122,8 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
   resolution,
   onTimeRangeChange,
   showOpenInMetrics = true,
+  seriesColorByName,
+  emptyMessage,
   header,
 }) => {
   const chartRef = useRef<HTMLDivElement>(null);
@@ -144,14 +151,32 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
   }, [timeRange]);
 
   // Fetch chart data
-  const { series, isLoading, error } = usePromQLChartData({
+  // Retry from the slow-loading / timeout notice refetches without touching the page's refresh.
+  const [retryCount, setRetryCount] = useState(0);
+  const {
+    series: rawSeries,
+    isLoading,
+    error,
+  } = usePromQLChartData({
     promqlQuery,
     timeRange,
     prometheusConnectionId,
-    refreshTrigger,
+    refreshTrigger: (refreshTrigger ?? 0) + retryCount,
     labelField,
     resolution,
   });
+
+  // With a colour-by-name map the series follow the map's order (e.g. fault before error), so the
+  // legend and tooltip read the same on every chart that shows them.
+  const series = useMemo(() => {
+    if (!seriesColorByName) return rawSeries;
+    const order = Object.keys(seriesColorByName);
+    const rank = (name: string) => {
+      const i = order.indexOf(name);
+      return i < 0 ? order.length : i;
+    };
+    return [...rawSeries].sort((a, b) => rank(a.name) - rank(b.name));
+  }, [rawSeries, seriesColorByName]);
 
   const isResolutionExceeded = isResolutionExceededError(error);
 
@@ -219,8 +244,15 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
     hoveredLegendRef.current = name;
   }, []);
   const seriesColors = useMemo(
-    () => series.map((s, i) => color || s.color || CHART_COLORS[i % CHART_COLORS.length]),
-    [series, color]
+    () =>
+      series.map(
+        (s, i) =>
+          color ||
+          seriesColorByName?.[seriesNames[i]] ||
+          s.color ||
+          CHART_COLORS[i % CHART_COLORS.length]
+      ),
+    [series, seriesNames, color, seriesColorByName]
   );
 
   // Default value formatter
@@ -470,7 +502,12 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
           }
         : {}),
       series: series.map((s, index) =>
-        createSeriesConfig({ ...s, name: seriesNames[index] }, index, chartType, color)
+        createSeriesConfig(
+          { ...s, name: seriesNames[index] },
+          index,
+          chartType,
+          seriesColors[index]
+        )
       ),
     };
 
@@ -844,11 +881,28 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
         // EuiToolTip's anchor span stays co-located with the icon.
         <div className="promql-line-chart__open-metrics">{renderOpenInMetricsButton(false)}</div>
       )}
-      <div
-        ref={chartRef}
-        className="promql-line-chart__chart"
-        style={{ display: showChart ? 'block' : 'none', height: chartHeight }}
-      />
+      <div className="promql-line-chart__plot">
+        <div
+          ref={chartRef}
+          className="promql-line-chart__chart"
+          style={{ display: showChart ? 'block' : 'none', height: chartHeight }}
+        />
+        {isLoading && !error && series.length === 0 && (
+          // First load: a chart-shaped skeleton (then a still-loading notice and a timeout).
+          <div className="promql-line-chart__loading" style={{ minHeight: chartHeight }}>
+            <LoadingPanel
+              variant="chart"
+              height={chartHeight}
+              compact
+              timeoutTitle={i18n.translate('observability.apm.promqlLineChart.timeoutTitle', {
+                defaultMessage: 'Couldn’t load this chart',
+              })}
+              onRetry={() => setRetryCount((c) => c + 1)}
+              data-test-subj="chartLoading"
+            />
+          </div>
+        )}
+      </div>
       {hasData && showLegend && (
         <ChartLegend
           items={seriesNames.map((name, i) => ({ name, color: seriesColors[i] }))}
@@ -898,9 +952,10 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
             className="promql-line-chart__empty-icon"
           />
           <EuiText size="s" color="subdued" className="promql-line-chart__empty-message">
-            {i18n.translate('observability.apm.promqlLineChart.noDataMessage', {
-              defaultMessage: 'No data available',
-            })}
+            {emptyMessage ??
+              i18n.translate('observability.apm.promqlLineChart.noDataMessage', {
+                defaultMessage: 'No data in this time range',
+              })}
           </EuiText>
         </div>
       )}

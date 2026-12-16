@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 // Counts expanded-row chart mounts. The pre-#2626 bug keyed the table on latencyPercentile,
 // so a percentile switch remounted every row's charts (which re-fetch on mount). The fix
@@ -286,5 +286,82 @@ describe('ServiceOperations - requests filter does not blank the table on load',
 
     expect(rowVisiblePerCommit.length).toBeGreaterThan(0);
     expect(rowVisiblePerCommit.every(Boolean)).toBe(true);
+  });
+});
+
+describe('ServiceOperations - an expanded operation with no requests', () => {
+  const setup = (requestCount: number, metricsError: Error | null = null) => {
+    const operations = buildOperations()
+      .slice(0, 1)
+      .map((op) => ({ ...op, requestCount }));
+    (useOperations as jest.Mock).mockReturnValue({
+      data: operations,
+      isLoading: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    (useOperationMetrics as jest.Mock).mockReturnValue({
+      metrics: buildMetricsMap(operations),
+      isLoading: false,
+      error: metricsError,
+    });
+    mockChartState.mounts = 0;
+    render(<ServiceOperations {...props} />);
+  };
+
+  it('says why it is empty once, instead of three empty charts', async () => {
+    setup(0);
+    // The first (only) row auto-expands on load.
+    expect(await screen.findByTestId('apmExpandedRowEmpty')).toHaveTextContent(
+      'No requests for this operation in the selected time range'
+    );
+    expect(mockChartState.mounts).toBe(0);
+  });
+
+  it('still shows the charts when the operation has requests', async () => {
+    setup(120);
+    await waitFor(() => expect(mockChartState.mounts).toBe(3));
+    expect(screen.queryByTestId('apmExpandedRowEmpty')).not.toBeInTheDocument();
+  });
+
+  it('does not claim "no requests" when the metrics failed to load', async () => {
+    setup(0, new Error('metrics failed'));
+    await waitFor(() => expect(mockChartState.mounts).toBe(3));
+    expect(screen.queryByTestId('apmExpandedRowEmpty')).not.toBeInTheDocument();
+  });
+});
+
+describe('slow loading Retry reruns the list and the metrics', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers();
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it('calls both refetches, not just the list one', () => {
+    const refetchList = jest.fn();
+    const refetchMetrics = jest.fn();
+    const items = buildOperations();
+    (useOperations as jest.Mock).mockReturnValue({
+      data: items,
+      isLoading: false,
+      error: null,
+      refetch: refetchList,
+    });
+    (useOperationMetrics as jest.Mock).mockReturnValue({
+      metrics: buildMetricsMap(items),
+      isLoading: true,
+      error: null,
+      refetch: refetchMetrics,
+    });
+
+    render(<ServiceOperations {...props} />);
+    act(() => {
+      jest.advanceTimersByTime(10_000);
+    });
+    fireEvent.click(screen.getByTestId('apmLoadingRetry'));
+
+    expect(refetchList).toHaveBeenCalledTimes(1);
+    expect(refetchMetrics).toHaveBeenCalledTimes(1);
   });
 });

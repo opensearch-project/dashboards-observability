@@ -7,7 +7,6 @@ import React, { useMemo } from 'react';
 import {
   EuiText,
   EuiSpacer,
-  EuiLoadingSpinner,
   EuiFlexGroup,
   EuiFlexItem,
   EuiPanel,
@@ -20,11 +19,13 @@ import { useServiceDependenciesByFaultRate } from '../../hooks/use_service_depen
 import { TimeRange } from '../../../common/types/service_types';
 import { parseTimeRange } from '../../utils/time_utils';
 import { FaultRateCell, getRelativePercentage } from './fault_rate_cell';
+import { LoadingPanel } from '../loading_states';
+import { ApmErrorState } from '../apm_error_state';
 
 // i18n translations
 const i18nTexts = {
   title: i18n.translate('observability.apm.faultWidgets.serviceDependencies.title', {
-    defaultMessage: 'Top dependencies by fault rate',
+    defaultMessage: 'Top dependencies by server error rate',
   }),
   columnDependencyService: i18n.translate(
     'observability.apm.faultWidgets.serviceDependencies.columnDependencyService',
@@ -35,18 +36,18 @@ const i18nTexts = {
   columnFaultRate: i18n.translate(
     'observability.apm.faultWidgets.serviceDependencies.columnFaultRate',
     {
-      defaultMessage: 'Fault rate',
+      defaultMessage: 'Server error rate',
     }
   ),
   prometheusRequired: i18n.translate(
     'observability.apm.faultWidgets.serviceDependencies.prometheusRequired',
     {
       defaultMessage:
-        'Prometheus connection required. Configure a Prometheus data source to view dependency fault rate metrics.',
+        'Prometheus connection required. Configure a Prometheus data source to view dependency server error rate metrics.',
     }
   ),
   noData: i18n.translate('observability.apm.faultWidgets.serviceDependencies.noData', {
-    defaultMessage: 'No dependency fault rate data available',
+    defaultMessage: 'No dependency server error rate data available',
   }),
 };
 
@@ -65,7 +66,7 @@ interface DependencyFaultRateItem {
 }
 
 /**
- * Widget displaying top dependencies by fault rate for a specific service
+ * Widget displaying top dependencies by server error rate for a specific service
  * Shows only Remote Service and Fault Rate columns (service column removed since user already knows the service)
  */
 export const ServiceDependenciesByFaultRate: React.FC<ServiceDependenciesByFaultRateProps> = ({
@@ -86,6 +87,7 @@ export const ServiceDependenciesByFaultRate: React.FC<ServiceDependenciesByFault
     data: dependencies,
     isLoading,
     error,
+    refetch,
   } = useServiceDependenciesByFaultRate({
     serviceName,
     environment,
@@ -146,11 +148,17 @@ export const ServiceDependenciesByFaultRate: React.FC<ServiceDependenciesByFault
             <h4>{i18nTexts.title}</h4>
           </EuiText>
           <EuiSpacer size="xs" />
-          <EuiFlexGroup justifyContent="center" alignItems="center" style={{ minHeight: 150 }}>
-            <EuiFlexItem grow={false}>
-              <EuiLoadingSpinner size="l" />
-            </EuiFlexItem>
-          </EuiFlexGroup>
+          <LoadingPanel
+            variant="list"
+            rows={5}
+            timeoutTitle={i18n.translate(
+              'observability.apm.faultWidgets.serviceDependencies.timeoutTitle',
+              {
+                defaultMessage: 'Couldn’t load the top dependencies',
+              }
+            )}
+            onRetry={refetch}
+          />
         </EuiPanel>
       </EuiFlexItem>
     );
@@ -168,18 +176,23 @@ export const ServiceDependenciesByFaultRate: React.FC<ServiceDependenciesByFault
             <h4>{i18nTexts.title}</h4>
           </EuiText>
           <EuiSpacer size="xs" />
-          <EuiText color="subdued" size="s">
-            {isConfigError || isAuthError ? (
+          {isConfigError || isAuthError ? (
+            <EuiText color="subdued" size="s">
               <p>{i18nTexts.prometheusRequired}</p>
-            ) : (
-              <p>
-                {i18n.translate('observability.apm.faultWidgets.serviceDependencies.error', {
-                  defaultMessage: 'Error loading dependency fault rate data: {errorMessage}',
-                  values: { errorMessage: error.message },
-                })}
-              </p>
-            )}
-          </EuiText>
+            </EuiText>
+          ) : (
+            <ApmErrorState
+              appearance="panel"
+              title={i18n.translate(
+                'observability.apm.faultWidgets.serviceDependencies.errorTitle',
+                {
+                  defaultMessage: 'Couldn’t load the top dependencies',
+                }
+              )}
+              error={error}
+              onRetry={refetch}
+            />
+          )}
         </EuiPanel>
       </EuiFlexItem>
     );

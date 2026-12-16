@@ -83,14 +83,14 @@ export interface SloBudgetSparklineProps {
 
 const t = {
   label: i18n.translate('observability.apm.services.sloBudgetSparkline.label', {
-    defaultMessage: 'Aggregate error ratio (7d)',
+    defaultMessage: 'Aggregate SLO miss rate (7d)',
   }),
   scopeCaption: i18n.translate('observability.apm.services.sloHealth.sparklineScopeCaption', {
-    defaultMessage: '7d error-ratio trend across all services in this datasource',
+    defaultMessage: '7d SLO miss-rate trend across all services in this datasource',
   }),
   tooltipRemaining: (v: number, ts: string) =>
     i18n.translate('observability.apm.services.sloBudgetSparkline.tooltip', {
-      defaultMessage: '{ts}: {pct} error ratio',
+      defaultMessage: '{ts}: {pct} SLO miss rate',
       values: { ts, pct: formatPct(v) },
     }),
 };
