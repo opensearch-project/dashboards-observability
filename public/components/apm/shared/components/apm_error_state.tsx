@@ -75,7 +75,7 @@ export const APM_ERROR_CAUSES: Record<ApmErrorKind, ApmErrorCause> = {
     cause: () =>
       i18n.translate('observability.apm.errorState.cause.timeout', {
         defaultMessage:
-          'The data source took too long to answer. A shorter time range or fewer filters usually helps.',
+          'The data source took too long to answer. A shorter time range usually helps.',
       }),
     actions: ['retry', 'settings'],
   },
