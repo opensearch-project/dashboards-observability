@@ -12,13 +12,13 @@ import {
   EuiPanel,
   EuiBasicTable,
   EuiBasicTableColumn,
-  EuiLink,
 } from '@elastic/eui';
 import { i18n } from '@osd/i18n';
 import { useTopDependenciesByFaultRate } from '../../hooks/use_top_dependencies_by_fault_rate';
 import { TimeRange } from '../../../common/types/service_types';
 import { parseTimeRange } from '../../utils/time_utils';
 import { FaultRateCell, getRelativePercentage } from './fault_rate_cell';
+import { DependencyCell } from './dependency_cell';
 import { ServiceCell } from './service_cell';
 import { PageScope, SCOPED_TOPK } from '../../utils/scope_filters';
 import { chunkNames } from '../../utils/name_batches';
@@ -187,26 +187,22 @@ export const TopDependenciesByFaultRate: React.FC<TopDependenciesByFaultRateProp
   const columns: Array<EuiBasicTableColumn<DependencyFaultRateItem>> = [
     {
       field: 'target',
-      name: i18nTexts.columnDependencyService,
-      width: '30%',
+      name: <span style={{ whiteSpace: 'normal' }}>{i18nTexts.columnDependencyService}</span>,
+      width: '38%',
       truncateText: true,
       render: (target: string, item: DependencyFaultRateItem) => (
-        <EuiLink
+        <DependencyCell
+          name={target}
           onClick={
             onDependencyClick
               ? () => onDependencyClick(item.source, target, item.sourceEnvironment)
               : undefined
           }
-          style={{ cursor: onDependencyClick ? 'pointer' : 'default' }}
-        >
-          <EuiText size="s">
-            <strong>{target}</strong>
-          </EuiText>
-        </EuiLink>
+        />
       ),
     },
     {
-      name: i18nTexts.columnService,
+      name: <span style={{ whiteSpace: 'normal' }}>{i18nTexts.columnService}</span>,
       width: '30%',
       truncateText: true,
       render: (item: DependencyFaultRateItem) => (
@@ -221,8 +217,8 @@ export const TopDependenciesByFaultRate: React.FC<TopDependenciesByFaultRateProp
       ),
     },
     {
-      name: i18nTexts.columnFaultRate,
-      width: '40%',
+      name: <span style={{ whiteSpace: 'normal' }}>{i18nTexts.columnFaultRate}</span>,
+      width: '32%',
       render: (item: DependencyFaultRateItem) => (
         <FaultRateCell faultRate={item.faultRate} relativePercentage={item.relativePercentage} />
       ),
@@ -313,7 +309,7 @@ export const TopDependenciesByFaultRate: React.FC<TopDependenciesByFaultRateProp
         <EuiBasicTable
           items={tableItems}
           columns={columns}
-          tableLayout="auto"
+          tableLayout="fixed"
           className="apmStandardRows"
         />
       </EuiPanel>
