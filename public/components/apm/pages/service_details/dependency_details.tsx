@@ -17,6 +17,7 @@ import {
   EuiTitle,
 } from '@elastic/eui';
 import { i18n } from '@osd/i18n';
+import { PartialResultIcon, QueryWarning } from '../../../common/query_warnings';
 import { TimeRange } from '../../common/types/service_details_types';
 import { PromQLMetricCard } from '../../shared/components/promql_metric_card';
 import { PromQLLineChart } from '../../shared/components/promql_line_chart';
@@ -127,6 +128,7 @@ export const DependencyDetails: React.FC<DependencyDetailsProps> = ({
   const [spans, setSpans] = useState<SpanRow[]>([]);
   const [spansLoading, setSpansLoading] = useState(false);
   const [spansError, setSpansError] = useState<string | null>(null);
+  const [spansWarnings, setSpansWarnings] = useState<QueryWarning[]>([]);
 
   const promqlService = useMemo(() => {
     if (!prometheusConnectionId) return null;
@@ -195,6 +197,8 @@ export const DependencyDetails: React.FC<DependencyDetailsProps> = ({
     const { signal } = abortController;
     const fetchSpans = async () => {
       setSpansLoading(true);
+      // A new fetch is a new result: drop the last one's warnings.
+      setSpansWarnings([]);
       try {
         const pplService = new PPLSearchService();
         const { startTime, endTime } = parseTimeRange(timeRange);
@@ -209,6 +213,7 @@ export const DependencyDetails: React.FC<DependencyDetailsProps> = ({
         // Service-map documents written before dependencyAttributes existed have none
         // mapped; the node name is parsed instead, without querying for them.
         let attributes: Record<string, string> = {};
+        const warnings: QueryWarning[] = [];
         const hasDependencyAttributes = Array.from(serviceMapFields).some((f) =>
           f.startsWith('targetNode.dependencyAttributes.')
         );
@@ -225,6 +230,7 @@ export const DependencyDetails: React.FC<DependencyDetailsProps> = ({
             signal
           );
           if (signal.aborted) return;
+          warnings.push(...(attrResp.warnings ?? []));
           attributes = flattenDependencyAttributes(
             attrResp.jsonData?.[0]?.['targetNode.dependencyAttributes']
           );
@@ -253,10 +259,12 @@ export const DependencyDetails: React.FC<DependencyDetailsProps> = ({
           startTime: item.startTime || '',
         }));
         setSpans(rows);
+        setSpansWarnings([...warnings, ...(resp.warnings ?? [])]);
       } catch (e) {
         if (!signal.aborted) {
           console.error('[DependencyDetails] Failed to fetch dependency spans:', e);
           setSpans([]);
+          setSpansWarnings([]);
           setSpansError(errorMessage(e));
         }
       } finally {
@@ -637,13 +645,20 @@ export const DependencyDetails: React.FC<DependencyDetailsProps> = ({
 
       {/* Spans: the callers' client spans targeting this dependency (it emits none of its own). */}
       <EuiPanel paddingSize="m" hasBorder>
-        <EuiTitle size="xs">
-          <h3>
-            {i18n.translate('observability.apm.dependencyDetails.spans.title', {
-              defaultMessage: 'Spans',
-            })}
-          </h3>
-        </EuiTitle>
+        <EuiFlexGroup alignItems="center" gutterSize="s" responsive={false}>
+          <EuiFlexItem grow={false}>
+            <EuiTitle size="xs">
+              <h3>
+                {i18n.translate('observability.apm.dependencyDetails.spans.title', {
+                  defaultMessage: 'Spans',
+                })}
+              </h3>
+            </EuiTitle>
+          </EuiFlexItem>
+          <EuiFlexItem grow={false}>
+            <PartialResultIcon warnings={spansWarnings} />
+          </EuiFlexItem>
+        </EuiFlexGroup>
         <EuiText size="xs" color="subdued">
           {i18n.translate('observability.apm.dependencyDetails.spans.description', {
             defaultMessage:

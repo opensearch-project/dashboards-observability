@@ -16,6 +16,7 @@ import {
 } from '../../../../common/constants/explorer';
 import { PPL_STATS_REGEX } from '../../../../common/constants/shared';
 import PPLService from '../../../services/requests/ppl';
+
 import { selectFields, sortFields, updateFields } from '../redux/slices/field_slice';
 import { reset as patternsReset } from '../redux/slices/patterns_slice';
 import { setResponseForSummaryStatus } from '../redux/slices/query_assistant_summarization_slice';
@@ -140,6 +141,11 @@ export const useFetchEvents = ({ pplService, requestParams }: IFetchEventsParams
           tabId: requestParams.tabId,
         })
       );
+      // A partial result with no rows must not read as an empty one: keep the warnings (the
+      // explorer decides what to show from `jsonData`, so this does not make the tab look filled).
+      if (res?.warnings?.length) {
+        dispatch(fetchSuccess({ tabId: requestParams.tabId, data: { warnings: res.warnings } }));
+      }
       dispatch(
         updateFields({
           tabId: requestParams.tabId,

@@ -3,12 +3,16 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-
 import React from 'react';
 import { EuiButtonEmpty, EuiFlexGroup, EuiFlexItem, EuiText } from '@elastic/eui';
 import { FormattedMessage, I18nProvider } from '@osd/i18n/react';
 import { i18n } from '@osd/i18n';
 import { formatNumWithCommas } from '../../../../common/helpers';
+import {
+  hasPartialResult,
+  PartialResultIcon,
+  QueryWarning,
+} from '../../../../common/query_warnings';
 
 export interface HitsCounterProps {
   /**
@@ -23,9 +27,13 @@ export interface HitsCounterProps {
    * resets the query
    */
   onResetQuery: () => void;
+  /**
+   * warnings of the query behind the count; a partial result shows a small icon beside it
+   */
+  warnings?: QueryWarning[];
 }
 
-export function HitsCounter({ hits, showResetButton, onResetQuery }: HitsCounterProps) {
+export function HitsCounter({ hits, showResetButton, onResetQuery, warnings }: HitsCounterProps) {
   return (
     <I18nProvider>
       <EuiFlexGroup
@@ -47,6 +55,11 @@ export function HitsCounter({ hits, showResetButton, onResetQuery }: HitsCounter
             />
           </EuiText>
         </EuiFlexItem>
+        {hasPartialResult(warnings) && (
+          <EuiFlexItem grow={false}>
+            <PartialResultIcon warnings={warnings} />
+          </EuiFlexItem>
+        )}
         {showResetButton && (
           <EuiFlexItem grow={false}>
             <EuiButtonEmpty

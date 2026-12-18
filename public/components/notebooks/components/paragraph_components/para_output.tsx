@@ -18,6 +18,7 @@ import { getOSDHttp, getPPLService, uiSettingsService } from '../../../../../com
 import { VisualizationContainer } from '../../../../components/custom_panels/panel_modules/visualization_container';
 import PPLService from '../../../../services/requests/ppl';
 import { QueryDataGridMemo } from './para_query_grid';
+import { hasPartialResult, PartialResultIcon } from '../../../common/query_warnings';
 
 const createQueryColumns = (jsonColumns: any[]) => {
   let index = 0;
@@ -89,6 +90,11 @@ const OutputBody = ({
             <div>
               <EuiText className="wrapAll" data-test-subj="queryOutputText">
                 <b>{inputQuery}</b>
+                {hasPartialResult(queryObject.warnings) && (
+                  <span style={{ marginLeft: 8 }}>
+                    <PartialResultIcon warnings={queryObject.warnings} />
+                  </span>
+                )}
               </EuiText>
               <EuiSpacer />
               <QueryDataGridMemo

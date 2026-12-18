@@ -24,6 +24,7 @@ import {
   EuiResizableContainer,
 } from '@elastic/eui';
 import { i18n } from '@osd/i18n';
+import { hasPartialResult, PartialResultIcon, QueryWarning } from '../../../common/query_warnings';
 import { TimeRange } from '../../common/types/service_details_types';
 import { PromQLLineChart } from '../../shared/components/promql_line_chart';
 import {
@@ -275,6 +276,7 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
     data: operationsData,
     isLoading: opsLoading,
     error: opsError,
+    warnings: opsWarnings,
     refetch: refetchOperations,
   } = useOperations({
     serviceName,
@@ -1014,6 +1016,11 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
             data-test-subj="operationsSearchBar"
           />
         </EuiFlexItem>
+        {hasPartialResult(opsWarnings) && (
+          <EuiFlexItem grow={false}>
+            <PartialResultIcon warnings={opsWarnings} />
+          </EuiFlexItem>
+        )}
         <EuiFlexItem grow={false}>
           <EuiSuperSelect
             options={LATENCY_OPTIONS}

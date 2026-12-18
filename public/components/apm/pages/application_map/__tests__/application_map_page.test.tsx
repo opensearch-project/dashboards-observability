@@ -22,6 +22,7 @@ jest.mock('../../../shared/hooks/use_service_map_slices', () => ({
       ready: true,
       nodes: [],
       availableGroupByAttributes: {},
+      warnings: [],
       isLoading: false,
       error: null,
     },
@@ -32,6 +33,7 @@ jest.mock('../../../shared/hooks/use_service_map_slices', () => ({
       neighborhood: null,
       isLoading: false,
       truncated: false,
+      warnings: [],
       error: null,
     },
 }));
@@ -56,6 +58,7 @@ jest.mock('../../../shared/hooks/use_service_map', () => ({
     error: null,
     availableGroupByAttributes: [],
     truncated: false,
+    warnings: [],
   })),
 }));
 jest.mock('../../../shared/hooks/use_service_map_metrics', () => ({
@@ -185,6 +188,7 @@ describe('ApplicationMapPage large-map mode', () => {
       KeyAttributes: { Name: `svc-${i}`, Environment: `env-${i % 3}`, Type: 'Service' },
     })),
     availableGroupByAttributes: {},
+    warnings: [],
     isLoading: false,
     error: null,
     ...extra,

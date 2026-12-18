@@ -44,6 +44,11 @@ import {
   renderSavedVisualization,
 } from '../../helpers/utils';
 import './visualization_container.scss';
+import {
+  PartialResultIcon,
+  hasPartialResult,
+  warningsOfResponse,
+} from '../../../common/query_warnings';
 
 /*
  * Visualization container - This module is a placeholder to add visualizations in react-grid-layout
@@ -252,6 +257,9 @@ export const VisualizationContainer = ({
   };
 
   const loadVisaulization = async () => {
+    // A reload is a new result: the last one's data (and its partial-result warnings) must not
+    // outlive it, for instance when the reload fails.
+    setVisualizationData([]);
     const visualization = await fetchVisualization();
     setVisualizationMetaData(visualization);
 
@@ -341,14 +349,36 @@ export const VisualizationContainer = ({
         )}
       </div>
     ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [onRefresh, isLoading, isError, visualizationData, visualizationType, visualizationMetaData]
   );
 
   useEffect(() => {
     loadVisaulization();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onRefresh, inputMetaData, span, resolution, fromTime, toTime]);
 
   const metricVisCssClassName = catalogVisualization ? 'metricVis' : '';
+
+  const visualizationWarnings = warningsOfResponse(visualizationData);
+  const titleText = (
+    <EuiText grow={false} className="panels-title-text">
+      <EuiToolTip delay="long" position="top" content={visualizationTitle}>
+        <h5 data-test-subj="visualizationHeader">{visualizationTitle}</h5>
+      </EuiToolTip>
+    </EuiText>
+  );
+  // The icon only joins the title when the result is partial, so other panels render as before.
+  const panelTitle = hasPartialResult(visualizationWarnings) ? (
+    <EuiFlexGroup gutterSize="s" alignItems="center" responsive={false}>
+      <EuiFlexItem grow={false}>{titleText}</EuiFlexItem>
+      <EuiFlexItem grow={false}>
+        <PartialResultIcon warnings={visualizationWarnings} />
+      </EuiFlexItem>
+    </EuiFlexGroup>
+  ) : (
+    titleText
+  );
 
   return (
     <>
@@ -365,11 +395,7 @@ export const VisualizationContainer = ({
                 width: '35%',
               }}
             >
-              <EuiText grow={false} className="panels-title-text">
-                <EuiToolTip delay="long" position="top" content={visualizationTitle}>
-                  <h5 data-test-subj="visualizationHeader">{visualizationTitle}</h5>
-                </EuiToolTip>
-              </EuiText>
+              {panelTitle}
             </EuiFlexItem>
             <EuiFlexItem grow={false} className="visualization-action-button">
               {editMode ? (

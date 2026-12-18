@@ -31,6 +31,7 @@ import {
   Criteria,
 } from '@elastic/eui';
 import get from 'lodash/get';
+import { PartialResultIcon, QueryWarning } from '../../../common/query_warnings';
 import { ChromeBreadcrumb } from '../../../../../../../src/core/public';
 import { useServices } from '../../shared/hooks/use_services';
 import { useServicesRedMetrics, serviceNodeKey } from '../../shared/hooks/use_services_red_metrics';
@@ -135,6 +136,8 @@ interface ServicesTablePanelProps {
   scopeFellBack: boolean;
   /** The service list is partial (connection page cap reached, or a later page failed). */
   catalogTruncated?: boolean;
+  /** Partial-result warnings of the queries behind the service list. */
+  warnings?: QueryWarning[];
   latencyPercentile: string;
   setLatencyPercentile: (v: 'p99' | 'p90' | 'p50') => void;
   onServiceClick?: (
@@ -185,6 +188,7 @@ const ServicesTablePanelUI: React.FC<ServicesTablePanelProps> = ({
   metricsFailed,
   scopeFellBack,
   catalogTruncated,
+  warnings,
   latencyPercentile,
   setLatencyPercentile,
   onServiceClick,
@@ -252,9 +256,16 @@ const ServicesTablePanelUI: React.FC<ServicesTablePanelProps> = ({
     <EuiPanel>
       <EuiFlexGroup justifyContent="spaceBetween" alignItems="center">
         <EuiFlexItem grow={false}>
-          <EuiText size="m">
-            <h4>Service Catalog</h4>
-          </EuiText>
+          <EuiFlexGroup gutterSize="s" alignItems="center" responsive={false}>
+            <EuiFlexItem grow={false}>
+              <EuiText size="m">
+                <h4>Service Catalog</h4>
+              </EuiText>
+            </EuiFlexItem>
+            <EuiFlexItem grow={false}>
+              <PartialResultIcon warnings={warnings ?? []} />
+            </EuiFlexItem>
+          </EuiFlexGroup>
         </EuiFlexItem>
         <EuiFlexItem grow={false}>
           <EuiFlexGroup gutterSize="s" alignItems="center">
@@ -481,6 +492,7 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
     error,
     availableGroupByAttributes,
     truncated: catalogTruncated,
+    warnings: catalogWarnings,
     refetch,
   } = useServices({
     startTime: parsedTimeRange.startTime,
@@ -2062,6 +2074,7 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
                           metricsFailed={!!metricsError}
                           scopeFellBack={scopeFellBack}
                           catalogTruncated={catalogTruncated}
+                          warnings={catalogWarnings}
                           latencyPercentile={latencyPercentile}
                           setLatencyPercentile={setLatencyPercentile}
                           onServiceClick={onServiceClick}

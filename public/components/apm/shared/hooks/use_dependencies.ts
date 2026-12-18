@@ -4,6 +4,8 @@
  */
 
 import { useState, useEffect, useMemo } from 'react';
+import { QueryWarning } from '../../../common/query_warnings';
+
 import { PPLSearchService } from '../../query_services/ppl_search_service';
 import { ServiceDependency, GroupedDependency } from '../../common/types/service_details_types';
 import { DatasetConfig } from '../../common/types/apm_types';
@@ -22,6 +24,8 @@ export interface UseDependenciesResult {
   groupedData: GroupedDependency[];
   isLoading: boolean;
   error: Error | null;
+  /** Partial-result warnings of the dependencies query. */
+  warnings: QueryWarning[];
   refetch: () => void;
 }
 
@@ -44,6 +48,7 @@ export const useDependencies = (params: UseDependenciesParams): UseDependenciesR
   const [data, setData] = useState<ServiceDependency[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+  const [warnings, setWarnings] = useState<QueryWarning[]>([]);
   const [refetchTrigger, setRefetchTrigger] = useState(0);
 
   // Get config values
@@ -85,6 +90,7 @@ export const useDependencies = (params: UseDependenciesParams): UseDependenciesR
     // Skip fetching if config is not ready
     if (!queryIndex || !dataset) {
       setData([]);
+      setWarnings([]);
       setIsLoading(false);
       return;
     }
@@ -94,6 +100,7 @@ export const useDependencies = (params: UseDependenciesParams): UseDependenciesR
     const fetchDependencies = async () => {
       setIsLoading(true);
       setError(null);
+      setWarnings([]);
 
       try {
         const response = await pplSearchService.listServiceDependencies(
@@ -116,11 +123,13 @@ export const useDependencies = (params: UseDependenciesParams): UseDependenciesR
         }));
 
         setData(dependencies);
+        setWarnings(response.warnings ?? []);
       } catch (err) {
         if (abortController.signal.aborted) return;
         console.error('[useDependencies] Error fetching dependencies:', err);
         setError(err instanceof Error ? err : new Error('Unknown error'));
         setData([]);
+        setWarnings([]);
       } finally {
         if (!abortController.signal.aborted) setIsLoading(false);
       }
@@ -170,5 +179,5 @@ export const useDependencies = (params: UseDependenciesParams): UseDependenciesR
     setRefetchTrigger((prev) => prev + 1);
   };
 
-  return { data, groupedData, isLoading, error, refetch };
+  return { data, groupedData, isLoading, error, warnings, refetch };
 };

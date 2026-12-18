@@ -17,6 +17,7 @@ import {
 import moment from 'moment';
 import React, { Fragment, MutableRefObject, useEffect, useRef, useState } from 'react';
 import { i18n } from '@osd/i18n';
+import { QueryWarning } from '../../../common/query_warnings';
 import { HttpSetup } from '../../../../../../../src/core/public';
 import {
   DATE_DISPLAY_FORMAT,
@@ -43,6 +44,8 @@ export interface DataGridProps {
   startTime: string;
   endTime: string;
   isDefaultDataSource: boolean;
+  /** Warnings of the query behind the grid; a partial result shows an icon beside the count. */
+  warnings?: QueryWarning[];
   storedSelectedColumns: IField[];
   formatGridColumn?: (columns: EuiDataGridColumn[]) => EuiDataGridColumn[];
   OuiDataGridProps?: Partial<EuiDataGridProps>;
@@ -63,6 +66,7 @@ export function DataGrid(props: DataGridProps) {
     startTime,
     endTime,
     isDefaultDataSource,
+    warnings,
     formatGridColumn = defaultFormatGrid,
     OuiDataGridProps,
   } = props;
@@ -75,8 +79,8 @@ export function DataGrid(props: DataGridProps) {
     explorerFields.selectedFields.length > 0 // if any fields are selected use that, otherwise defaults
       ? explorerFields.selectedFields
       : timeStampField && timeStampField !== '' // if theres a timestamp, include that, otherwise dont
-      ? [{ name: timeStampField, type: 'timestamp' }, ...DEFAULT_EMPTY_EXPLORER_FIELDS]
-      : DEFAULT_EMPTY_EXPLORER_FIELDS;
+        ? [{ name: timeStampField, type: 'timestamp' }, ...DEFAULT_EMPTY_EXPLORER_FIELDS]
+        : DEFAULT_EMPTY_EXPLORER_FIELDS;
   // useRef instead of useState somehow solves the issue of user triggered sorting not
   // having any delays
   const sortingFields: MutableRefObject<EuiDataGridSorting['columns']> = useRef([]);
@@ -272,7 +276,12 @@ export function DataGrid(props: DataGridProps) {
     <EuiPanel paddingSize="s">
       {timeStampField === '' && (
         <>
-          <HitsCounter hits={totalHits} showResetButton={false} onResetQuery={() => {}} />
+          <HitsCounter
+            hits={totalHits}
+            showResetButton={false}
+            onResetQuery={() => {}}
+            warnings={warnings}
+          />
           <EuiSpacer size="s" />
         </>
       )}

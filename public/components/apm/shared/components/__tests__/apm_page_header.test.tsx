@@ -45,4 +45,14 @@ describe('ApmPageHeader', () => {
     render(<ApmPageHeader {...props} searchDisabled />);
     expect(screen.getByTestId('servicesSearchBar')).toBeDisabled();
   });
+
+  it('renders appended content (e.g. a partial-result icon) before the time picker', () => {
+    render(<ApmPageHeader {...props} append={<span data-test-subj="appended" />} />);
+    expect(screen.getByTestId('appended')).toBeInTheDocument();
+  });
+
+  it('renders nothing extra when there is nothing to append', () => {
+    render(<ApmPageHeader {...props} />);
+    expect(screen.queryByTestId('appended')).not.toBeInTheDocument();
+  });
 });
