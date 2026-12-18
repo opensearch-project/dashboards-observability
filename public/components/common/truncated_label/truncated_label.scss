@@ -23,6 +23,23 @@
   white-space: nowrap;
 }
 
+// Tail mode: the head shrinks with an ellipsis, the tail always shows.
+.obsTruncatedLabel--split {
+  display: flex;
+  text-overflow: clip;
+}
+
+.obsTruncatedLabel__head {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.obsTruncatedLabel__tail {
+  flex: none;
+}
+
 // Custom tooltip — appears instantly on hover. Styled to match EUI's dark
 // tooltip, but manually positioned with `position: fixed` so it escapes any
 // surrounding `overflow: hidden` clipping. Top/left are set inline by the

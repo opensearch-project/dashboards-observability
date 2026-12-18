@@ -26,8 +26,7 @@ import {
   ErrorRateThreshold,
 } from './filters';
 import { METRIC_LABELS } from '../../common/metric_definitions';
-import './truncated_name.scss';
-import { TruncatedName } from './truncated_name';
+import { TruncatedLabel } from '../../common/truncated_label';
 
 // Initial item count for checkbox lists (matching services home)
 const INITIAL_ITEM_LIMIT = 5;
@@ -233,7 +232,7 @@ export const DependencyFilterSidebar: React.FC<DependencyFilterSidebarProps> = (
   const dependencyCheckboxOptions = useMemo(() => {
     return visibleDependencies.map((dep) => ({
       id: dep,
-      label: <TruncatedName name={dep} middle />,
+      label: <TruncatedLabel text={dep} tailChars={14} />,
     }));
   }, [visibleDependencies]);
 
@@ -278,7 +277,7 @@ export const DependencyFilterSidebar: React.FC<DependencyFilterSidebarProps> = (
   const serviceOperationCheckboxOptions = useMemo(() => {
     return visibleServiceOperations.map((op) => ({
       id: `svc-op-${op}`,
-      label: <TruncatedName name={op} middle />,
+      label: <TruncatedLabel text={op} tailChars={14} />,
     }));
   }, [visibleServiceOperations]);
 
@@ -324,7 +323,7 @@ export const DependencyFilterSidebar: React.FC<DependencyFilterSidebarProps> = (
   const remoteOperationCheckboxOptions = useMemo(() => {
     return visibleRemoteOperations.map((op) => ({
       id: `remote-op-${op}`,
-      label: <TruncatedName name={op} middle />,
+      label: <TruncatedLabel text={op} tailChars={14} />,
     }));
   }, [visibleRemoteOperations]);
 
@@ -490,7 +489,7 @@ export const DependencyFilterSidebar: React.FC<DependencyFilterSidebarProps> = (
         {dependencyCheckboxOptions.length > 0 ? (
           <>
             <EuiCheckboxGroup
-              className="apmTruncatedCheckboxGroup"
+              className="apmFilterCheckboxGroup"
               options={dependencyCheckboxOptions}
               idToSelectedMap={dependencySelectionMap}
               onChange={handleDependencyChange}
@@ -662,7 +661,7 @@ export const DependencyFilterSidebar: React.FC<DependencyFilterSidebarProps> = (
         {serviceOperationCheckboxOptions.length > 0 ? (
           <>
             <EuiCheckboxGroup
-              className="apmTruncatedCheckboxGroup"
+              className="apmFilterCheckboxGroup"
               options={serviceOperationCheckboxOptions}
               idToSelectedMap={serviceOperationSelectionMap}
               onChange={handleServiceOperationChange}
@@ -745,7 +744,7 @@ export const DependencyFilterSidebar: React.FC<DependencyFilterSidebarProps> = (
         {remoteOperationCheckboxOptions.length > 0 ? (
           <>
             <EuiCheckboxGroup
-              className="apmTruncatedCheckboxGroup"
+              className="apmFilterCheckboxGroup"
               options={remoteOperationCheckboxOptions}
               idToSelectedMap={remoteOperationSelectionMap}
               onChange={handleRemoteOperationChange}

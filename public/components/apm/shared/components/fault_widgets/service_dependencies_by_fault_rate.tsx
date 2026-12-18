@@ -12,9 +12,10 @@ import {
   EuiPanel,
   EuiBasicTable,
   EuiBasicTableColumn,
+  EuiLink,
 } from '@elastic/eui';
 import { i18n } from '@osd/i18n';
-import { DependencyCell } from './dependency_cell';
+import { TruncatedLabel } from '../../../../common/truncated_label';
 import { useServiceDependenciesByFaultRate } from '../../hooks/use_service_dependencies_by_fault_rate';
 import { TimeRange } from '../../../common/types/service_types';
 import { parseTimeRange } from '../../utils/time_utils';
@@ -117,18 +118,23 @@ export const ServiceDependenciesByFaultRate: React.FC<ServiceDependenciesByFault
   const columns: Array<EuiBasicTableColumn<DependencyFaultRateItem>> = [
     {
       field: 'remoteService',
-      name: <span style={{ whiteSpace: 'normal' }}>{i18nTexts.columnDependencyService}</span>,
+      name: i18nTexts.columnDependencyService,
       width: '50%',
       truncateText: true,
-      render: (remoteService: string) => (
-        <DependencyCell
-          name={remoteService}
-          onClick={onDependencyClick ? () => onDependencyClick(remoteService) : undefined}
-        />
-      ),
+      render: (remoteService: string) =>
+        onDependencyClick ? (
+          <EuiLink
+            onClick={() => onDependencyClick(remoteService)}
+            data-test-subj="apmDependencyLink"
+          >
+            <TruncatedLabel text={remoteService} bold />
+          </EuiLink>
+        ) : (
+          <TruncatedLabel text={remoteService} bold />
+        ),
     },
     {
-      name: <span style={{ whiteSpace: 'normal' }}>{i18nTexts.columnFaultRate}</span>,
+      name: i18nTexts.columnFaultRate,
       width: '50%',
       render: (item: DependencyFaultRateItem) => (
         <FaultRateCell faultRate={item.faultRate} relativePercentage={item.relativePercentage} />
@@ -217,7 +223,12 @@ export const ServiceDependenciesByFaultRate: React.FC<ServiceDependenciesByFault
           <h4>{i18nTexts.title}</h4>
         </EuiText>
         <EuiSpacer size="xs" />
-        <EuiBasicTable items={tableItems} columns={columns} tableLayout="fixed" />
+        <EuiBasicTable
+          items={tableItems}
+          columns={columns}
+          tableLayout="fixed"
+          className="apmWrapHeaders"
+        />
       </EuiPanel>
     </EuiFlexItem>
   );
