@@ -722,7 +722,7 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
         width: '28%',
         truncateText: true,
         // Operation names often share a long prefix ("POST /service/v2/..."), so keep the tail.
-        render: (name: string) => <TruncatedName name={name} bold middle maxChars={40} />,
+        render: (name: string) => <TruncatedName name={name} bold middle />,
       },
       {
         name: i18n.translate('observability.apm.operations.correlations', {

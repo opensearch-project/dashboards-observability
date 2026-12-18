@@ -26,6 +26,7 @@ import {
   ErrorRateThreshold,
 } from './filters';
 import { METRIC_LABELS } from '../../common/metric_definitions';
+import './truncated_name.scss';
 import { TruncatedName } from './truncated_name';
 
 // Initial item count for checkbox lists (matching services home)
@@ -489,6 +490,7 @@ export const DependencyFilterSidebar: React.FC<DependencyFilterSidebarProps> = (
         {dependencyCheckboxOptions.length > 0 ? (
           <>
             <EuiCheckboxGroup
+              className="apmTruncatedCheckboxGroup"
               options={dependencyCheckboxOptions}
               idToSelectedMap={dependencySelectionMap}
               onChange={handleDependencyChange}
@@ -660,6 +662,7 @@ export const DependencyFilterSidebar: React.FC<DependencyFilterSidebarProps> = (
         {serviceOperationCheckboxOptions.length > 0 ? (
           <>
             <EuiCheckboxGroup
+              className="apmTruncatedCheckboxGroup"
               options={serviceOperationCheckboxOptions}
               idToSelectedMap={serviceOperationSelectionMap}
               onChange={handleServiceOperationChange}
@@ -742,6 +745,7 @@ export const DependencyFilterSidebar: React.FC<DependencyFilterSidebarProps> = (
         {remoteOperationCheckboxOptions.length > 0 ? (
           <>
             <EuiCheckboxGroup
+              className="apmTruncatedCheckboxGroup"
               options={remoteOperationCheckboxOptions}
               idToSelectedMap={remoteOperationSelectionMap}
               onChange={handleRemoteOperationChange}

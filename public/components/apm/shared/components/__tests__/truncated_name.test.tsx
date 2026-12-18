@@ -5,22 +5,9 @@
 
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { TruncatedName, middleTruncate } from '../truncated_name';
+import { TruncatedName } from '../truncated_name';
 
-describe('middleTruncate', () => {
-  it('keeps short names whole', () => {
-    expect(middleTruncate('Health', 32)).toBe('Health');
-  });
-
-  it('keeps the start and the end of long names within maxChars', () => {
-    const name = 'POST /donauservice/v2_0/IDonauService/StreamLiveScoreboardUpdates';
-    const out = middleTruncate(name, 32);
-    expect(out).toHaveLength(32);
-    expect(out.startsWith('POST /donau')).toBe(true);
-    expect(out.endsWith('ScoreboardUpdates')).toBe(true);
-    expect(out).toContain('…');
-  });
-});
+const LONG = 'POST /donauservice/v2_0/IDonauService/StreamLiveScoreboardUpdates';
 
 describe('TruncatedName', () => {
   it('renders on one line with an ellipsis style', () => {
@@ -41,11 +28,27 @@ describe('TruncatedName', () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
-  it('middle mode shows the shortened text and keeps the full name for screen readers', () => {
-    const name = 'POST /donauservice/v2_0/IDonauService/StreamLiveScoreboardUpdates';
-    render(<TruncatedName name={name} middle />);
-    expect(screen.getByText(name)).toBeInTheDocument();
-    expect(document.querySelector('[aria-hidden="true"]')?.textContent).toContain('…');
+  describe('middle', () => {
+    it('keeps the end of a long name in its own span that never shrinks', () => {
+      render(<TruncatedName name={LONG} middle tailChars={14} />);
+      const visible = document.querySelector('[aria-hidden="true"]') as HTMLElement;
+      const [head, tail] = Array.from(visible.children) as HTMLElement[];
+      expect(head.textContent + tail.textContent).toBe(LONG);
+      expect(tail.textContent).toBe(LONG.slice(-14));
+      expect(tail).toHaveStyle({ flex: 'none' });
+      expect(head).toHaveStyle({ textOverflow: 'ellipsis' });
+    });
+
+    it('keeps the full name for screen readers', () => {
+      render(<TruncatedName name={LONG} middle />);
+      expect(screen.getByText(LONG)).toBeInTheDocument();
+    });
+
+    it('leaves short names whole', () => {
+      render(<TruncatedName name="Health" middle />);
+      expect(document.querySelector('[aria-hidden="true"]')).not.toBeInTheDocument();
+      expect(screen.getByText('Health')).toBeInTheDocument();
+    });
   });
 
   it('shows the full name in a tooltip on hover', async () => {

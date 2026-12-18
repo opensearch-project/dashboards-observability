@@ -12,16 +12,16 @@ export interface TruncatedNameProps {
   onClick?: () => void;
   bold?: boolean;
   /**
-   * Keep the start and the end of a long name ("POST /donau…ScoreboardUpdates") instead of cutting
-   * the end. For lists of similar names (a filter sidebar), where the tail is what tells them
-   * apart. Names up to `maxChars` are shown whole.
+   * Always keep the end of the name visible and shorten the middle ("POST /donau…ScoreboardUpdates"),
+   * however wide the container is. For lists of similar names (operations, a filter sidebar),
+   * where the end is what tells them apart. The end is the last `tailChars` characters.
    */
   middle?: boolean;
-  maxChars?: number;
+  tailChars?: number;
   'data-test-subj'?: string;
 }
 
-const ellipsisStyle = {
+const lineStyle = {
   display: 'block',
   overflow: 'hidden',
   textOverflow: 'ellipsis',
@@ -30,11 +30,12 @@ const ellipsisStyle = {
   textAlign: 'left',
 } as const;
 
-export const middleTruncate = (name: string, maxChars: number): string => {
-  if (name.length <= maxChars) return name;
-  const keepEnd = Math.ceil((maxChars - 1) * 0.6);
-  const keepStart = maxChars - 1 - keepEnd;
-  return `${name.slice(0, keepStart)}…${name.slice(name.length - keepEnd)}`;
+const splitForMiddle = (name: string, tailChars: number) => {
+  if (name.length <= tailChars * 2) return { head: name, tail: '' };
+  return {
+    head: name.slice(0, name.length - tailChars),
+    tail: name.slice(name.length - tailChars),
+  };
 };
 
 /**
@@ -47,33 +48,44 @@ export const TruncatedName: React.FC<TruncatedNameProps> = ({
   onClick,
   bold = false,
   middle = false,
-  maxChars = 32,
+  tailChars = 14,
   'data-test-subj': dataTestSubj = 'apmTruncatedName',
 }) => {
   const style = {
-    ...ellipsisStyle,
+    ...lineStyle,
     ...(bold ? { fontWeight: 700 } : {}),
     ...(onClick ? { cursor: 'pointer' } : {}),
   };
-  const shown = middle ? middleTruncate(name, maxChars) : name;
-  const text =
-    shown === name ? (
-      name
-    ) : (
-      <>
-        <span aria-hidden="true">{shown}</span>
-        <span className="euiScreenReaderOnly">{name}</span>
-      </>
-    );
+  const { head, tail } = middle ? splitForMiddle(name, tailChars) : { head: name, tail: '' };
+  const text = tail ? (
+    // The head shrinks and gets the ellipsis; the tail never shrinks, so the end always shows.
+    <>
+      <span
+        aria-hidden="true"
+        style={{ display: 'flex', width: '100%', whiteSpace: 'nowrap', overflow: 'hidden' }}
+      >
+        <span
+          style={{ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}
+        >
+          {head}
+        </span>
+        <span style={{ flex: 'none' }}>{tail}</span>
+      </span>
+      <span className="euiScreenReaderOnly">{name}</span>
+    </>
+  ) : (
+    name
+  );
+  const lineProps = tail ? { ...style, textOverflow: 'clip' } : style;
   return (
     <div style={{ width: '100%', minWidth: 0, overflow: 'hidden' }}>
       <EuiToolTip content={name} display="block">
         {onClick ? (
-          <EuiLink onClick={onClick} style={style} data-test-subj={dataTestSubj}>
+          <EuiLink onClick={onClick} style={lineProps} data-test-subj={dataTestSubj}>
             {text}
           </EuiLink>
         ) : (
-          <span style={style} data-test-subj={dataTestSubj}>
+          <span style={lineProps} data-test-subj={dataTestSubj}>
             {text}
           </span>
         )}

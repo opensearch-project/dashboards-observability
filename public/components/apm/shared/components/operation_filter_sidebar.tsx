@@ -26,6 +26,7 @@ import {
   ErrorRateThreshold,
 } from './filters';
 import { METRIC_LABELS } from '../../common/metric_definitions';
+import './truncated_name.scss';
 import { TruncatedName } from './truncated_name';
 
 // Initial item limit for checkbox lists (matching services home)
@@ -378,6 +379,7 @@ export const OperationFilterSidebar: React.FC<OperationFilterSidebarProps> = ({
         {operationCheckboxOptions.length > 0 ? (
           <>
             <EuiCheckboxGroup
+              className="apmTruncatedCheckboxGroup"
               options={operationCheckboxOptions}
               idToSelectedMap={operationSelectionMap}
               onChange={handleOperationChange}
