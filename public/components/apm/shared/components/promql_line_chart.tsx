@@ -65,7 +65,7 @@ export interface PromQLLineChartProps {
    */
   onTimeRangeChange?: (from: string, to: string) => void;
   /**
-   * Show the "Open in Discover metrics" button (top-right) that deep-links to
+   * Show the "Open in Metrics" button (top-right) that deep-links to
    * the Explore metrics query view with this chart's PromQL, data source, and
    * time range pre-loaded. Default true.
    */
@@ -76,7 +76,7 @@ export interface PromQLLineChartProps {
   emptyMessage?: string;
   /**
    * Custom header row content (e.g. a title with a help tip and a percentile
-   * toggle). Rendered left of the "Open in Discover metrics" button so the
+   * toggle). Rendered left of the "Open in Metrics" button so the
    * chart's actions sit on the title line. Takes precedence over `title` for
    * the visible header; `height` then covers the chart area only.
    */
@@ -92,7 +92,7 @@ export interface PromQLLineChartProps {
  * - Synced crosshair across sibling charts (via ApmCursorContext)
  * - Drag-to-select time brushing (when onTimeRangeChange is provided)
  * - Legend click to isolate a single series (multi-series only)
- * - "Open in Discover metrics" deep link
+ * - "Open in Metrics" deep link
  *
  * @param title - Optional chart title
  * @param promqlQuery - PromQL query to execute
@@ -831,7 +831,7 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
   const hasOpenInMetrics =
     showOpenInMetrics && Boolean(promqlQuery) && Boolean(prometheusConnectionId);
   const openInMetricsLabel = i18n.translate('observability.apm.promqlLineChart.openInMetrics', {
-    defaultMessage: 'Open in Discover metrics',
+    defaultMessage: 'Open in Metrics',
   });
   const testSubjSuffix = title?.replace(/\s+/g, '-').toLowerCase() || 'unnamed';
   const headerContent =

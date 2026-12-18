@@ -26,6 +26,7 @@ import {
   ErrorRateThreshold,
 } from './filters';
 import { METRIC_LABELS } from '../../common/metric_definitions';
+import { TruncatedName } from './truncated_name';
 
 // Initial item count for checkbox lists (matching services home)
 const INITIAL_ITEM_LIMIT = 5;
@@ -231,7 +232,7 @@ export const DependencyFilterSidebar: React.FC<DependencyFilterSidebarProps> = (
   const dependencyCheckboxOptions = useMemo(() => {
     return visibleDependencies.map((dep) => ({
       id: dep,
-      label: dep,
+      label: <TruncatedName name={dep} middle />,
     }));
   }, [visibleDependencies]);
 
@@ -276,7 +277,7 @@ export const DependencyFilterSidebar: React.FC<DependencyFilterSidebarProps> = (
   const serviceOperationCheckboxOptions = useMemo(() => {
     return visibleServiceOperations.map((op) => ({
       id: `svc-op-${op}`,
-      label: op,
+      label: <TruncatedName name={op} middle />,
     }));
   }, [visibleServiceOperations]);
 
@@ -322,7 +323,7 @@ export const DependencyFilterSidebar: React.FC<DependencyFilterSidebarProps> = (
   const remoteOperationCheckboxOptions = useMemo(() => {
     return visibleRemoteOperations.map((op) => ({
       id: `remote-op-${op}`,
-      label: op,
+      label: <TruncatedName name={op} middle />,
     }));
   }, [visibleRemoteOperations]);
 

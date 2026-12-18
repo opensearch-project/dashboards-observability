@@ -26,6 +26,7 @@ import {
   ErrorRateThreshold,
 } from './filters';
 import { METRIC_LABELS } from '../../common/metric_definitions';
+import { TruncatedName } from './truncated_name';
 
 // Initial item limit for checkbox lists (matching services home)
 const INITIAL_ITEM_LIMIT = 5;
@@ -207,7 +208,7 @@ export const OperationFilterSidebar: React.FC<OperationFilterSidebarProps> = ({
   const operationCheckboxOptions = useMemo(() => {
     return visibleOperations.map((op) => ({
       id: op,
-      label: op,
+      label: <TruncatedName name={op} middle />,
     }));
   }, [visibleOperations]);
 
