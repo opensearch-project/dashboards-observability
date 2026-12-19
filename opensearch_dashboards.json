@@ -1,7 +1,7 @@
 {
   "id": "observabilityDashboards",
-  "version": "2.19.9.0",
-  "opensearchDashboardsVersion": "2.19.9",
+  "version": "2.19.10.0",
+  "opensearchDashboardsVersion": "2.19.10",
   "server": true,
   "ui": true,
   "requiredPlugins": [
