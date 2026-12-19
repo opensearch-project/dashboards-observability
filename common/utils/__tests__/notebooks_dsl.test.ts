@@ -3,31 +3,54 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { getDslReadOnlyError, isDslInput, parseDslInput, parseDslResponse } from '../notebooks_dsl';
+import {
+  isDslInput,
+  parseDslInput,
+  parseDslResponse,
+  stringifyDslResponse,
+} from '../notebooks_dsl';
 
 describe('parseDslInput', () => {
-  it('parses method, path and body', () => {
+  it('parses method, index and body', () => {
     expect(parseDslInput('%dsl\nGET my-index/_search\n{ "query": { "match_all": {} } }')).toEqual({
       method: 'GET',
-      path: '/my-index/_search',
-      body: '{ "query": { "match_all": {} } }',
+      index: 'my-index',
+      body: { query: { match_all: {} } },
     });
   });
 
-  it('parses a request without a body and keeps a leading slash', () => {
-    expect(parseDslInput('%dsl\nget /_cat/indices?format=json')).toEqual({
-      method: 'GET',
-      path: '/_cat/indices?format=json',
-    });
+  it('searches every index when the path has none', () => {
+    expect(parseDslInput('%dsl\npost /_search')).toEqual({ method: 'POST' });
+  });
+
+  it('accepts index lists and patterns', () => {
+    expect(parseDslInput('%dsl\nGET logs-*,other/_search')).toHaveProperty('index', 'logs-*,other');
   });
 
   it('reports a missing request line', () => {
     expect(parseDslInput('%dsl\n')).toHaveProperty('error');
   });
 
-  it('rejects an unsupported method and invalid JSON', () => {
-    expect(parseDslInput('%dsl\nPATCH _search')).toHaveProperty('error');
+  it.each([
+    'PUT my-index',
+    'DELETE my-index',
+    'POST my-index/_doc',
+    'POST _bulk',
+    'POST my-index/_delete_by_query',
+    'GET _cat/indices',
+    'GET _cluster/settings',
+    'POST my-index/_count',
+    'GET my-index/_search/../_doc',
+    'GET my-index/%2e%2e/_search',
+    'GET //host/_search',
+  ])('refuses "%s"', (request) => {
+    expect(parseDslInput(`%dsl\n${request}`)).toHaveProperty('error');
+  });
+
+  it('refuses query parameters and bad bodies', () => {
+    expect(parseDslInput('%dsl\nGET my-index/_search?size=1')).toHaveProperty('error');
     expect(parseDslInput('%dsl\nPOST _search\n{ nope')).toHaveProperty('error');
+    expect(parseDslInput('%dsl\nPOST _search\n[1]')).toHaveProperty('error');
   });
 });
 
@@ -42,37 +65,11 @@ describe('dsl helpers', () => {
     expect(parseDslResponse('%dsl\nGET _search')).toBeUndefined();
     expect(parseDslResponse('{"a":1}')).toBeUndefined();
   });
-});
 
-describe('getDslReadOnlyError', () => {
-  it.each([
-    ['GET', '/_cat/indices?format=json'],
-    ['HEAD', '/my-index'],
-    ['POST', '/my-index/_search'],
-    ['POST', '/_msearch'],
-    ['POST', '/my-index/_count?q=a'],
-    ['POST', '/_plugins/_ppl'],
-    ['POST', '/_search/scroll'],
-  ])('allows %s %s', (method, path) => {
-    expect(getDslReadOnlyError(method, path)).toBeUndefined();
-  });
-
-  it.each([
-    ['PUT', '/my-index'],
-    ['DELETE', '/my-index'],
-    ['POST', '/my-index/_doc'],
-    ['POST', '/my-index/_bulk'],
-    ['POST', '/my-index/_delete_by_query'],
-    ['POST', '/my-index/_update_by_query'],
-    ['POST', '/_cluster/reroute'],
-    ['POST', '/my-index/_search/../_doc'],
-    ['POST', '/my-index/%2e%2e/_doc'],
-  ])('refuses %s %s', (method, path) => {
-    expect(getDslReadOnlyError(method, path)).toBeDefined();
-  });
-
-  it('is applied when parsing a paragraph', () => {
-    expect(parseDslInput('%dsl\nPUT my-index')).toHaveProperty('error');
-    expect(parseDslInput('%dsl\nPOST my-index/_search')).toHaveProperty('method', 'POST');
+  it('keeps large numerals exact', () => {
+    const text = '{"__dsl":true,"status":200,"tookMs":1,"body":{"id":9223372036854775807}}';
+    const payload = parseDslResponse(text)!;
+    expect(payload.body.id).toBe(BigInt('9223372036854775807'));
+    expect(stringifyDslResponse(payload)).toContain('9223372036854775807');
   });
 });

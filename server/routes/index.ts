@@ -25,7 +25,6 @@ import { registerIntegrationsRoute } from './integrations/integrations_router';
 import { registerMetricsRoute } from './metrics/metrics_rounter';
 import { registerNoteRoute } from './notebooks/noteRouter';
 import { registerParaRoute } from './notebooks/paraRouter';
-import { registerNotebookDslRoute } from './notebooks/dslRouter';
 import { registerSqlRoute } from './notebooks/sqlRouter';
 import { registerVizRoute } from './notebooks/vizRouter';
 import { registerPplRoute } from './ppl';
@@ -84,7 +83,6 @@ export function setupRoutes({
   registerVizRoute(router, dataSourceEnabled);
   const queryService = new QueryService(client, logger);
   registerSqlRoute(router, queryService, dataSourceEnabled);
-  registerNotebookDslRoute(router, dataSourceEnabled);
 
   registerMetricsRoute(router, dataSourceEnabled);
   registerIntegrationsRoute(router);

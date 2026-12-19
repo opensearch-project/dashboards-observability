@@ -46,6 +46,7 @@ import {
   DslResponsePayload,
   parseDslInput,
   parseDslResponse,
+  stringifyDslResponse,
 } from '../../../../common/utils/notebooks_dsl';
 import { buildNotebookExport, getExportFileName } from '../../../../common/utils/notebooks_export';
 import { setNavBreadCrumbs } from '../../../../common/utils/set_nav_bread_crumbs';
@@ -506,29 +507,48 @@ export class Notebook extends Component<NotebookProps, NotebookState> {
     return paragraph;
   };
 
-  // Runs the request in a DSL paragraph and puts the response in its output
-  runDslParagraph = async (paragraph: any) => {
+  dslAborts = new Map<string, AbortController>();
+
+  // Runs a DSL paragraph through the data plugin's search service and fills in its output
+  runDslParagraph = async (paragraph: any, dataSourceId?: string) => {
     const parsed = parseDslInput(paragraph.input.inputText);
     let payload: DslResponsePayload;
     if ('error' in parsed) {
       payload = { __dsl: true, status: 0, tookMs: 0, error: true, body: { error: parsed.error } };
     } else {
+      this.dslAborts.get(paragraph.id)?.abort();
+      const controller = new AbortController();
+      this.dslAborts.set(paragraph.id, controller);
+      const startTime = Date.now();
       try {
-        payload = await this.props.http.post(`${NOTEBOOKS_API_PREFIX}/dsl/run`, {
-          body: JSON.stringify(parsed),
-          query: this.state.dataSourceMDSId ? { dataSourceMDSId: this.state.dataSourceMDSId } : {},
-        });
-      } catch (err) {
+        const res = await coreRefs
+          .data!.search.search(
+            {
+              params: { ...(parsed.index ? { index: parsed.index } : {}), body: parsed.body ?? {} },
+              ...(dataSourceId ? { dataSourceId } : {}),
+            },
+            { abortSignal: controller.signal, withLongNumeralsSupport: true }
+          )
+          .toPromise();
         payload = {
           __dsl: true,
-          status: err.body?.statusCode || 500,
-          tookMs: 0,
+          status: 200,
+          tookMs: Date.now() - startTime,
+          body: res.rawResponse,
+        };
+      } catch (err) {
+        // A newer run of the same paragraph replaced this one.
+        if (controller.signal.aborted) return paragraph;
+        payload = {
+          __dsl: true,
+          status: err.body?.statusCode || err.statusCode || 500,
+          tookMs: Date.now() - startTime,
           error: true,
-          body: { error: err.body?.message || err.message },
+          body: err.body?.attributes?.error ?? { error: err.message },
         };
       }
     }
-    paragraph.output[0].result = JSON.stringify(payload);
+    paragraph.output[0].result = stringifyDslResponse(payload);
     return paragraph;
   };
 
@@ -657,7 +677,10 @@ export class Notebook extends Component<NotebookProps, NotebookState> {
       })
       .then(async (res) => {
         if (res.output[0]?.outputType === 'DSL') {
-          await this.runDslParagraph(res);
+          await this.runDslParagraph(
+            res,
+            this.props.dataSourceEnabled ? this.state.dataSourceMDSId || undefined : undefined
+          );
         }
         if (res.output[0]?.outputType === 'QUERY') {
           await this.loadQueryResultsFromInput(res, this.state.dataSourceMDSId);
@@ -801,6 +824,16 @@ export class Notebook extends Component<NotebookProps, NotebookState> {
         this.setBreadcrumbs(res.path);
         let index = 0;
         for (index = 0; index < res.paragraphs.length; ++index) {
+          // DSL paragraphs are searches, so they are run again when the notebook is opened
+          if (res.paragraphs[index].output[0]?.outputType === 'DSL') {
+            await this.runDslParagraph(
+              res.paragraphs[index],
+              this.props.dataSourceEnabled
+                ? res.paragraphs[index].dataSourceMDSId || undefined
+                : undefined
+            );
+            continue;
+          }
           // if the paragraph is a query, load the query output
           if (
             res.paragraphs[index].output[0]?.outputType === 'QUERY' &&
@@ -925,6 +958,10 @@ export class Notebook extends Component<NotebookProps, NotebookState> {
       ...this.props.location,
       search: `view=${id}`,
     });
+  }
+
+  componentWillUnmount() {
+    this.dslAborts.forEach((controller) => controller.abort());
   }
 
   componentDidMount() {

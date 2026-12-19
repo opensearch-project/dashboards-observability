@@ -13,11 +13,14 @@ import {
   EuiText,
 } from '@elastic/eui';
 import React, { useMemo, useState } from 'react';
+import { stringify } from '@osd/std';
 import { DslResponsePayload, parseDslResponse } from '../../../../../common/utils/notebooks_dsl';
 import { QueryDataGridMemo } from './para_query_grid';
 
-const toCell = (value: any) =>
-  value !== null && typeof value === 'object' ? JSON.stringify(value) : value;
+const toCell = (value: any) => {
+  if (typeof value === 'bigint') return value.toString();
+  return value !== null && typeof value === 'object' ? stringify(value) : value;
+};
 
 // Returns rows for `_search` hits or a JSON array of objects (`_cat/*?format=json`).
 export const getDslTableRows = (body: any): Array<Record<string, any>> | undefined => {
@@ -92,7 +95,7 @@ const DslOutput = ({ payload }: { payload: DslResponsePayload }) => {
         />
       ) : (
         <EuiCodeBlock language="json" overflowHeight={400} paddingSize="s" isCopyable>
-          {typeof payload.body === 'string' ? payload.body : JSON.stringify(payload.body, null, 2)}
+          {typeof payload.body === 'string' ? payload.body : stringify(payload.body, null, 2)}
         </EuiCodeBlock>
       )}
     </div>
