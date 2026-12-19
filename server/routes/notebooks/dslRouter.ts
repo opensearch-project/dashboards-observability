@@ -6,7 +6,7 @@
 import { schema } from '@osd/config-schema';
 import { IRouter } from '../../../../../src/core/server';
 import { NOTEBOOKS_API_PREFIX } from '../../../common/constants/notebooks';
-import { DSL_METHODS } from '../../../common/utils/notebooks_dsl';
+import { DSL_METHODS, getDslReadOnlyError } from '../../../common/utils/notebooks_dsl';
 
 export function registerNotebookDslRoute(router: IRouter, dataSourceEnabled: boolean) {
   router.post(
@@ -30,6 +30,8 @@ export function registerNotebookDslRoute(router: IRouter, dataSourceEnabled: boo
     async (context, request, response) => {
       const { method, path, body } = request.body;
       const dataSourceMDSId = request.query.dataSourceMDSId;
+      const readOnlyError = getDslReadOnlyError(method, path);
+      if (readOnlyError) return response.badRequest({ body: readOnlyError });
       const startTime = Date.now();
       try {
         const params = { method, path, ...(body ? { body: JSON.parse(body) } : {}) };

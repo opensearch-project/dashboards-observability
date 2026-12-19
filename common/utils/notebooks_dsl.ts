@@ -13,6 +13,46 @@ export interface DslRequest {
   body?: string;
 }
 
+// POST endpoints that only read data. Everything else must use GET or HEAD.
+const READ_ONLY_POST_SUFFIXES = [
+  '_search',
+  '_count',
+  '_msearch',
+  '_mget',
+  '_explain',
+  '_field_caps',
+  '_analyze',
+  '_termvectors',
+  '_mtermvectors',
+  '_rank_eval',
+  '_validate/query',
+  '_search/template',
+  '_msearch/template',
+  '_render/template',
+  '_search/scroll',
+  '_plugins/_ppl',
+  '_plugins/_sql',
+];
+
+/**
+ * DSL paragraphs are read-only. Returns the reason a request is refused, or undefined when
+ * it may run.
+ */
+export const getDslReadOnlyError = (method: string, path: string): string | undefined => {
+  const pathOnly = path.split('?')[0];
+  if (/\.\.|%2e|%2f|\\/i.test(pathOnly))
+    return 'The path contains characters that are not allowed.';
+  if (method === 'GET' || method === 'HEAD') return undefined;
+  const segments = pathOnly.replace(/\/+$/, '');
+  if (
+    method === 'POST' &&
+    READ_ONLY_POST_SUFFIXES.some((suffix) => segments.endsWith(`/${suffix}`))
+  ) {
+    return undefined;
+  }
+  return 'DSL paragraphs are read-only. Use GET, HEAD, or POST to a read endpoint such as _search or _count.';
+};
+
 export const isDslInput = (inputText: string) => inputText.trimStart().startsWith(DSL_PREFIX);
 
 /**
@@ -31,6 +71,8 @@ export const parseDslInput = (inputText: string): DslRequest | { error: string }
   }
   let path = match[2];
   if (!path.startsWith('/')) path = `/${path}`;
+  const readOnlyError = getDslReadOnlyError(method, path);
+  if (readOnlyError) return { error: readOnlyError };
   const body = lines
     .slice(first + 1)
     .join('\n')
