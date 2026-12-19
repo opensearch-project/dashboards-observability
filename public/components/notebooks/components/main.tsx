@@ -21,6 +21,7 @@ import {
   NOTEBOOKS_API_PREFIX,
   NOTEBOOKS_DOCUMENTATION_URL,
 } from '../../../../common/constants/notebooks';
+import { validateNotebookExport } from '../../../../common/utils/notebooks_export';
 import PPLService from '../../../services/requests/ppl';
 import { isValidUUID } from './helpers/notebooks_parser';
 import { NoteTable } from './note_table';
@@ -135,6 +136,37 @@ export class Main extends React.Component<MainProps, MainState> {
             Documentation
           </EuiLink>
         );
+        console.error(err);
+      });
+  };
+
+  // Creates a notebook from an exported .osnb.json file
+  importNotebook = async (fileContent: string) => {
+    let data;
+    try {
+      data = JSON.parse(fileContent);
+    } catch (e) {
+      this.setToast('The file is not valid JSON.', 'danger');
+      return;
+    }
+    const validationError = validateNotebookExport(data);
+    if (validationError) {
+      this.setToast(validationError, 'danger');
+      return;
+    }
+    return this.props.http
+      .post(`${NOTEBOOKS_API_PREFIX}/note/savedNotebook/import`, {
+        body: JSON.stringify({
+          name: data.name,
+          paragraphs: data.paragraphs.map((p: any) => ({ input: p.input })),
+        }),
+      })
+      .then((id) => {
+        this.setToast(`Notebook "${data.name}" successfully imported!`);
+        window.location.assign(`#/${id}`);
+      })
+      .catch((err) => {
+        this.setToast('Error importing the notebook.', 'danger');
         console.error(err);
       });
   };
@@ -465,6 +497,7 @@ export class Main extends React.Component<MainProps, MainState> {
                   addSampleNotebooks={this.addSampleNotebooks}
                   notebooks={this.state.data}
                   createNotebook={this.createNotebook}
+                  importNotebook={this.importNotebook}
                   renameNotebook={this.renameNotebook}
                   cloneNotebook={this.cloneNotebook}
                   deleteNotebook={this.deleteNotebook}
