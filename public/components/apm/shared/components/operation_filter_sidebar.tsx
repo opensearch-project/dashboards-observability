@@ -26,7 +26,7 @@ import {
   ErrorRateThreshold,
 } from './filters';
 import { METRIC_LABELS } from '../../common/metric_definitions';
-import { TruncatedLabel } from '../../common/truncated_label';
+import { TruncatedLabel } from '../../../common/truncated_label';
 
 // Initial item limit for checkbox lists (matching services home)
 const INITIAL_ITEM_LIMIT = 5;
