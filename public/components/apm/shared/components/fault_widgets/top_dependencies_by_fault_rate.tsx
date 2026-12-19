@@ -19,6 +19,7 @@ import { useTopDependenciesByFaultRate } from '../../hooks/use_top_dependencies_
 import { TimeRange } from '../../../common/types/service_types';
 import { parseTimeRange } from '../../utils/time_utils';
 import { FaultRateCell, getRelativePercentage } from './fault_rate_cell';
+import { TruncatedLabel } from '../../../../common/truncated_label';
 import { ServiceCell } from './service_cell';
 import { PageScope, SCOPED_TOPK } from '../../utils/scope_filters';
 import { chunkNames } from '../../utils/name_batches';
@@ -188,22 +189,19 @@ export const TopDependenciesByFaultRate: React.FC<TopDependenciesByFaultRateProp
     {
       field: 'target',
       name: i18nTexts.columnDependencyService,
-      width: '30%',
+      width: '38%',
       truncateText: true,
-      render: (target: string, item: DependencyFaultRateItem) => (
-        <EuiLink
-          onClick={
-            onDependencyClick
-              ? () => onDependencyClick(item.source, target, item.sourceEnvironment)
-              : undefined
-          }
-          style={{ cursor: onDependencyClick ? 'pointer' : 'default' }}
-        >
-          <EuiText size="s">
-            <strong>{target}</strong>
-          </EuiText>
-        </EuiLink>
-      ),
+      render: (target: string, item: DependencyFaultRateItem) =>
+        onDependencyClick ? (
+          <EuiLink
+            onClick={() => onDependencyClick(item.source, target, item.sourceEnvironment)}
+            data-test-subj="apmDependencyLink"
+          >
+            <TruncatedLabel text={target} bold />
+          </EuiLink>
+        ) : (
+          <TruncatedLabel text={target} bold />
+        ),
     },
     {
       name: i18nTexts.columnService,
@@ -222,7 +220,7 @@ export const TopDependenciesByFaultRate: React.FC<TopDependenciesByFaultRateProp
     },
     {
       name: i18nTexts.columnFaultRate,
-      width: '40%',
+      width: '32%',
       render: (item: DependencyFaultRateItem) => (
         <FaultRateCell faultRate={item.faultRate} relativePercentage={item.relativePercentage} />
       ),
@@ -313,8 +311,8 @@ export const TopDependenciesByFaultRate: React.FC<TopDependenciesByFaultRateProp
         <EuiBasicTable
           items={tableItems}
           columns={columns}
-          tableLayout="auto"
-          className="apmStandardRows"
+          tableLayout="fixed"
+          className="apmStandardRows apmWrapHeaders"
         />
       </EuiPanel>
     </EuiFlexItem>

@@ -569,7 +569,7 @@ describe('openCorrelatedDashboard (correlated dashboards, experimental)', () => 
   });
 });
 
-describe('navigateToExploreMetrics (open in Discover metrics)', () => {
+describe('navigateToExploreMetrics (open in Metrics)', () => {
   let windowOpenSpy: jest.SpyInstance;
 
   beforeEach(() => {

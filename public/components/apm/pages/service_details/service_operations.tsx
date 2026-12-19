@@ -61,6 +61,7 @@ import {
   METRIC_TOOLTIPS,
 } from '../../common/metric_definitions';
 import { ApmErrorState } from '../../shared/components/apm_error_state';
+import { TruncatedLabel } from '../../../common/truncated_label';
 import { ExpandedRowEmpty, SlowLoadingBanner } from '../../shared/components/loading_states';
 
 // Tooltip content for column headers
@@ -718,8 +719,12 @@ export const ServiceOperations: React.FC<ServiceOperationsProps> = ({
         field: 'operationName',
         name: i18n.translate('observability.apm.operations.name', { defaultMessage: 'Operation' }),
         sortable: true,
+        // The table is fixed-layout: without a width this column shares the leftover space
+        // equally and ends up narrower than the metric columns.
+        width: '28%',
         truncateText: true,
-        render: (name: string) => <strong>{name}</strong>,
+        // Operation names often share a long prefix ("POST /service/v2/..."), so keep the tail.
+        render: (name: string) => <TruncatedLabel text={name} bold tailChars={14} />,
       },
       {
         name: i18n.translate('observability.apm.operations.correlations', {

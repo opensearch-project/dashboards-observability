@@ -693,7 +693,7 @@ describe('PromQLLineChart', () => {
     });
   });
 
-  describe('open in Discover metrics (#8)', () => {
+  describe('open in Metrics (#8)', () => {
     it('should render the deep-link button and open Explore metrics on click', () => {
       mockUsePromQLChartData.mockReturnValue({
         series: mockSeriesData,
@@ -705,6 +705,7 @@ describe('PromQLLineChart', () => {
 
       const button = container.querySelector('[data-test-subj="openInMetrics-request-rate"]');
       expect(button).toBeInTheDocument();
+      expect(button).toHaveAttribute('aria-label', 'Open in Metrics');
 
       fireEvent.click(button as Element);
       expect(navigateToExploreMetrics).toHaveBeenCalledWith(

@@ -154,6 +154,33 @@ describe('ServiceDependenciesByFaultRate', () => {
     });
   });
 
+  describe('dependency name', () => {
+    beforeEach(() => {
+      mockUseServiceDependenciesByFaultRate.mockReturnValue({
+        data: mockDependencies,
+        isLoading: false,
+        error: null,
+      });
+    });
+
+    it('is a link that calls onDependencyClick when the handler is given', () => {
+      const onDependencyClick = jest.fn();
+      render(
+        <ServiceDependenciesByFaultRate {...defaultProps} onDependencyClick={onDependencyClick} />
+      );
+      const links = screen.getAllByTestId('apmDependencyLink');
+      expect(links).toHaveLength(mockDependencies.length);
+      fireEvent.click(links[0]);
+      expect(onDependencyClick).toHaveBeenCalledWith('cart');
+    });
+
+    it('is plain text, not a link, without a handler', () => {
+      render(<ServiceDependenciesByFaultRate {...defaultProps} />);
+      expect(screen.queryByTestId('apmDependencyLink')).not.toBeInTheDocument();
+      expect(screen.getByText('cart')).toBeInTheDocument();
+    });
+  });
+
   describe('successful data rendering', () => {
     it('should render title', () => {
       mockUseServiceDependenciesByFaultRate.mockReturnValue({

@@ -39,9 +39,29 @@ export interface TruncatedLabelProps {
   fontSize?: number;
   /** Label line height in px. Omit to inherit from the surrounding context. */
   lineHeight?: number;
+  /** Render the label in bold. */
+  bold?: boolean;
+  /**
+   * Keep the last `tailChars` characters always visible and ellipsize the middle
+   * ("POST /donauservice/v2… reBetPlacement"), instead of cutting the end. For lists of similar
+   * names (operations, filter sidebars) where the end is what tells them apart. Names no longer
+   * than `2 * tailChars` are shown whole. The full text stays available to screen readers.
+   */
+  tailChars?: number;
 }
 
-export const TruncatedLabel: React.FC<TruncatedLabelProps> = ({ text, fontSize, lineHeight }) => {
+const splitForTail = (text: string, tailChars?: number) =>
+  tailChars && text.length > tailChars * 2
+    ? { head: text.slice(0, text.length - tailChars), tail: text.slice(text.length - tailChars) }
+    : null;
+
+export const TruncatedLabel: React.FC<TruncatedLabelProps> = ({
+  text,
+  fontSize,
+  lineHeight,
+  bold,
+  tailChars,
+}) => {
   const ref = useRef<HTMLSpanElement>(null);
   const [tooltipPos, setTooltipPos] = useState<{ top: number; left: number } | null>(null);
 
@@ -50,6 +70,8 @@ export const TruncatedLabel: React.FC<TruncatedLabelProps> = ({ text, fontSize, 
   const labelStyle: React.CSSProperties = {};
   if (fontSize !== undefined) labelStyle.fontSize = fontSize;
   if (lineHeight !== undefined) labelStyle.lineHeight = `${lineHeight}px`;
+  if (bold) labelStyle.fontWeight = 700;
+  const split = splitForTail(text, tailChars);
 
   const reveal = useCallback(() => {
     const el = ref.current;
@@ -113,9 +135,26 @@ export const TruncatedLabel: React.FC<TruncatedLabelProps> = ({ text, fontSize, 
 
   return (
     <span className="obsTruncatedLabelWrap" onMouseEnter={reveal} onMouseLeave={hide}>
-      <span ref={ref} className="obsTruncatedLabel" style={labelStyle}>
-        {text}
-      </span>
+      {split ? (
+        <>
+          {/* The head is the measured element: it shrinks and gets the ellipsis, the tail never does. */}
+          <span
+            aria-hidden="true"
+            className="obsTruncatedLabel obsTruncatedLabel--split"
+            style={labelStyle}
+          >
+            <span ref={ref} className="obsTruncatedLabel__head">
+              {split.head}
+            </span>
+            <span className="obsTruncatedLabel__tail">{split.tail}</span>
+          </span>
+          <span className="euiScreenReaderOnly">{text}</span>
+        </>
+      ) : (
+        <span ref={ref} className="obsTruncatedLabel" style={labelStyle}>
+          {text}
+        </span>
+      )}
       {tooltipPos &&
         createPortal(
           <span

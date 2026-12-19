@@ -79,3 +79,12 @@
 .apmStandardRows {
   @include obsStandardTableRows;
 }
+
+// Fixed-layout tables truncate column headers by default; let them wrap instead so a header such
+// as "Server error rate" stays readable in a narrow column. Both `eui*` and `oui*` class names.
+.apmWrapHeaders {
+  .euiTableHeaderCell .euiTableCellContent__text,
+  .ouiTableHeaderCell .ouiTableCellContent__text {
+    white-space: normal;
+  }
+}

@@ -83,4 +83,41 @@ describe('TruncatedLabel', () => {
     fireEvent.blur(input);
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   });
+
+  describe('tailChars', () => {
+    const NAME = 'POST /donauservice/v2_0/IDonauService/StreamLiveScoreboardUpdates';
+
+    it('keeps the last tailChars in a span that never shrinks, with the ellipsis on the head', () => {
+      const { container } = render(<TruncatedLabel text={NAME} tailChars={14} />);
+      const head = container.querySelector('.obsTruncatedLabel__head') as HTMLElement;
+      const tail = container.querySelector('.obsTruncatedLabel__tail') as HTMLElement;
+      expect(head.textContent + tail.textContent).toBe(NAME);
+      expect(tail.textContent).toBe(NAME.slice(-14));
+    });
+
+    it('keeps the full text for screen readers', () => {
+      render(<TruncatedLabel text={NAME} tailChars={14} />);
+      expect(screen.getByText(NAME)).toBeInTheDocument();
+    });
+
+    it('shows short text whole', () => {
+      const { container } = render(<TruncatedLabel text="Health" tailChars={14} />);
+      expect(container.querySelector('.obsTruncatedLabel__tail')).not.toBeInTheDocument();
+      expect(screen.getByText('Health')).toBeInTheDocument();
+    });
+
+    it('measures the head, so the tooltip shows only when the middle is actually cut', () => {
+      const { container } = render(<TruncatedLabel text={NAME} tailChars={14} />);
+      const head = container.querySelector('.obsTruncatedLabel__head') as HTMLElement;
+      Object.defineProperty(head, 'scrollWidth', { configurable: true, value: 200 });
+      Object.defineProperty(head, 'clientWidth', { configurable: true, value: 50 });
+      fireEvent.mouseEnter(head.closest('.obsTruncatedLabelWrap') as HTMLElement);
+      expect(screen.getByRole('tooltip')).toHaveTextContent(NAME);
+    });
+  });
+
+  it('renders bold when asked', () => {
+    render(<TruncatedLabel text="svc" bold />);
+    expect(screen.getByText('svc')).toHaveStyle({ fontWeight: 700 });
+  });
 });

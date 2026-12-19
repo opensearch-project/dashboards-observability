@@ -75,7 +75,7 @@ export interface NavigateToServiceDetailsOptions {
 }
 
 /**
- * Opens the Explore "metrics" flavor (Discover metrics) in a new tab, pre-loaded
+ * Opens the Explore "metrics" flavor (Metrics) in a new tab, pre-loaded
  * with a PromQL query against the given Prometheus data connection and time range.
  *
  * Mirrors navigateToExploreTraces/navigateToExploreLogs: the _g/_q/_a rison is
