@@ -289,6 +289,50 @@ describe('navigation_utils', () => {
       expect(url).toContain("id:'test-dataset'");
       expect(url).not.toContain("id:'ds-456::test-dataset'");
     });
+
+    // Decode `_a` from the opened URL as the trace details page does (URL-decode, then rison).
+    const openedState = (): any => {
+      const url = windowOpenSpy.mock.calls[0][0] as string;
+      const raw = url.split('#/?_a=')[1];
+      expect(raw).toBeDefined();
+      expect(raw).not.toMatch(/[&#]/);
+      return rison.decode(decodeURIComponent(raw));
+    };
+
+    it('keeps span and trace ids with quotes, ! or & intact in the link state', () => {
+      navigateToSpanDetails(
+        defaultParams.datasetId,
+        defaultParams.datasetTitle,
+        "a'b!c",
+        "t',x:'y&z=1#w",
+        defaultParams.dataSourceId,
+        defaultParams.dataSourceTitle
+      );
+
+      const state = openedState();
+      expect(state.spanId).toBe("a'b!c");
+      expect(state.traceId).toBe("t',x:'y&z=1#w");
+      expect(state.x).toBeUndefined();
+      expect(state.dataset.id).toBe(defaultParams.datasetId);
+    });
+
+    it('keeps dataset and data source names with quotes intact in the link state', () => {
+      navigateToSpanDetails(
+        "ds-1::it's",
+        "spans 'prod'",
+        defaultParams.spanId,
+        defaultParams.traceId,
+        'ds-1',
+        "Bob's cluster!"
+      );
+
+      const state = openedState();
+      expect(state.dataset.id).toBe("ds-1::it's");
+      expect(state.dataset.title).toBe("spans 'prod'");
+      expect(state.dataset.dataSource.title).toBe("Bob's cluster!");
+      expect(state.spanId).toBe(defaultParams.spanId);
+      expect(state.traceId).toBe(defaultParams.traceId);
+    });
   });
 
   describe('navigateToExploreLogs', () => {
@@ -974,5 +1018,19 @@ describe('Explore/Agent Traces/Logs links carry the flyout filters', () => {
     expect(openedQuery().query).toBe(
       '| where `serviceName` = "a\\"b" | where `traceId` IN ("t\\"1")'
     );
+  });
+
+  it('keeps dataset ids and titles with quotes intact in Explore traces and logs links', () => {
+    navigateToExploreTraces("ds-1::it's", "spans 'prod'!", 'flagd', range, "ds'1");
+    let { dataset } = openedQuery();
+    expect(dataset.id).toBe("ds-1::it's");
+    expect(dataset.title).toBe("spans 'prod'!");
+    expect(dataset.dataSource.id).toBe("ds'1");
+    openSpy.mockClear();
+    navigateToExploreLogs("ds-1::it's", "logs 'prod'!", 'flagd', 'serviceName', range, "ds'1");
+    ({ dataset } = openedQuery());
+    expect(dataset.id).toBe("ds-1::it's");
+    expect(dataset.title).toBe("logs 'prod'!");
+    expect(dataset.dataSource.id).toBe("ds'1");
   });
 });
