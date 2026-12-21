@@ -59,11 +59,11 @@ function escapeRisonString(value: string): string {
 }
 
 /**
- * Rison string body for a value read from indexed documents (span and trace ids): rison-escaped,
- * then URL-encoded so characters such as `&`, `#` or `%` stay inside the hash parameter.
- * Plain hex ids pass through unchanged.
+ * Rison string body for a value placed in a URL hash parameter: rison-escaped, then URL-encoded
+ * so characters such as `&`, `#` or `%` stay inside the parameter. OSD URL-decodes the
+ * parameter before rison-decoding it, so the value reads back unchanged.
  */
-function risonDocValue(value: string): string {
+function risonUrlString(value: string): string {
   return encodeURIComponent(escapeRisonString(value));
 }
 
@@ -354,14 +354,14 @@ export function navigateToExploreTraces(
   // Build path using RISON format matching expected explore traces URL format
   // Note: Empty strings in RISON must be quoted as ''
   // Note: datasetId is already in correct format from APM config, use as-is
-  const dsTitle = dataSourceTitle ? `'${escapeRisonString(dataSourceTitle)}'` : "''";
+  const dsTitle = dataSourceTitle ? `'${risonUrlString(dataSourceTitle)}'` : "''";
   const path = `traces/#?_g=(filters:!(),refreshInterval:(pause:!t,value:0),time:(from:${encodeTimeRangeValueForG(
     timeRange.from
-  )},to:${encodeTimeRangeValueForG(timeRange.to)}))&_q=(dataset:(dataSource:(id:'${escapeRisonString(
+  )},to:${encodeTimeRangeValueForG(timeRange.to)}))&_q=(dataset:(dataSource:(id:'${risonUrlString(
     dataSourceId || ''
-  )}',title:${dsTitle},type:OpenSearch),id:'${escapeRisonString(
+  )}',title:${dsTitle},type:OpenSearch),id:'${risonUrlString(
     datasetId
-  )}',schemaMappings:(),signalType:traces,timeFieldName:startTime,title:'${escapeRisonString(
+  )}',schemaMappings:(),signalType:traces,timeFieldName:startTime,title:'${risonUrlString(
     datasetTitle
   )}',type:INDEX_PATTERN),language:PPL,query:'${encodeURIComponent(
     escapeRisonString(pplQuery)
@@ -398,16 +398,16 @@ export function navigateToSpanDetails(
   // Build path for trace details page with spanId and traceId
   // Note: Empty strings in RISON must be quoted as ''
   // Note: datasetId is already in correct format from APM config, use as-is
-  const dsTitle = dataSourceTitle ? `'${escapeRisonString(dataSourceTitle)}'` : "''";
-  const path = `traces/traceDetails#/?_a=(dataset:(id:'${escapeRisonString(
+  const dsTitle = dataSourceTitle ? `'${risonUrlString(dataSourceTitle)}'` : "''";
+  const path = `traces/traceDetails#/?_a=(dataset:(id:'${risonUrlString(
     datasetId
-  )}',title:'${escapeRisonString(
+  )}',title:'${risonUrlString(
     datasetTitle
-  )}',type:'INDEX_PATTERN',timeFieldName:'startTime',dataSource:(id:'${escapeRisonString(
+  )}',type:'INDEX_PATTERN',timeFieldName:'startTime',dataSource:(id:'${risonUrlString(
     dataSourceId || ''
-  )}',title:${dsTitle},type:'OpenSearch')),spanId:'${risonDocValue(
+  )}',title:${dsTitle},type:'OpenSearch')),spanId:'${risonUrlString(
     spanId
-  )}',traceId:'${risonDocValue(traceId)}')`;
+  )}',traceId:'${risonUrlString(traceId)}')`;
 
   // Use basePath.prepend to properly handle workspace context
   const fullUrl =
@@ -584,15 +584,15 @@ export function navigateToExploreLogs(
 
   // Build path using RISON format matching expected explore logs URL format
   // Note: datasetId is already in correct format from APM config, use as-is
-  const dsTitle = dataSourceTitle ? `'${escapeRisonString(dataSourceTitle)}'` : "''";
+  const dsTitle = dataSourceTitle ? `'${risonUrlString(dataSourceTitle)}'` : "''";
 
   const path = `logs/#?_g=(filters:!(),refreshInterval:(pause:!t,value:0),time:(from:${encodeTimeRangeValueForG(
     timeRange.from
-  )},to:${encodeTimeRangeValueForG(timeRange.to)}))&_q=(dataset:(dataSource:(id:'${escapeRisonString(
+  )},to:${encodeTimeRangeValueForG(timeRange.to)}))&_q=(dataset:(dataSource:(id:'${risonUrlString(
     dataSourceId || ''
-  )}',title:${dsTitle},type:OpenSearch),id:'${escapeRisonString(
+  )}',title:${dsTitle},type:OpenSearch),id:'${risonUrlString(
     datasetId
-  )}',timeFieldName:time,title:'${escapeRisonString(
+  )}',timeFieldName:time,title:'${risonUrlString(
     datasetTitle
   )}',type:INDEX_PATTERN),language:PPL,query:'${encodeURIComponent(
     escapeRisonString(pplQuery)
