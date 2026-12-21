@@ -20,6 +20,7 @@ import {
 } from '../navigation_utils';
 import { BehaviorSubject } from 'rxjs';
 import rison from 'rison-node';
+import { parse as parseUrl } from 'url';
 import { buildHttpStatusPplWhere } from '../format_utils';
 import { coreRefs } from '../../../../../framework/core_refs';
 
@@ -290,14 +291,60 @@ describe('navigation_utils', () => {
       expect(url).not.toContain("id:'ds-456::test-dataset'");
     });
 
-    // Decode `_a` from the opened URL as the trace details page does (URL-decode, then rison).
+    // Read `_a` the way the trace details page does (osdUrlStateStorage: url.parse on the hash,
+    // then rison), so a value that leaks out of `_a` or is decoded differently fails here.
     const openedState = (): any => {
       const url = windowOpenSpy.mock.calls[0][0] as string;
-      const raw = url.split('#/?_a=')[1];
-      expect(raw).toBeDefined();
-      expect(raw).not.toMatch(/[&#]/);
-      return rison.decode(decodeURIComponent(raw));
+      const hash = parseUrl(url, true).hash as string;
+      const query = parseUrl(hash.slice(1), true).query;
+      expect(Object.keys(query)).toEqual(['_a']);
+      return rison.decode(query._a as string);
     };
+
+    it('leaves the link unchanged for ordinary ids and titles', () => {
+      navigateToSpanDetails(
+        'ds-1::0f9e8d7c-aaaa-bbbb-cccc-123456789abc',
+        'otel-v1-apm-span-*',
+        '00f067aa0ba902b7',
+        '4bf92f3577b34da6a3ce929d0e0e4736',
+        'ds-1',
+        'Local Cluster'
+      );
+      const url = windowOpenSpy.mock.calls[0][0] as string;
+      expect(url).toBe(
+        "/base/app/explore/traces/traceDetails#/?_a=(dataset:(id:'ds-1::0f9e8d7c-aaaa-bbbb-cccc-123456789abc',title:'otel-v1-apm-span-*',type:'INDEX_PATTERN',timeFieldName:'startTime',dataSource:(id:'ds-1',title:'Local Cluster',type:'OpenSearch')),spanId:'00f067aa0ba902b7',traceId:'4bf92f3577b34da6a3ce929d0e0e4736')"
+      );
+      expect(openedState().spanId).toBe('00f067aa0ba902b7');
+    });
+
+    it.each([
+      ["a'b!c"],
+      ["t',x:'y&z=1#w"],
+      ['a+b c%20d'],
+      ['100%'],
+      ['(a,b):c'],
+      ['übér-spañ-✓'],
+      [''],
+    ])('keeps span and trace id %p intact in the link state', (id) => {
+      navigateToSpanDetails(
+        defaultParams.datasetId,
+        defaultParams.datasetTitle,
+        id,
+        id,
+        defaultParams.dataSourceId,
+        defaultParams.dataSourceTitle
+      );
+      const state = openedState();
+      expect(state.spanId).toBe(id);
+      expect(state.traceId).toBe(id);
+      expect(state.dataset.id).toBe(defaultParams.datasetId);
+    });
+
+    it('keeps an empty data source title and id decodable', () => {
+      navigateToSpanDetails('ds', 'title', 'span', 'trace');
+      const state = openedState();
+      expect(state.dataset.dataSource).toEqual({ id: '', title: '', type: 'OpenSearch' });
+    });
 
     it('keeps span and trace ids with quotes, ! or & intact in the link state', () => {
       navigateToSpanDetails(
