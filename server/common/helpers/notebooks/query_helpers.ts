@@ -17,6 +17,10 @@ export const inputIsPPL = (inputText: string) => {
   return inputText.substring(0, 4) === '%ppl';
 };
 
+export const inputIsDSL = (inputText: string) => {
+  return inputText.substring(0, 4) === '%dsl';
+};
+
 export const getQueryOutput = async (inputText: string, queryService: QueryService) => {
   let output = {};
   if (inputIsSQL(inputText)) {
@@ -31,6 +35,7 @@ export const formatNotRecognized = (inputText: string) => {
   return (
     inputText.substring(0, 4) !== '%sql' &&
     inputText.substring(0, 4) !== '%ppl' &&
+    inputText.substring(0, 4) !== '%dsl' &&
     inputText.substring(0, 3) !== '%md'
   );
 };
