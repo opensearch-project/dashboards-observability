@@ -20,6 +20,7 @@ import {
 } from '../navigation_utils';
 import { BehaviorSubject } from 'rxjs';
 import rison from 'rison-node';
+import { parse as parseUrl } from 'url';
 import { buildHttpStatusPplWhere } from '../format_utils';
 import { coreRefs } from '../../../../../framework/core_refs';
 
@@ -170,8 +171,8 @@ describe('navigation_utils', () => {
 
       const url = windowOpenSpy.mock.calls[0][0];
       // Should not double-prefix the datasetId
-      expect(url).toContain("id:'ds-123::existing-dataset'");
-      expect(url).not.toContain('::ds-123::existing-dataset');
+      expect(decodeURIComponent(url)).toContain("id:'ds-123::existing-dataset'");
+      expect(decodeURIComponent(url)).not.toContain('::ds-123::existing-dataset');
     });
 
     it('should use datasetId as-is without adding prefix', () => {
@@ -270,8 +271,8 @@ describe('navigation_utils', () => {
 
       const url = windowOpenSpy.mock.calls[0][0];
       // datasetId should be used as-is
-      expect(url).toContain("id:'ds-123::existing-dataset'");
-      expect(url).not.toContain('::ds-123::existing-dataset');
+      expect(decodeURIComponent(url)).toContain("id:'ds-123::existing-dataset'");
+      expect(decodeURIComponent(url)).not.toContain('::ds-123::existing-dataset');
     });
 
     it('should use datasetId as-is without adding prefix', () => {
@@ -288,6 +289,111 @@ describe('navigation_utils', () => {
       // datasetId should be used as-is (no dataSourceId:: prefix added)
       expect(url).toContain("id:'test-dataset'");
       expect(url).not.toContain("id:'ds-456::test-dataset'");
+    });
+
+    // Read `_a` the way the trace details page does (osdUrlStateStorage: url.parse on the hash,
+    // then rison), so a value that leaks out of `_a` or is decoded differently fails here.
+    const openedState = (): any => {
+      const url = windowOpenSpy.mock.calls[0][0] as string;
+      const hash = parseUrl(url, true).hash as string;
+      const query = parseUrl(hash.slice(1), true).query;
+      expect(Object.keys(query)).toEqual(['_a']);
+      return rison.decode(query._a as string);
+    };
+
+    it('reads back ordinary ids and titles unchanged', () => {
+      navigateToSpanDetails(
+        'ds-1::0f9e8d7c-aaaa-bbbb-cccc-123456789abc',
+        'otel-v1-apm-span-*',
+        '00f067aa0ba902b7',
+        '4bf92f3577b34da6a3ce929d0e0e4736',
+        'ds-1',
+        'Local Cluster'
+      );
+      expect(openedState()).toEqual({
+        dataset: {
+          id: 'ds-1::0f9e8d7c-aaaa-bbbb-cccc-123456789abc',
+          title: 'otel-v1-apm-span-*',
+          type: 'INDEX_PATTERN',
+          timeFieldName: 'startTime',
+          dataSource: { id: 'ds-1', title: 'Local Cluster', type: 'OpenSearch' },
+        },
+        spanId: '00f067aa0ba902b7',
+        traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
+      });
+    });
+
+    it.each([
+      ["a'b!c"],
+      ["t',x:'y&z=1#w"],
+      ['a+b c%20d'],
+      ['100%'],
+      ['(a,b):c'],
+      ['übér-spañ-✓'],
+      [''],
+    ])('keeps span and trace id %p intact in the link state', (id) => {
+      navigateToSpanDetails(
+        defaultParams.datasetId,
+        defaultParams.datasetTitle,
+        id,
+        id,
+        defaultParams.dataSourceId,
+        defaultParams.dataSourceTitle
+      );
+      const state = openedState();
+      expect(state.spanId).toBe(id);
+      expect(state.traceId).toBe(id);
+      expect(state.dataset.id).toBe(defaultParams.datasetId);
+    });
+
+    it('keeps dataset and data source names with &, # or % intact in the link state', () => {
+      navigateToSpanDetails('ds-1::a&b', 'spans #1 & 100%', 'span', 'trace', 'ds&1', 'A&B #2');
+      const state = openedState();
+      expect(state.dataset.id).toBe('ds-1::a&b');
+      expect(state.dataset.title).toBe('spans #1 & 100%');
+      expect(state.dataset.dataSource).toEqual({ id: 'ds&1', title: 'A&B #2', type: 'OpenSearch' });
+      expect(state.spanId).toBe('span');
+    });
+
+    it('keeps an empty data source title and id decodable', () => {
+      navigateToSpanDetails('ds', 'title', 'span', 'trace');
+      const state = openedState();
+      expect(state.dataset.dataSource).toEqual({ id: '', title: '', type: 'OpenSearch' });
+    });
+
+    it('keeps span and trace ids with quotes, ! or & intact in the link state', () => {
+      navigateToSpanDetails(
+        defaultParams.datasetId,
+        defaultParams.datasetTitle,
+        "a'b!c",
+        "t',x:'y&z=1#w",
+        defaultParams.dataSourceId,
+        defaultParams.dataSourceTitle
+      );
+
+      const state = openedState();
+      expect(state.spanId).toBe("a'b!c");
+      expect(state.traceId).toBe("t',x:'y&z=1#w");
+      expect(state.x).toBeUndefined();
+      expect(state.dataset.id).toBe(defaultParams.datasetId);
+    });
+
+    it('keeps dataset and data source names with quotes intact in the link state', () => {
+      navigateToSpanDetails(
+        "ds-1::it's",
+        "spans 'prod'",
+        defaultParams.spanId,
+        defaultParams.traceId,
+        'ds-1',
+        "Bob's cluster!"
+      );
+
+      const state = openedState();
+      expect(state.dataset.id).toBe("ds-1::it's");
+      expect(state.dataset.title).toBe("spans 'prod'");
+      expect(state.dataset.dataSource.title).toBe("Bob's cluster!");
+      expect(state.spanId).toBe(defaultParams.spanId);
+      expect(state.traceId).toBe(defaultParams.traceId);
     });
   });
 
@@ -412,8 +518,8 @@ describe('navigation_utils', () => {
       );
 
       const url = windowOpenSpy.mock.calls[0][0];
-      expect(url).toContain("id:'ds-123::existing-logs'");
-      expect(url).not.toContain('::ds-123::existing-logs');
+      expect(decodeURIComponent(url)).toContain("id:'ds-123::existing-logs'");
+      expect(decodeURIComponent(url)).not.toContain('::ds-123::existing-logs');
     });
   });
 
@@ -861,14 +967,16 @@ describe('Explore/Agent Traces/Logs links carry the flyout filters', () => {
   });
   afterEach(() => openSpy.mockRestore());
 
-  // Decode the opened URL's `_q` with real rison, as Explore does. A value that corrupts the
-  // rison (e.g. an unescaped `!` or `'`) throws here instead of passing a regex check.
+  // Read the opened URL's `_q` as Explore does (osdUrlStateStorage: url.parse on the hash, then
+  // rison). A value that corrupts the rison (e.g. an unescaped `!` or `'`) throws here, and one
+  // that leaks out of `_q` (an unencoded `&` or `#`) shows up as an extra parameter.
   const openedQuery = (): { query: string; dataset: any } => {
     const url = openSpy.mock.calls[0][0] as string;
-    const raw = (url.match(/_q=(\(.*?\))&_a=/) || [])[1];
-    expect(raw).toBeDefined();
-    const q = rison.decode(raw) as { query: string; dataset: any };
-    return { query: decodeURIComponent(q.query), dataset: q.dataset };
+    const hash = parseUrl(url, true).hash as string;
+    const params = parseUrl(hash.slice(1), true).query;
+    expect(Object.keys(params).sort()).toEqual(['_a', '_g', '_q']);
+    const q = rison.decode(params._q as string) as { query: string; dataset: any };
+    return { query: q.query, dataset: q.dataset };
   };
 
   it('adds the status filter to the Explore traces query', () => {
@@ -974,5 +1082,43 @@ describe('Explore/Agent Traces/Logs links carry the flyout filters', () => {
     expect(openedQuery().query).toBe(
       '| where `serviceName` = "a\\"b" | where `traceId` IN ("t\\"1")'
     );
+  });
+
+  it('keeps dataset and data source names with &, # or % intact in Explore traces and logs links', () => {
+    navigateToExploreTraces('ds-1::a&b', 'spans #1 & 100%', 'flagd', range, 'ds&1', 'A&B #2');
+    let { dataset, query } = openedQuery();
+    expect(dataset.id).toBe('ds-1::a&b');
+    expect(dataset.title).toBe('spans #1 & 100%');
+    expect(dataset.dataSource).toEqual({ id: 'ds&1', title: 'A&B #2', type: 'OpenSearch' });
+    expect(query).toBe('| where serviceName = "flagd"');
+    openSpy.mockClear();
+    navigateToExploreLogs(
+      'ds-1::a&b',
+      'logs #1 & 100%',
+      'flagd',
+      'serviceName',
+      range,
+      'ds&1',
+      'A&B #2'
+    );
+    ({ dataset, query } = openedQuery());
+    expect(dataset.id).toBe('ds-1::a&b');
+    expect(dataset.title).toBe('logs #1 & 100%');
+    expect(dataset.dataSource).toEqual({ id: 'ds&1', title: 'A&B #2', type: 'OpenSearch' });
+    expect(query).toBe('| where `serviceName` = "flagd"');
+  });
+
+  it('keeps dataset ids and titles with quotes intact in Explore traces and logs links', () => {
+    navigateToExploreTraces("ds-1::it's", "spans 'prod'!", 'flagd', range, "ds'1");
+    let { dataset } = openedQuery();
+    expect(dataset.id).toBe("ds-1::it's");
+    expect(dataset.title).toBe("spans 'prod'!");
+    expect(dataset.dataSource.id).toBe("ds'1");
+    openSpy.mockClear();
+    navigateToExploreLogs("ds-1::it's", "logs 'prod'!", 'flagd', 'serviceName', range, "ds'1");
+    ({ dataset } = openedQuery());
+    expect(dataset.id).toBe("ds-1::it's");
+    expect(dataset.title).toBe("logs 'prod'!");
+    expect(dataset.dataSource.id).toBe("ds'1");
   });
 });
