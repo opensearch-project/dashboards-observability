@@ -64,29 +64,45 @@ describe('runWithConcurrencyLimit', () => {
   });
 
   it('does not let a slow task block already-completed faster tasks from kicking off the next batch', async () => {
-    // 3 tasks, concurrency=2. Task 0 takes 50ms, task 1 takes 1ms, task 2
-    // takes 1ms. With pure batched chunking (chunk → await all → next chunk)
-    // task 2 would wait for task 0 to finish before starting. With a worker
-    // pool, task 1 finishes fast and the same worker picks up task 2.
-    const start = Date.now();
+    // 3 tasks, concurrency=2. Task 0 stays pending until released; tasks 1 and 2 are quick.
+    // With pure batched chunking (chunk -> await all -> next chunk) task 2 would not start
+    // until task 0 finished. With a worker pool, task 1 finishes and the same worker picks
+    // up task 2 while task 0 is still running. Gated on a manual release, not wall-clock time.
+    let releaseSlow: () => void = () => undefined;
+    const slowGate = new Promise<void>((resolve) => {
+      releaseSlow = resolve;
+    });
+    const started: number[] = [];
+    let task2Started: () => void = () => undefined;
+    const task2StartedPromise = new Promise<void>((resolve) => {
+      task2Started = resolve;
+    });
     const tasks = [
       async () => {
-        await new Promise((r) => setTimeout(r, 50));
+        started.push(0);
+        await slowGate;
         return 'slow';
       },
       async () => {
-        await new Promise((r) => setTimeout(r, 1));
+        started.push(1);
         return 'fast-1';
       },
       async () => {
-        await new Promise((r) => setTimeout(r, 1));
+        started.push(2);
+        task2Started();
         return 'fast-2';
       },
     ];
-    await runWithConcurrencyLimit(tasks, 2);
-    const elapsed = Date.now() - start;
-    // Should be ~50ms (slow + parallel fasts), not ~52+ms (slow + serial
-    // fasts). Allow generous slack for test runner jitter.
-    expect(elapsed).toBeLessThan(75);
+    const pending = runWithConcurrencyLimit(tasks, 2);
+    // Resolves only if task 2 starts while task 0 is still blocked.
+    await task2StartedPromise;
+    expect(started).toEqual([0, 1, 2]);
+    releaseSlow();
+    const result = await pending;
+    expect(result.map((r) => (r.status === 'fulfilled' ? r.value : null))).toEqual([
+      'slow',
+      'fast-1',
+      'fast-2',
+    ]);
   });
 });

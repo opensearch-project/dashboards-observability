@@ -79,7 +79,10 @@ describe('alerts_charts', () => {
 
   it('AlertTimeline draws no legend of its own; series use the severity palette', () => {
     const now = Date.now();
-    render(<AlertTimeline alerts={[makeAlert({})]} startMs={now - HOUR_MS} endMs={now} />);
+    // startTime is pinned inside the window: makeAlert's default `new Date()` can land 1ms
+    // after `now`, outside the window, which renders the empty state instead of the chart.
+    const alerts = [makeAlert({ startTime: new Date(now - 10 * 60 * 1000).toISOString() })];
+    render(<AlertTimeline alerts={alerts} startMs={now - HOUR_MS} endMs={now} />);
     const opts = mockSetOption.mock.calls[mockSetOption.mock.calls.length - 1][0];
     expect(opts.legend).toEqual({ show: false });
     expect(opts.series.map((s: { itemStyle: { color: string } }) => s.itemStyle.color)).toEqual([

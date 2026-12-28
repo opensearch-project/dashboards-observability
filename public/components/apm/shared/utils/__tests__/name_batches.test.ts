@@ -62,16 +62,17 @@ describe('runBatched', () => {
   it('stops starting batches once the signal aborts', async () => {
     const controller = new AbortController();
     const started: number[] = [];
+    const releases: Array<() => void> = [];
     const pending = runBatched(
       [1, 2, 3, 4],
-      async (n) => {
+      (n) => {
         started.push(n);
-        await delay(20);
-        return n;
+        // Stays in flight until released, so abort lands mid-run regardless of runner speed.
+        return new Promise<number>((resolve) => releases.push(() => resolve(n)));
       },
       { concurrency: 2, signal: controller.signal }
     );
-    await delay(5);
+    await delay(0); // let the first two batches start (microtasks drain before this macrotask)
     controller.abort();
     const results = await pending;
     expect(started).toEqual([1, 2]);
