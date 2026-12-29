@@ -65,7 +65,7 @@ export const ParaInput = (props: {
   const { para, index, runParaError, textValueEditor, handleKeyPress } = props;
 
   const inputPlaceholderString =
-    'Type %md, %sql or %ppl on the first line to define the input type. \nCode block starts here.';
+    'Type %md, %sql, %ppl or %dsl on the first line to define the input type. \nCode block starts here.\nFor %dsl, write a request such as "GET my-index/_search" followed by a JSON body.';
 
   const RenderParaInput = () => {
     return (

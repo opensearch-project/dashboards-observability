@@ -25,7 +25,7 @@ import {
 } from '@elastic/eui';
 import truncate from 'lodash/truncate';
 import moment from 'moment';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useHistory, useLocation } from 'react-router-dom';
 import {
   ChromeBreadcrumb,
@@ -60,6 +60,7 @@ interface NoteTableProps {
   ) => void;
   notebooks: NotebookType[];
   createNotebook: (newNoteName: string) => void;
+  importNotebook: (fileContent: string) => void;
   renameNotebook: (newNoteName: string, noteId: string) => void;
   cloneNotebook: (newNoteName: string, noteId: string) => void;
   deleteNotebook: (noteList: string[], toastMessage?: string) => void;
@@ -79,6 +80,7 @@ export function NoteTable({
   addSampleNotebooks,
   notebooks,
   createNotebook,
+  importNotebook,
   deleteNotebook,
   parentBreadcrumb,
   setBreadcrumbs,
@@ -91,6 +93,7 @@ export function NoteTable({
   const [modalLayout, setModalLayout] = useState(<EuiOverlayMask />); // Modal Layout
   const [selectedNotebooks, setSelectedNotebooks] = useState<NotebookType[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const importInputRef = useRef<HTMLInputElement>(null);
   const location = useLocation();
   const history = useHistory();
 
@@ -113,6 +116,7 @@ export function NoteTable({
     if (url[url.length - 1] === 'create') {
       createNote();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location]);
 
   const closeModal = () => {
@@ -225,6 +229,33 @@ export function NoteTable({
     }>
   >;
 
+  const onImportFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (file) importNotebook(await file.text());
+  };
+
+  const importButton = (
+    <>
+      <input
+        ref={importInputRef}
+        type="file"
+        accept=".json,.osnb.json,application/json"
+        style={{ display: 'none' }}
+        onChange={onImportFileChange}
+        data-test-subj="notebookImportFileInput"
+      />
+      <EuiSmallButton
+        data-test-subj="notebookImportBtn"
+        fullWidth={false}
+        iconType="importAction"
+        onClick={() => importInputRef.current?.click()}
+      >
+        Import
+      </EuiSmallButton>
+    </>
+  );
+
   return (
     <>
       <EuiPage>
@@ -242,13 +273,13 @@ export function NoteTable({
             {newNavigation ? (
               <HeaderControlledComponentsWrapper
                 description={{
-                  text:
-                    'Use Notebooks to interactively and collaboratively develop rich reports backed by live data. Common use cases for notebooks include creating postmortem reports, designing run books, building live infrastructure reports, or even documentation.',
+                  text: 'Use Notebooks to interactively and collaboratively develop rich reports backed by live data. Common use cases for notebooks include creating postmortem reports, designing run books, building live infrastructure reports, or even documentation.',
                   url: NOTEBOOKS_DOCUMENTATION_URL,
                   urlTitle: 'Learn more',
                 }}
                 components={[
                   <EuiFlexGroup gutterSize="s" key="controls">
+                    <EuiFlexItem grow={false}>{importButton}</EuiFlexItem>
                     <EuiFlexItem grow={false}>
                       <EuiSmallButton
                         data-test-subj="notebookEmptyTableAddSamplesBtn"
@@ -293,6 +324,7 @@ export function NoteTable({
                 </EuiPageContentHeaderSection>
                 <EuiPageContentHeaderSection>
                   <EuiFlexGroup gutterSize="s">
+                    <EuiFlexItem grow={false}>{importButton}</EuiFlexItem>
                     <EuiFlexItem grow={false}>
                       <EuiSmallButton
                         data-test-subj="notebookEmptyTableAddSamplesBtn"

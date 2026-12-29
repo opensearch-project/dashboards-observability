@@ -11,7 +11,11 @@ import {
   DefaultOutput,
   DefaultParagraph,
 } from '../../common/helpers/notebooks/default_notebook_schema';
-import { formatNotRecognized, inputIsQuery } from '../../common/helpers/notebooks/query_helpers';
+import {
+  formatNotRecognized,
+  inputIsDSL,
+  inputIsQuery,
+} from '../../common/helpers/notebooks/query_helpers';
 
 export function createNotebook(paragraphInput: string, inputType: string) {
   try {
@@ -198,6 +202,15 @@ export function runParagraph(paragraphs: DefaultParagraph[], paragraphId: string
               execution_time: `${(now() - startTime).toFixed(3)} ms`,
             },
           ];
+        } else if (inputIsDSL(paragraphs[index].input.inputText)) {
+          // The request text is stored; the response is fetched by the client and not persisted.
+          updatedParagraph.output = [
+            {
+              outputType: 'DSL',
+              result: paragraphs[index].input.inputText,
+              execution_time: `${(now() - startTime).toFixed(3)} ms`,
+            },
+          ];
         } else if (paragraphs[index].input.inputText.substring(0, 3) === '%md') {
           updatedParagraph.output = [
             {
@@ -231,7 +244,7 @@ export function runParagraph(paragraphs: DefaultParagraph[], paragraphId: string
           updatedParagraph.output = [
             {
               outputType: 'MARKDOWN',
-              result: 'Please select an input type (%sql, %ppl, or %md)',
+              result: 'Please select an input type (%sql, %ppl, %dsl, or %md)',
               execution_time: `${(now() - startTime).toFixed(3)} ms`,
             },
           ];

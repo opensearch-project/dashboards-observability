@@ -17,10 +17,47 @@ import {
   cloneNotebook,
   createNotebook,
   fetchNotebooks,
+  importNotebook,
   renameNotebook,
 } from '../../adaptors/notebooks/saved_objects_notebooks_router';
 
 export function registerNoteRoute(router: IRouter) {
+  router.post(
+    {
+      path: `${NOTEBOOKS_API_PREFIX}/note/savedNotebook/import`,
+      validate: {
+        body: schema.object({
+          name: schema.string({ minLength: 1, maxLength: 49 }),
+          paragraphs: schema.arrayOf(
+            schema.object({
+              input: schema.object({
+                inputType: schema.string(),
+                inputText: schema.string(),
+              }),
+            })
+          ),
+        }),
+      },
+    },
+    async (
+      context,
+      request,
+      response
+    ): Promise<IOpenSearchDashboardsResponse<any | ResponseError>> => {
+      try {
+        const created = await context.core.savedObjects.client.create(
+          NOTEBOOK_SAVED_OBJECT,
+          importNotebook(request.body)
+        );
+        return response.ok({ body: `${created.id}` });
+      } catch (error) {
+        return response.custom({
+          statusCode: error.statusCode || 500,
+          body: error.message,
+        });
+      }
+    }
+  );
   router.get(
     {
       path: `${NOTEBOOKS_API_PREFIX}/savedNotebook`,

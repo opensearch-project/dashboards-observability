@@ -3,9 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { v4 as uuid } from 'uuid';
 import { SavedObjectsClientContract } from '../../../../../src/core/server/types';
 import { NOTEBOOK_SAVED_OBJECT } from '../../../common/types/observability_saved_object_attributes';
-import { DefaultNotebooks } from '../../../server/common/helpers/notebooks/default_notebook_schema';
+import {
+  DefaultNotebooks,
+  DefaultParagraph,
+} from '../../../server/common/helpers/notebooks/default_notebook_schema';
+import { runParagraph } from './saved_objects_paragraphs_router';
 import { getSampleNotebooks } from '../../../server/common/helpers/notebooks/sample_notebooks';
 
 export function fetchNotebooks(savedObjectNotebooks: []) {
@@ -51,6 +56,34 @@ export function cloneNotebook(fetchedNotebook: DefaultNotebooks, name: string) {
 
   return {
     savedNotebook: noteObject,
+  };
+}
+
+export function importNotebook(data: {
+  name: string;
+  paragraphs: Array<{ input: { inputType: string; inputText: string } }>;
+}) {
+  const now = new Date().toISOString();
+  let paragraphs: DefaultParagraph[] = data.paragraphs.map((p) => ({
+    id: 'paragraph_' + uuid(),
+    dateCreated: now,
+    dateModified: now,
+    input: { inputType: p.input.inputType, inputText: p.input.inputText },
+    output: [],
+  }));
+  // Outputs are not exported, so rebuild them the same way a run does.
+  paragraphs.forEach((para) => {
+    if (para.input.inputText.trim() !== '') paragraphs = runParagraph(paragraphs, para.id);
+  });
+  return {
+    savedNotebook: {
+      dateCreated: now,
+      name: data.name,
+      dateModified: now,
+      backend: '.kibana_1.0',
+      paragraphs,
+      path: data.name,
+    },
   };
 }
 
