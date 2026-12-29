@@ -12,7 +12,9 @@ import { coreRefs } from '../public/framework/core_refs';
 
 import { coreStartMock } from './__mocks__/coreMocks';
 
-configure({ testIdAttribute: 'data-test-subj' });
+// asyncUtilTimeout: findBy*/waitFor default to 1s, which slow shared CI runners (macOS) exceed
+// under load; passing tests still return as soon as the condition holds.
+configure({ testIdAttribute: 'data-test-subj', asyncUtilTimeout: 5000 });
 
 window.URL.createObjectURL = () => '';
 HTMLCanvasElement.prototype.getContext = () => '' as unknown as RenderingContext;
