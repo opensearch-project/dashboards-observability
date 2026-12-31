@@ -15,6 +15,8 @@ import './promql_metric_card.scss';
 import { useChartResize } from '../hooks/use_chart_resize';
 import { useInstantValue } from '../hooks/use_instant_value';
 import { KpiLoading } from './loading_states';
+import { TrendBadge } from './trend_badge';
+import { computeTrend } from '../utils/trend_utils';
 
 export interface PromQLMetricCardProps {
   title: string;
@@ -119,30 +121,8 @@ export const PromQLMetricCard: React.FC<PromQLMetricCardProps> = ({
   // Use current data if available, otherwise use previous data during refresh
   const displayChartData = chartData.length > 0 ? chartData : prevChartData;
 
-  // Calculate trend by comparing two equal time windows (recent half vs earlier half)
-  const trend = useMemo(() => {
-    if (chartData.length < 4) return null; // Need at least 4 points for meaningful comparison
-
-    const midpoint = Math.floor(chartData.length / 2);
-    const earlierHalf = chartData.slice(0, midpoint).map((d) => d.value);
-    const recentHalf = chartData.slice(midpoint).map((d) => d.value);
-
-    const earlierAvg = earlierHalf.reduce((a, b) => a + b, 0) / earlierHalf.length;
-    const recentAvg = recentHalf.reduce((a, b) => a + b, 0) / recentHalf.length;
-
-    if (earlierAvg === 0) return null;
-
-    const percentChange = ((recentAvg - earlierAvg) / earlierAvg) * 100;
-    return {
-      direction:
-        percentChange > SERVICE_DETAILS_CONSTANTS.TREND_THRESHOLD_PERCENT
-          ? 'up'
-          : percentChange < -SERVICE_DETAILS_CONSTANTS.TREND_THRESHOLD_PERCENT
-            ? 'down'
-            : 'neutral',
-      percent: Math.abs(percentChange),
-    };
-  }, [chartData]);
+  // Compare the recent half of the range with the half before it (see computeTrend).
+  const trend = useMemo(() => computeTrend(chartData, invertColor), [chartData, invertColor]);
 
   // Calculate average and latest from chart data (for showTotal mode)
   // When divisor is provided: avgValue = sum(data_points) / divisor
@@ -303,14 +283,6 @@ export const PromQLMetricCard: React.FC<PromQLMetricCardProps> = ({
   // Resize with the container (window resize, nav pinned / unpinned, side panel, grid reflow)
   useChartResize(chartInstance, chartRef, !error && displayChartData.length > 0);
 
-  // Determine trend class
-  const getTrendClass = () => {
-    if (!trend) return '';
-    const directionClass = `promql-metric-card__trend--${trend.direction}`;
-    const invertedClass = invertColor ? 'promql-metric-card__trend--inverted' : '';
-    return `${directionClass} ${invertedClass}`;
-  };
-
   return (
     <EuiPanel
       className="promql-metric-card"
@@ -372,12 +344,7 @@ export const PromQLMetricCard: React.FC<PromQLMetricCardProps> = ({
                 )}
                 {/* Show trend on primary row only when there's no secondary row */}
                 {!secondaryDisplayValue && trend && trend.direction !== 'neutral' && (
-                  <span className={`promql-metric-card__trend ${getTrendClass()}`}>
-                    <EuiIcon type={trend.direction === 'up' ? 'sortUp' : 'sortDown'} size="s" />
-                    <span className="promql-metric-card__trend-percent">
-                      {trend.percent.toFixed(1)}%
-                    </span>
-                  </span>
+                  <TrendBadge trend={trend} />
                 )}
               </div>
               {secondaryDisplayValue !== null && (
@@ -400,31 +367,7 @@ export const PromQLMetricCard: React.FC<PromQLMetricCardProps> = ({
                     </span>
                   )}
                   {/* Show trend on secondary row when secondary value is displayed */}
-                  {trend &&
-                    trend.direction !== 'neutral' &&
-                    (showTotal ? (
-                      <EuiToolTip
-                        content="Percentage change comparing recent half to earlier half of the time range"
-                        position="top"
-                      >
-                        <span className={`promql-metric-card__trend ${getTrendClass()}`}>
-                          <EuiIcon
-                            type={trend.direction === 'up' ? 'sortUp' : 'sortDown'}
-                            size="s"
-                          />
-                          <span className="promql-metric-card__trend-percent">
-                            {trend.percent.toFixed(1)}%
-                          </span>
-                        </span>
-                      </EuiToolTip>
-                    ) : (
-                      <span className={`promql-metric-card__trend ${getTrendClass()}`}>
-                        <EuiIcon type={trend.direction === 'up' ? 'sortUp' : 'sortDown'} size="s" />
-                        <span className="promql-metric-card__trend-percent">
-                          {trend.percent.toFixed(1)}%
-                        </span>
-                      </span>
-                    ))}
+                  {trend && trend.direction !== 'neutral' && <TrendBadge trend={trend} />}
                 </div>
               )}
             </div>

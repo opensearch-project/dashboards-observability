@@ -56,6 +56,8 @@
 
   &__primary-row {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     align-items: flex-end;
   }
 
@@ -83,6 +85,8 @@
     font-weight: 600;
     color: $euiTextColor;
     line-height: 1;
+    // Keep "248.20 ms" together; the delta wraps under it when the card is narrow.
+    white-space: nowrap;
 
     &--loading {
       opacity: 0.5;
@@ -108,32 +112,32 @@
     font-size: 12px;
     font-weight: 500;
 
-    &--up {
-      color: $euiColorSuccess;
-    }
-
-    &--down {
-      color: $euiColorDanger;
-    }
-
     &--neutral {
       color: $euiColorDarkShade;
     }
 
-    // Invert colors when increase is bad (e.g., errors, latency)
-    &--inverted {
-      &.promql-metric-card__trend--up {
-        color: $euiColorDanger;
-      }
+    // Colour follows whether the change is good or bad for the metric, not its direction
+    // (a latency increase is bad, an availability increase is good).
+    &--good {
+      color: $euiColorSuccess;
+    }
 
-      &.promql-metric-card__trend--down {
-        color: $euiColorSuccess;
-      }
+    &--bad {
+      color: $euiColorDanger;
     }
   }
 
   &__trend-percent {
     margin-left: 2px;
+  }
+
+  // What the change is compared to; muted so the number stays the focus.
+  &__trend-baseline {
+    margin-left: 4px;
+    font-size: 11px;
+    font-weight: 400;
+    color: $euiColorDarkShade;
+    white-space: nowrap;
   }
 
   &__chart {
