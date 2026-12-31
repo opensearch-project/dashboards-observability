@@ -183,7 +183,7 @@ const t = {
         defaultMessage: 'Warning',
       }),
       ok: i18n.translate('observability.apm.serviceDetails.sloTab.state.ok', {
-        defaultMessage: 'Healthy',
+        defaultMessage: 'OK',
       }),
       no_data: i18n.translate('observability.apm.serviceDetails.sloTab.state.noData', {
         defaultMessage: 'No data',
@@ -265,7 +265,10 @@ function worstObjectiveCurrent(slo: SloSummary): string {
     return formatPct(Math.max(0, worst.currentValue), { decimals: SLO_PRECISION.attainment });
   }
   if (worst.currentValueUnit === 'seconds') {
-    return `${worst.currentValue.toFixed(3)}s`;
+    // A latency SLO's `currentValue` is the share of requests over the threshold, not a duration,
+    // so printing it as seconds gave "0.000s" next to a 95% target. Show the attainment (the share
+    // of requests under the threshold) in the same unit as the target.
+    return formatPct(Math.max(0, worst.attainment), { decimals: SLO_PRECISION.attainment });
   }
   return String(worst.currentValue);
 }

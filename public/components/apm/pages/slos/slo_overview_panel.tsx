@@ -59,7 +59,7 @@ const STATE_DISPLAY: Record<SloHealthState, { label: string; color: string }> = 
   },
   ok: {
     label: i18n.translate('observability.apm.slo.overviewPanel.state.ok', {
-      defaultMessage: 'Healthy',
+      defaultMessage: 'OK',
     }),
     color: euiThemeVars.euiColorSuccess,
   },
@@ -633,7 +633,7 @@ export const SloOverviewPanel: React.FC<SloOverviewPanelProps> = ({
           <KpiCell
             value={stats.ok}
             label={i18n.translate('observability.apm.slo.overviewPanel.kpi.healthyLabel', {
-              defaultMessage: 'Healthy',
+              defaultMessage: 'OK',
             })}
             accent={STATE_DISPLAY.ok.color}
             tooltip={i18n.translate('observability.apm.slo.overviewPanel.kpi.healthyTooltip', {

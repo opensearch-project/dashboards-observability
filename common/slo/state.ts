@@ -55,7 +55,7 @@ const SLO_HEALTH_LABEL: Record<SloHealthState, string> = {
     defaultMessage: 'Breached',
   }),
   warning: i18n.translate('observability.slo.state.label.warning', { defaultMessage: 'Warning' }),
-  ok: i18n.translate('observability.slo.state.label.ok', { defaultMessage: 'Healthy' }),
+  ok: i18n.translate('observability.slo.state.label.ok', { defaultMessage: 'OK' }),
   no_data: i18n.translate('observability.slo.state.label.noData', { defaultMessage: 'No data' }),
   source_idle: i18n.translate('observability.slo.state.label.sourceIdle', {
     defaultMessage: 'Source idle',
