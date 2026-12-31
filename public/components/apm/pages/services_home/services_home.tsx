@@ -153,8 +153,6 @@ interface ServicesTablePanelProps {
   sloIsLoading: boolean;
   sloError: SloHealthAccessError | undefined;
   sloRefetch: () => void;
-  /** Prometheus datasource id used by SLO-rule queries. Empty string disables the sparkline. */
-  sloDatasourceId: string;
   /** Feature flag — when false the SLO health panel is omitted entirely. */
   sloFeatureEnabled: boolean;
 }
@@ -198,7 +196,6 @@ const ServicesTablePanelUI: React.FC<ServicesTablePanelProps> = ({
   sloIsLoading,
   sloError,
   sloRefetch,
-  sloDatasourceId,
   sloFeatureEnabled,
 }) => (
   <>
@@ -247,7 +244,6 @@ const ServicesTablePanelUI: React.FC<ServicesTablePanelProps> = ({
         isLoading={sloIsLoading}
         error={sloError}
         onRetry={sloRefetch}
-        prometheusConnectionId={sloDatasourceId}
         timeRange={timeRange}
       />
     )}
@@ -2084,7 +2080,6 @@ export const ServicesHome: React.FC<ServicesHomeProps> = ({
                           sloIsLoading={sloHealth.isLoading}
                           sloError={sloHealthError}
                           sloRefetch={sloHealth.refetch}
-                          sloDatasourceId={sloDatasourceId}
                           sloFeatureEnabled={sloFeatureEnabled}
                         />
                       </EuiResizablePanel>
