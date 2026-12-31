@@ -54,7 +54,7 @@ describe('slo state helpers', () => {
       const expected: Record<SloHealthState, string> = {
         breached: 'Breached',
         warning: 'Warning',
-        ok: 'Healthy',
+        ok: 'OK',
         no_data: 'No data',
         source_idle: 'Source idle',
         sli_uncomputable: "Can't compute",

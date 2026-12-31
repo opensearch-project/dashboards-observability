@@ -169,6 +169,27 @@ describe('SloHealthPanel', () => {
     expect(screen.queryByTestId('sloHealthPanelChip-disabled')).toBeNull();
   });
 
+  it('shows the state distribution only: no 7-day miss-rate trend that ignores the time picker', () => {
+    const { container } = render(
+      <SloHealthPanel
+        aggregate={makeBucket({ total: 3, ok: 1, breached: 1, warning: 1 })}
+        bySvc={new Map([['foo', makeBucket({})]])}
+        allServices={['foo']}
+        isLoading={false}
+        error={undefined}
+        onRetry={jest.fn()}
+      />
+    );
+    expect(screen.getByTestId('sloHealthPanelChip-breached')).toBeInTheDocument();
+    expect(screen.getByTestId('sloHealthPanelChip-warning')).toBeInTheDocument();
+    expect(screen.getByTestId('sloHealthPanelChip-ok')).toBeInTheDocument();
+    expect(screen.queryByText(/miss rate/i)).toBeNull();
+    expect(screen.queryByText(/7d/)).toBeNull();
+    expect(container.querySelector('[data-test-subj*="Sparkline" i]')).toBeNull();
+    // The one window note left says the states use each SLO's own window.
+    expect(screen.getByTestId('sloHealthPanel')).toBeInTheDocument();
+  });
+
   it('renders only non-zero chips when some tiers are empty', () => {
     render(
       <SloHealthPanel

@@ -36,7 +36,6 @@ import type { TimeRange } from '../../common/types/service_types';
 import type { SloHealthAccessError, SloHealthBucket } from '../slos/slo_health_summary';
 import { ChipRow } from '../slos/slo_health_chip_row';
 import { ServiceFilterSelectable } from '../slos/service_filter_selectable';
-import { SloBudgetSparkline } from './slo_budget_sparkline';
 import './slo_health_panel.scss';
 
 export interface SloHealthPanelProps {
@@ -48,12 +47,6 @@ export interface SloHealthPanelProps {
   isLoading: boolean;
   error: SloHealthAccessError | undefined;
   onRetry: () => void;
-  /**
-   * Prometheus datasource id the SLO rules live in. When present, the panel
-   * renders a 7d aggregate-error-ratio sparkline below the chip row. Passed
-   * in rather than re-derived so the panel stays framework-agnostic.
-   */
-  prometheusConnectionId?: string;
   /**
    * Current time range from the services page, forwarded to the Suggest SLOs
    * page so discovery reuses the window the user is viewing.
@@ -280,7 +273,6 @@ export const SloHealthPanel: React.FC<SloHealthPanelProps> = ({
   isLoading,
   error,
   onRetry,
-  prometheusConnectionId,
   timeRange,
 }) => {
   const showSkeleton = useDelayedLoading(isLoading);
@@ -393,15 +385,6 @@ export const SloHealthPanel: React.FC<SloHealthPanelProps> = ({
             </EuiFlexGroup>
           </EuiFlexItem>
         </EuiFlexGroup>
-        {!error && aggregate.total > 0 && prometheusConnectionId ? (
-          <>
-            <EuiSpacer size="s" />
-            <SloBudgetSparkline
-              services={allServices}
-              prometheusConnectionId={prometheusConnectionId}
-            />
-          </>
-        ) : null}
       </EuiPanel>
       <EuiSpacer size="s" />
     </>

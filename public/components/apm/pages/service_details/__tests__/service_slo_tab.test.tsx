@@ -276,6 +276,54 @@ describe('ServiceSloTab — Current column placeholder for non-reporting states'
   });
 });
 
+describe('ServiceSloTab — latency SLO Current value and state words', () => {
+  const latencySummary = (currentValue: number, attainment: number) =>
+    makeSummary({
+      id: 'lat-1',
+      service: SERVICE,
+      name: 'service latency p95 < 500 ms',
+      sliLeafType: 'latency_threshold',
+      worstTarget: 0.95,
+      status: {
+        sloId: 'lat-1',
+        objectives: [
+          {
+            objectiveName: 'obj1',
+            // For a latency SLO the server reports the share of requests over the threshold,
+            // labelled as seconds.
+            currentValue,
+            currentValueUnit: 'seconds',
+            attainment,
+            errorBudgetRemaining: 1,
+            state: 'ok',
+          },
+        ],
+        state: 'ok',
+        firingCount: 0,
+        ruleCount: 1,
+        computedAt: '',
+      },
+    });
+
+  it('shows the attainment (share of requests under the threshold), never "0.000s"', () => {
+    renderTab({ bucket: bucketFor(SERVICE, [latencySummary(0, 1)]) });
+    expect(screen.getByText('100.00%')).toBeInTheDocument();
+    expect(screen.queryByText('0.000s')).toBeNull();
+  });
+
+  it('shows a partial attainment next to the target in the same unit', () => {
+    renderTab({ bucket: bucketFor(SERVICE, [latencySummary(0.04, 0.96)]) });
+    expect(screen.getByText('96.00%')).toBeInTheDocument();
+    expect(screen.getByText('95.00%')).toBeInTheDocument();
+  });
+
+  it('calls the passing state "OK", not "Healthy"', () => {
+    renderTab({ bucket: bucketFor(SERVICE, [latencySummary(0, 1)]) });
+    expect(screen.queryByText('Healthy')).toBeNull();
+    expect(screen.getAllByText('OK').length).toBeGreaterThan(0);
+  });
+});
+
 describe('ServiceSloTab — error + 403', () => {
   it('renders the forbidden callout and hides retry when error is forbidden', () => {
     renderTab({ error: { kind: 'forbidden' } });
