@@ -58,6 +58,11 @@
     }
   }
 
+  // Reference line: a dashed swatch (colour comes from `color`, like the chart line).
+  &__swatch--dashed {
+    background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 7px) !important;
+  }
+
   &__swatch {
     flex: none;
     width: 14px;

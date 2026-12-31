@@ -338,6 +338,7 @@ export const ServiceOverview: React.FC<ServiceOverviewProps> = ({
         <EuiFlexItem>
           <EuiPanel>
             <PromQLLineChart
+              overallLabel="All dependencies"
               header={
                 <EuiFlexGroup justifyContent="spaceBetween" alignItems="center" gutterSize="s">
                   <EuiFlexItem grow={false}>
@@ -404,6 +405,7 @@ export const ServiceOverview: React.FC<ServiceOverviewProps> = ({
         <EuiFlexItem grow={1}>
           <EuiPanel>
             <PromQLLineChart
+              overallLabel="All operations"
               header={
                 <EuiFlexGroup justifyContent="spaceBetween" alignItems="center" gutterSize="s">
                   <EuiFlexItem grow={false}>
@@ -472,6 +474,7 @@ export const ServiceOverview: React.FC<ServiceOverviewProps> = ({
         <EuiFlexItem grow={1}>
           <EuiPanel>
             <PromQLLineChart
+              overallLabel="All operations"
               header={
                 <EuiFlexGroup justifyContent="spaceBetween" alignItems="center" gutterSize="s">
                   <EuiFlexItem grow={false}>
@@ -546,6 +549,7 @@ export const ServiceOverview: React.FC<ServiceOverviewProps> = ({
         <EuiFlexItem grow={1}>
           <EuiPanel>
             <PromQLLineChart
+              overallLabel="All operations"
               header={
                 <EuiFlexGroup justifyContent="spaceBetween" alignItems="center" gutterSize="s">
                   <EuiFlexItem grow={false}>
@@ -610,6 +614,7 @@ export const ServiceOverview: React.FC<ServiceOverviewProps> = ({
         <EuiFlexItem grow={1}>
           <EuiPanel>
             <PromQLLineChart
+              overallLabel="All operations"
               header={
                 <EuiFlexGroup justifyContent="spaceBetween" alignItems="center" gutterSize="s">
                   <EuiFlexItem grow={false}>

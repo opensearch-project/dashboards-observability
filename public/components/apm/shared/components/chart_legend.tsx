@@ -28,6 +28,8 @@ export const legendMaxHeightFor = (chartHeight: number): number =>
 export interface ChartLegendItem {
   name: string;
   color: string;
+  /** A reference line (e.g. the overall series): drawn dashed, like on the chart. */
+  dashed?: boolean;
 }
 
 /**
@@ -94,7 +96,10 @@ export const ChartLegend: React.FC<ChartLegendProps> = ({
       const hidden = visible !== null && !visible.has(item.name);
       const content = (
         <>
-          <span className="apmChartLegend__swatch" style={{ backgroundColor: item.color }} />
+          <span
+            className={`apmChartLegend__swatch${item.dashed ? ' apmChartLegend__swatch--dashed' : ''}`}
+            style={item.dashed ? { color: item.color } : { backgroundColor: item.color }}
+          />
           <span className="apmChartLegend__name">{withBreakPoints(item.name)}</span>
         </>
       );
