@@ -23,6 +23,7 @@ import {
 } from '../utils/chart_tooltip';
 import { ChartLegend, legendMaxHeightFor, nextVisibleSeries } from './chart_legend';
 import './promql_line_chart.scss';
+import { formatCount } from '../../common/format_utils';
 import { LoadingPanel } from './loading_states';
 
 /** Brushes narrower than this are ignored (plain clicks, sub-second slivers). */
@@ -72,6 +73,16 @@ export interface PromQLLineChartProps {
   showOpenInMetrics?: boolean;
   /** Colour by series name (e.g. fault vs error), so a measure has one colour everywhere. */
   seriesColorByName?: Record<string, string>;
+  /**
+   * Whole-number Y ticks, for counts (a tick of 2.5 requests rounds to the same label as 3). Defaults
+   * to on when `formatValue` is `formatCount`.
+   */
+  integerAxis?: boolean;
+  /**
+   * How the `overall` series (the total across the others) is labelled. It is drawn as a dashed
+   * grey reference line instead of looking like one more series.
+   */
+  overallLabel?: string;
   /** Why the chart is empty, shown when the query returns no series (default: no data in range). */
   emptyMessage?: string;
   /**
@@ -105,6 +116,11 @@ export interface PromQLLineChartProps {
  * @param formatValue - Custom Y-axis value formatter
  * @param formatTooltipValue - Custom tooltip value formatter
  */
+/** The series the PromQL queries add for the total across the others. */
+const OVERALL_SERIES = 'overall';
+/** Reference line colour: neutral, so it does not read as one more peer series. */
+const OVERALL_COLOR = euiThemeVars.euiColorDarkShade;
+
 export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
   title,
   promqlQuery,
@@ -123,6 +139,8 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
   onTimeRangeChange,
   showOpenInMetrics = true,
   seriesColorByName,
+  integerAxis,
+  overallLabel = 'Overall',
   emptyMessage,
   header,
 }) => {
@@ -184,12 +202,18 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
   // config and the legend's series selection. ECharts auto-generates names like
   // `series0` for unnamed series, which would never match a `series-${i}` guess —
   // so we assign these names explicitly on setOption to keep the two in lockstep.
+  const useIntegerAxis = integerAxis ?? formatValue === formatCount;
+
   const seriesNames = useMemo(
     () =>
       series.map((s, i) =>
-        seriesLabel && series.length === 1 ? seriesLabel : s.name || `series-${i}`
+        seriesLabel && series.length === 1
+          ? seriesLabel
+          : s.name === OVERALL_SERIES
+            ? overallLabel
+            : s.name || `series-${i}`
       ),
-    [series, seriesLabel]
+    [series, seriesLabel, overallLabel]
   );
 
   // Legend selection: which series are shown (null = all). Tied to the current series names so
@@ -247,6 +271,7 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
     () =>
       series.map(
         (s, i) =>
+          (s.name === OVERALL_SERIES && series.length > 1 ? OVERALL_COLOR : undefined) ||
           color ||
           seriesColorByName?.[seriesNames[i]] ||
           s.color ||
@@ -476,6 +501,7 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
       },
       yAxis: {
         type: 'value',
+        ...(useIntegerAxis ? { minInterval: 1 } : {}),
         axisLine: {
           show: false,
         },
@@ -506,7 +532,8 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
           { ...s, name: seriesNames[index] },
           index,
           chartType,
-          seriesColors[index]
+          seriesColors[index],
+          s.name === OVERALL_SERIES && series.length > 1
         )
       ),
     };
@@ -533,6 +560,8 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
     chartType,
     showLegend,
     formatValue,
+    useIntegerAxis,
+    overallLabel,
     formatTooltipValue,
     timeAxisConfig,
     color,
@@ -905,7 +934,11 @@ export const PromQLLineChart: React.FC<PromQLLineChartProps> = ({
       </div>
       {hasData && showLegend && (
         <ChartLegend
-          items={seriesNames.map((name, i) => ({ name, color: seriesColors[i] }))}
+          items={seriesNames.map((name, i) => ({
+            name,
+            color: seriesColors[i],
+            dashed: series[i]?.name === OVERALL_SERIES && series.length > 1,
+          }))}
           visible={visibleSeries}
           maxHeight={legendMaxHeightFor(chartHeight)}
           onSelect={series.length > 1 ? handleLegendSelect : undefined}
@@ -970,7 +1003,8 @@ function createSeriesConfig(
   seriesData: ChartSeriesData,
   index: number,
   chartType: 'line' | 'area',
-  overrideColor?: string
+  overrideColor?: string,
+  isReference = false
 ): echarts.SeriesOption {
   const color = overrideColor || seriesData.color || CHART_COLORS[index % CHART_COLORS.length];
   const rgb = hexToRgb(color) || { r: 84, g: 179, b: 153 };
@@ -989,10 +1023,11 @@ function createSeriesConfig(
     },
     lineStyle: {
       color,
-      width: 2,
+      width: isReference ? 1.5 : 2,
+      ...(isReference ? { type: 'dashed' as const } : {}),
     },
     areaStyle:
-      chartType === 'area'
+      chartType === 'area' && !isReference
         ? {
             color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
               { offset: 0, color: `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.25)` },

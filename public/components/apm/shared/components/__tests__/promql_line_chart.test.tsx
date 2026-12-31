@@ -5,6 +5,7 @@
 
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
+import { formatCount } from '../../../common/format_utils';
 import { PromQLLineChart, PromQLLineChartProps, findNearestPoint } from '../promql_line_chart';
 import { ChartSeriesData } from '../../../common/types/service_details_types';
 import { ApmCursorContext, createApmCursorBus } from '../../hooks/apm_cursor_context';
@@ -872,6 +873,72 @@ describe('PromQLLineChart', () => {
 
     it('handles a single point', () => {
       expect(findNearestPoint([{ timestamp: 7 }], 100).timestamp).toBe(7);
+    });
+  });
+
+  describe('whole-number Y axis for counts', () => {
+    const lastOption = () => mockSetOption.mock.calls[mockSetOption.mock.calls.length - 1][0];
+    const withData = () =>
+      mockUsePromQLChartData.mockReturnValue({
+        series: mockSeriesData,
+        isLoading: false,
+        error: null,
+      });
+
+    it('sets a minimum tick interval of 1 with formatCount, so 2.5 never rounds onto 3', () => {
+      withData();
+      render(<PromQLLineChart {...defaultProps} formatValue={formatCount} />);
+      expect(lastOption().yAxis.minInterval).toBe(1);
+    });
+
+    it('does not force whole numbers for other metrics', () => {
+      withData();
+      render(<PromQLLineChart {...defaultProps} />);
+      expect(lastOption().yAxis.minInterval).toBeUndefined();
+    });
+
+    it('can be turned on or off explicitly', () => {
+      withData();
+      render(<PromQLLineChart {...defaultProps} integerAxis />);
+      expect(lastOption().yAxis.minInterval).toBe(1);
+    });
+  });
+
+  describe('overall reference series', () => {
+    const lastOption = () => mockSetOption.mock.calls[mockSetOption.mock.calls.length - 1][0];
+    const twoSeries: ChartSeriesData[] = [
+      { name: 'cart', data: [{ timestamp: 1704067200000, value: 5 }] },
+      { name: 'overall', data: [{ timestamp: 1704067200000, value: 9 }] },
+    ];
+
+    it('draws overall as a dashed line with the given label, not as another peer', () => {
+      mockUsePromQLChartData.mockReturnValue({ series: twoSeries, isLoading: false, error: null });
+      render(<PromQLLineChart {...defaultProps} overallLabel="All dependencies" />);
+      const [cart, overall] = lastOption().series;
+      expect(cart.name).toBe('cart');
+      expect(cart.lineStyle.type).toBeUndefined();
+      expect(overall.name).toBe('All dependencies');
+      expect(overall.lineStyle.type).toBe('dashed');
+    });
+
+    it('shows the label in the legend with a dashed swatch', () => {
+      mockUsePromQLChartData.mockReturnValue({ series: twoSeries, isLoading: false, error: null });
+      const { container } = render(
+        <PromQLLineChart {...defaultProps} overallLabel="All dependencies" />
+      );
+      expect(screen.getByText('All dependencies')).toBeInTheDocument();
+      expect(screen.queryByText('overall')).not.toBeInTheDocument();
+      expect(container.querySelector('.apmChartLegend__swatch--dashed')).toBeInTheDocument();
+    });
+
+    it('leaves a lone series named overall as a normal line', () => {
+      mockUsePromQLChartData.mockReturnValue({
+        series: [twoSeries[1]],
+        isLoading: false,
+        error: null,
+      });
+      render(<PromQLLineChart {...defaultProps} />);
+      expect(lastOption().series[0].lineStyle.type).toBeUndefined();
     });
   });
 
