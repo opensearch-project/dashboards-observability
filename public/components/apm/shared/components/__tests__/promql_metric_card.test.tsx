@@ -306,31 +306,76 @@ describe('PromQLMetricCard', () => {
     });
   });
 
-  describe('inverted color mode', () => {
-    it('should apply inverted class when invertColor is true', () => {
-      // Need at least 4 data points for trend calculation
-      const increasingData: ChartSeriesData[] = [
-        {
-          name: 'value',
-          data: [
-            { timestamp: 1704067200000, value: 50 },
-            { timestamp: 1704067260000, value: 50 },
-            { timestamp: 1704067320000, value: 100 },
-            { timestamp: 1704067380000, value: 100 }, // 100% increase from earlier half avg
-          ],
-        },
-      ];
-
+  describe('delta baseline and colour', () => {
+    const series = (values: number[]): ChartSeriesData[] => [
+      {
+        name: 'value',
+        // 1-minute steps starting at a fixed time.
+        data: values.map((value, i) => ({ timestamp: 1704067200000 + i * 60000, value })),
+      },
+    ];
+    const render4 = (values: number[], props = {}) => {
       mockUsePromQLChartData.mockReturnValue({
-        series: increasingData,
-        latestValue: 100,
+        series: series(values),
+        latestValue: values[values.length - 1],
         isLoading: false,
         error: null,
       });
+      return render(<PromQLMetricCard {...defaultProps} {...props} />);
+    };
 
-      const { container } = render(<PromQLMetricCard {...defaultProps} invertColor={true} />);
+    it('says what the change is compared to', () => {
+      // 4 points one minute apart: 3 min range, two 90 s windows.
+      render4([50, 50, 100, 100]);
+      const badge = screen.getByTestId('metricCardTrend');
+      expect(badge).toHaveTextContent('100.0%');
+      expect(badge).toHaveTextContent('vs previous 1.5 min');
+      expect(badge).toHaveAttribute('aria-label', expect.stringContaining('vs previous 1.5 min'));
+    });
 
-      expect(container.querySelector('.promql-metric-card__trend--inverted')).toBeInTheDocument();
+    it('colours an increase green when up is good (availability, throughput)', () => {
+      const { container } = render4([50, 50, 100, 100]);
+      expect(container.querySelector('.promql-metric-card__trend--good')).toBeInTheDocument();
+      expect(container.querySelector('.promql-metric-card__trend--bad')).not.toBeInTheDocument();
+      expect(screen.getByTestId('metricCardTrend')).toHaveAttribute(
+        'aria-label',
+        expect.stringContaining('better')
+      );
+    });
+
+    it('colours an increase red when up is bad (errors, latency) with invertColor', () => {
+      const { container } = render4([50, 50, 100, 100], { invertColor: true });
+      expect(container.querySelector('.promql-metric-card__trend--bad')).toBeInTheDocument();
+      expect(container.querySelector('.promql-metric-card__trend--good')).not.toBeInTheDocument();
+      expect(screen.getByTestId('metricCardTrend')).toHaveAttribute(
+        'aria-label',
+        expect.stringContaining('worse')
+      );
+    });
+
+    it('colours a decrease green when up is bad', () => {
+      const { container } = render4([100, 100, 50, 50], { invertColor: true });
+      expect(container.querySelector('.promql-metric-card__trend--good')).toBeInTheDocument();
+    });
+
+    it('caps an extreme change from a tiny baseline and explains it', () => {
+      render4([0.001, 0.001, 5, 5]);
+      expect(screen.getByTestId('metricCardTrend')).toHaveTextContent('999%+');
+    });
+
+    it('shows "new" when the previous window was 0', () => {
+      render4([0, 0, 4, 4]);
+      const badge = screen.getByTestId('metricCardTrend');
+      expect(badge).toHaveTextContent('new');
+      expect(badge).toHaveTextContent('vs previous');
+    });
+
+    it('shows no delta when there is no baseline (too few points, or 0 to 0)', () => {
+      const { unmount } = render4([5, 6, 7]);
+      expect(screen.queryByTestId('metricCardTrend')).not.toBeInTheDocument();
+      unmount();
+      render4([0, 0, 0, 0]);
+      expect(screen.queryByTestId('metricCardTrend')).not.toBeInTheDocument();
     });
   });
 
